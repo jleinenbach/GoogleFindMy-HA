@@ -857,6 +857,54 @@ fixture from ``tests/conftest.py`` (``pytestmark =
 pytest.mark.usefixtures("automatic_polling_on")``), which turns every tracker
 of the test on.
 
+#### Uptime clock fixture
+
+``tests/helpers/uptime_clock.py`` provides the fixture ``uptime_clock``. Load it
+with ``pytest_plugins = ("tests.helpers.uptime_clock",)`` and import
+``UptimeClock`` only under ``TYPE_CHECKING``. Every test that uses it runs
+twice: ``long_uptime`` (the monotonic clock reads the host's own reading plus
+1 000 000 s at the start) and ``early_uptime`` (100 s, as right after a boot),
+so a stamp near zero cannot pass on a long-running host and fail on a fresh CI
+runner. A stamp the test writes for the code under test comes from
+``uptime_clock.monotonic()``, never from the global ``time.monotonic()``: the
+long run is ahead of the real clock on every host, so a mixed stamp fails
+everywhere instead of only on a CI runner that has just booted. The fixture replaces
+only the module attribute ``time`` of the modules in ``CLOCK_MODULES`` with a
+stand-in that overrides ``monotonic``; never patch ``time.monotonic`` globally.
+A test with its own fake clock starts it at ``uptime_clock.start`` and installs
+it on ``uptime_clock.modules``.
+
+#### Poll wake-up recorder
+
+``tests/helpers/poll_wake.py`` stands in for the timer behind the poll wake-up:
+automatic location requests start only at the wake-up time of an account
+(``_async_on_poll_wake``), and a refresh only arms that time. ``WakeRecorder``
+keeps the one pending wake-up on the monotonic clock the coordinator reads, so
+it follows a fake clock installed on the coordinator modules; ``fire_due`` runs
+it once that clock has reached it, as the Home Assistant timer does.
+``install_wake_recorder`` sets it as ``_poll_call_later`` on a coordinator. Use
+the full import path; nothing is re-exported.
+
+#### Number platform stub
+
+``tests/conftest.py`` installs ``homeassistant.components.number`` with
+``NumberEntity``, ``NumberEntityDescription``, ``NumberMode`` and
+``async_set_value``. Like the core service handler, ``async_set_value`` checks
+only ``min_value`` and ``max_value`` (it raises ``ValueError`` where the core
+raises ``ServiceValidationError``) and does not check ``native_step``; a value
+between the steps therefore reaches ``async_set_native_value``, which is the
+case the poll interval number has to refuse itself.
+
+#### ``async_update_listeners`` on the coordinator stub
+
+The ``DataUpdateCoordinator`` stub in ``tests/conftest.py`` has
+``async_update_listeners`` with the core signature. The poll cycle calls it in
+the ``finally`` of each tracker, and the manual locate after releasing the
+device lock, so a refused or empty answer still refreshes the entities
+(``custom_components/googlefindmy/AGENTS.md``, "A refusal is not silence").
+The stub has no listeners to call; a test that needs the notification counts
+calls by replacing the method on its coordinator.
+
 #### Deferred subentry identifier assignment helper
 
 Use :func:`tests.helpers.homeassistant.deferred_subentry_entry_id_assignment` to
