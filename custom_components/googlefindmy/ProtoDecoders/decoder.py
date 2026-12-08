@@ -317,6 +317,99 @@ def _trimmed_or_none(value: str) -> str | None:
     return value or None
 
 
+def _is_fast_pair_entry(device: Any) -> bool:
+    """Return whether a list entry has identifier type 5 (``IDENTIFIER_FASTPAIR``).
+
+    An entry that cannot be read counts as no Fast Pair entry.
+    """
+    try:
+        return bool(
+            device.identifierInformation.type == DeviceUpdate_pb2.IDENTIFIER_FASTPAIR
+        )
+    except Exception:  # noqa: BLE001 - an unreadable entry is no Fast Pair entry
+        return False
+
+
+def fast_pair_information_of(device: Any) -> Any | None:
+    """Return the parsed Fast Pair ID block of a list entry, else ``None``.
+
+    Reads ``identifierInformation.fastPairInformation`` (field 5, declared ``bytes``)
+    into ``FastPairInformation``, whose ``canonicIds`` hold the canonical ID of a
+    Fast Pair entry. An empty or missing block yields ``None``; a block that does not
+    parse yields ``None`` too, so the entry falls back to field 3 and the list keeps
+    its other rows. Class only in the record: the message of an error raised while
+    parsing could carry a field value.
+    """
+    try:
+        raw = device.identifierInformation.fastPairInformation
+        if not raw:
+            return None
+        block = DeviceUpdate_pb2.FastPairInformation()
+        block.ParseFromString(bytes(raw))
+    except Exception as err:  # noqa: BLE001 - a malformed Fast Pair id block must not break the list
+        _LOGGER.debug(
+            "Fast Pair ID block of a device entry not readable (%s)",
+            type(err).__name__,
+        )
+        return None
+    return block
+
+
+def fast_pair_record_of(device: Any) -> Any | None:
+    """Return the ``DeviceInformation`` inside the Fast Pair record, else ``None``.
+
+    Reads ``DeviceMetadata.fastPairInformation`` (field 10, declared ``bytes``) into
+    ``DeviceMetadata.FastPairInformation`` and returns its sub-field 11. The record
+    carries key material; callers read only the device type and the model from it,
+    never a key (``_list_registration`` is the only key source). A record that does
+    not parse yields ``None``. Class only in the record, as above.
+    """
+    try:
+        raw = device.fastPairInformation
+        if not raw:
+            return None
+        record = DeviceUpdate_pb2.DeviceMetadata.FastPairInformation()
+        record.ParseFromString(bytes(raw))
+    except Exception as err:  # noqa: BLE001 - a malformed Fast Pair record must not break the list
+        _LOGGER.debug(
+            "Fast Pair record of a device entry not readable (%s)",
+            type(err).__name__,
+        )
+        return None
+    return record.information if record.HasField("information") else None
+
+
+def canonic_id_entries(device: Any) -> Any:
+    """Return the canonical ID entries of a list entry, by identifier type.
+
+    Android (type 1): ``phoneInformation.canonicIds``. Fast Pair (type 5): the
+    ``canonicIds`` of the Fast Pair ID block (field 5), falling back to field 3 when
+    that block holds no usable ID. Every other type: field 3. Callers iterate the
+    result and keep their own guard; reading the entry may raise.
+    """
+    ident = device.identifierInformation
+    if ident.type == DeviceUpdate_pb2.IDENTIFIER_ANDROID:
+        return ident.phoneInformation.canonicIds.canonicId
+    if ident.type == DeviceUpdate_pb2.IDENTIFIER_FASTPAIR:
+        block = fast_pair_information_of(device)
+        if block is not None and _usable_id_count(block.canonicIds.canonicId):
+            return block.canonicIds.canonicId
+    return ident.canonicIds.canonicId
+
+
+def _list_registration(device: Any) -> Any | None:
+    """Return the registration of a list entry (``information.deviceRegistration``).
+
+    This is the only source of key material for a row. The Fast Pair record (field 10)
+    has the same shape but is not read here.
+    """
+    if device.HasField("information") and device.information.HasField(
+        "deviceRegistration"
+    ):
+        return device.information.deviceRegistration
+    return None  # the Fast Pair record is never a key source
+
+
 def phone_manufacturer_model(device: Any) -> tuple[str | None, str | None]:
     """Return ``(manufacturer, model)`` from the phone record of a list entry.
 
@@ -394,7 +487,7 @@ def _identifier_structure(device: object) -> tuple[str, bool, int, int]:
 
     Returns the enum name of ``identifierInformation.type``, whether
     ``phoneInformation`` is set, and the usable ID count of both branches (phone
-    branch, generic branch). Type name, presence and counts only, never the IDs,
+    branch, generic branch; the generic count includes the Fast Pair ID block). Type name, presence and counts only, never the IDs,
     so the line can go into a public issue. Never raises an ``Exception``: test
     doubles lack fields, and an enum value newer than the vendored schema has no
     name.
@@ -425,9 +518,16 @@ def _identifier_structure(device: object) -> tuple[str, bool, int, int]:
         generic_ids = _usable_id_count(
             getattr(getattr(info, "canonicIds", None), "canonicId", None)
         )
+        fast_pair_ids = _usable_id_count(
+            getattr(
+                getattr(fast_pair_information_of(device), "canonicIds", None),
+                "canonicId",
+                None,
+            )
+        )
     except Exception:
         return ("<unreadable>", False, -1, -1)
-    return (type_name, has_phone, phone_ids, generic_ids)
+    return (type_name, has_phone, phone_ids, generic_ids + fast_pair_ids)
 
 
 class _DecryptLocationsCallable(Protocol):
@@ -732,12 +832,14 @@ def _first_canonic_id(device: object) -> str:
     """First usable canonical ID of a device message, else ``""``.
 
     Only the comparison slot of `log_unknown_fields` uses it; it is never
-    logged. The phone branch is read first, as in `get_canonic_ids`. Never
+    logged. The phone branch is read first, then the Fast Pair ID block, as in
+    `canonic_id_entries`. Never
     raises an Exception: call sites evaluate it before the helper's own guard.
     """
     try:
         info = getattr(device, "identifierInformation", None)
-        for holder in (getattr(info, "phoneInformation", None), info):
+        phone = getattr(info, "phoneInformation", None)
+        for holder in (phone, fast_pair_information_of(device), info):
             entries = getattr(getattr(holder, "canonicIds", None), "canonicId", None)
             for entry in entries if entries is not None else ():
                 value = getattr(entry, "id", None)
@@ -981,19 +1083,15 @@ def get_canonic_ids(
     updates/resets), but we only want the current primary identifier.
 
     Defensive policy:
-        * Handle Android and non-Android identifier shapes.
+        * Handle Android, Fast Pair and other identifier shapes
+          (``canonic_id_entries``).
         * Skip non-string/empty IDs to avoid downstream surprises.
         * Use only first valid ID per device to prevent duplicates.
     """
     result: list[tuple[str, str]] = []
     for device in getattr(device_list, "deviceMetadata", []):
         try:
-            if device.identifierInformation.type == DeviceUpdate_pb2.IDENTIFIER_ANDROID:
-                canonic_ids = (
-                    device.identifierInformation.phoneInformation.canonicIds.canonicId
-                )
-            else:
-                canonic_ids = device.identifierInformation.canonicIds.canonicId
+            canonic_ids = canonic_id_entries(device)
         except Exception:
             # Fallback: no canonic IDs available for this device
             canonic_ids = []
@@ -1655,14 +1753,12 @@ def get_devices_with_location(
             is_android_device = (
                 device.identifierInformation.type == DeviceUpdate_pb2.IDENTIFIER_ANDROID
             )
+            all_ids = canonic_id_entries(device)
             if is_android_device:
-                all_ids = (
-                    device.identifierInformation.phoneInformation.canonicIds.canonicId
-                )
                 # Use only the first canonical ID for phones to prevent duplicates
                 canonic_ids = all_ids[:1] if all_ids else []
             else:
-                canonic_ids = device.identifierInformation.canonicIds.canonicId
+                canonic_ids = all_ids
         except Exception:
             canonic_ids = []
 
@@ -1775,10 +1871,8 @@ def get_devices_with_location(
                 )
                 location_candidates = []
 
-        if device.HasField("information") and device.information.HasField(
-            "deviceRegistration"
-        ):
-            registration = device.information.deviceRegistration
+        registration = _list_registration(device)
+        if registration is not None:
             encrypted_user_secrets = registration.encryptedUserSecrets
 
             if encrypted_user_secrets.encryptedIdentityKey:
@@ -1871,6 +1965,21 @@ def get_devices_with_location(
                 raw_public_key_address
             ):
                 public_key_address = bytes(raw_public_key_address).hex()
+
+        # A Fast Pair entry (type 5) lists its device type and model only in the
+        # Fast Pair record (field 10); its keys are never read from there.
+        is_fast_pair = _is_fast_pair_entry(device)
+        if is_fast_pair:
+            fast_pair_registration = getattr(
+                fast_pair_record_of(device), "deviceRegistration", None
+            )
+            if fast_pair_registration is not None:
+                if fast_pair_registration.HasField("deviceTypeInformation"):
+                    device_type = (
+                        fast_pair_registration.deviceTypeInformation.deviceType
+                    )
+                fast_pair_model = _trimmed_or_none(fast_pair_registration.model)
+                model = model or fast_pair_model
 
         # --- DIAGNOSTIC: FIND HIDDEN KEYS ---
         # Phones (IDENTIFIER_ANDROID) and similar devices may not have keys in the
@@ -1996,6 +2105,8 @@ def get_devices_with_location(
             row["secrets_creation_date"] = secrets_creation_date
             row["encrypted_account_key"] = encrypted_account_key
             row["public_key_address"] = public_key_address
+            if is_fast_pair:
+                row["identifier_type"] = "fastpair"
             # Apply anchor/metadata union after identity fields are set (and after location merge below)
 
             if best:

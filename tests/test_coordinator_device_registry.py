@@ -35,7 +35,8 @@ from custom_components.googlefindmy.coordinator import (
     GoogleFindMyCoordinator,
     SubentryMetadata,
 )
-from tests.helpers import service_device_stub
+from custom_components.googlefindmy.ProtoDecoders import DeviceUpdate_pb2, decoder
+from tests.helpers import fastpair_wire, service_device_stub
 from tests.helpers.single_owner_device_registry import SingleOwnerDeviceRegistry
 
 
@@ -3270,3 +3271,25 @@ def test_service_device_update_retries_without_translation_when_rejected(
         {"has_translation_key": False, "has_translation_placeholders": False},
     ]
     assert coordinator._device_registry_supports_translation_update is False
+
+
+def test_fast_pair_row_creates_a_registry_device(
+    fake_registry: _FakeDeviceRegistry,
+) -> None:
+    """The row of a Fast Pair entry (type 5) becomes a device like a tracker row."""
+
+    listing = DeviceUpdate_pb2.DevicesList.FromString(
+        fastpair_wire.devices_list(fastpair_wire.fast_pair_entry())
+    )
+    devices = decoder.get_devices_with_location(listing)
+    coordinator = GoogleFindMyCoordinator.__new__(GoogleFindMyCoordinator)
+    entry = _build_entry_with_subentries("entry-fp")
+    _prepare_coordinator_for_registry(coordinator, entry)
+    coordinator.data = devices
+
+    created = coordinator._ensure_registry_for_devices(devices=devices, ignored=set())
+
+    assert created == 1
+    assert fake_registry.created[0]["identifiers"] == {
+        (DOMAIN, f"entry-fp:{fastpair_wire.FAST_PAIR_ID}")
+    }
