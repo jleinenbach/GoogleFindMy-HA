@@ -994,7 +994,7 @@ def test_unconfirmed_row_beyond_its_frame_keeps_the_accuracy_gate(
 def test_radiusless_report_beyond_the_row_frame_keeps_the_reference_fix(
     fusion_constants: tuple[float, float], freezer: FrozenDateTimeFactory
 ) -> None:
-    """FUSION-INV-16: a pass-through without a radius measures nothing, jump or not.
+    """FUSION-INV-16: a radiusless report overlapping the reference measures nothing.
 
     The row moved about north of a 10 m reference fix. A report without a
     radius 180 m south overlaps the reference (180 m <= 10 m + 200 m) and misses

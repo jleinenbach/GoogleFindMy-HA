@@ -456,7 +456,8 @@ leaves the reference fix alone, as the fusion would (FUSION-INV-16); a radiusles
 it, as before. The other direction (the row moved towards the report, the fix lies
 further away) stays an overlap of the row and is fused, because the row frame decides the entry. The fix is kept per device in `_device_reference_fix` (RAM only, set after the commit by
 `_advance_reference_fix`; a reliable unaveraged row replaces it and any other clears it, an averaged row keeps the better raw
-fix, a repeat or a pass-through without a radius leaves it alone). Without one the row judges, as before: after a restart, on the first fix, once the fix is older than
+fix, a repeat or a pass-through without a radius that overlaps the fix leaves it alone; the FIX #155 shortcut and a radiusless
+jump beyond the fix follow the general rule). Without one the row judges, as before: after a restart, on the first fix, once the fix is older than
 `stale_threshold`, for a trusted row (which clears it), after `prime_device_location_cache` and after `purge_device`. Shared
 devices that adopt a row adopt its reference fix (`_copy_reference_fix`). Release (`_reference_released`): while the published
 row lies more than `FUSION_REFERENCE_RELEASE_K` times the raw radius of the fix plus `FUSION_MAX_SHIFT_M` away from it, the row

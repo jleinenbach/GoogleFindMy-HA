@@ -628,10 +628,12 @@ def _reference_view(
     """Return what the protective checks compare a new report against.
 
     The overlap fusion ages the cached radius, so after a gap the row carries
-    nearly the radius of the last foreign report. The outlier hold (#1499),
-    the accuracy gate (#216) and the overlap test of the speed gate judge a
-    new report against the measurement behind the row instead: its position,
-    raw radius and ``last_seen``, kept in ``_device_reference_fix`` for as
+    nearly the radius of the last foreign report. The outlier hold (#1499)
+    and the accuracy gate (#216) judge a new report against the measurement
+    behind the row instead: its position, raw radius and ``last_seen``; the
+    entry into the clear-jump branch and the speed gate take only its raw
+    radius and measure from the row (FUSION-INV-15). It is kept in
+    ``_device_reference_fix`` for as
     long as it is fresh and the row has not moved away from it
     (``_reference_released``). Without one (restart, first fix, expired,
     released, trusted row) the row itself is returned, as before. A module
