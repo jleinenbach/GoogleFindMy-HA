@@ -1,0 +1,602 @@
+# tests/test_cache_fusion_reference.py
+"""The protective checks judge new reports against the unaged reference fix.
+
+The overlap fusion ages the cached radius (``tests/test_cache_fusion_aging.py``),
+so after a gap the published row carries nearly the radius of the last foreign
+report. The outlier hold (#1499), the accuracy gate (#216) and the overlap test
+of the speed gate (#177) compare a new report against the measurement behind
+the row instead: its raw position, raw radius and ``last_seen``, for as long as
+it is fresh and the row has not moved away from it. Moved away, the fix rests;
+once the row returns, it judges again.
+
+Expectations come from the inputs, from the rule of the gate under test (the
+accuracy gate refuses a fix at least 200 m and at least 4 times coarser than
+its reference) and from ``tests/helpers/fusion_oracle.py``; none calls the
+integration's own release test. Geometry is fictitious: east/north offsets in
+metres from a point in the open Atlantic.
+"""
+
+from __future__ import annotations
+
+import time
+from datetime import UTC, datetime
+from typing import Any
+
+import pytest
+from freezegun.api import FrozenDateTimeFactory
+from homeassistant.core import HomeAssistant
+
+from custom_components.googlefindmy.coordinator import cache as cache_mod
+from tests.helpers.fusion_oracle import Point, fuse, haversine_m
+from tests.test_cache_fusion_aging import (
+    FUSION_COMBOS,
+    _assert_single_module_constant,
+    inject_fusion_constants,
+)
+from tests.test_cache_fusion_duplicate_paths import _DEVICE, _prior_fix, _report
+from tests.test_cache_fusion_duplicate_paths import _coordinator as _full_coordinator
+from tests.test_cache_outlier_hold import (
+    A_26,
+    B2_26,
+    ZONE_ID,
+    _active_zone,
+    _foreign,
+    _hold_store,
+    _setup_zone,
+)
+from tests.test_cache_update_branches import T0, _coordinator, _place, _row
+
+FUSED = "Fused (Weighted)"
+OWN_ACC = 11.466
+
+
+@pytest.fixture(params=FUSION_COMBOS)
+def fusion_constants(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> tuple[float, float]:
+    """The same v and D grid as the aging suite (``inject_fusion_constants``)."""
+    return inject_fusion_constants(request.param, monkeypatch)
+
+
+def _clock(freezer: FrozenDateTimeFactory, wall: float) -> None:
+    """Freeze the wall clock after the stamps: a future stamp is dropped."""
+    freezer.move_to(datetime.fromtimestamp(wall, tz=UTC))
+
+
+def _pos(row: dict[str, Any]) -> Point:
+    return float(row["latitude"]), float(row["longitude"])
+
+
+def _state(coord: Any, device_id: str = "dev") -> dict[str, Any]:
+    return dict(coord._device_location_data[device_id])
+
+
+def _reference(coord: Any, device_id: str = "dev") -> dict[str, Any] | None:
+    store = getattr(coord, "_device_reference_fix", None) or {}
+    ref = store.get(device_id)
+    return None if ref is None else dict(ref)
+
+
+def _assert_reference(
+    coord: Any, point: Point, accuracy: float, seen: float, device_id: str = "dev"
+) -> None:
+    ref = _reference(coord, device_id)
+    assert ref is not None, "no reference fix stored"
+    assert haversine_m(_pos(ref), point) <= 0.01
+    assert ref["accuracy"] == pytest.approx(accuracy)
+    assert ref["last_seen"] == seen
+
+
+def _rejects(coord: Any, name: str) -> int:
+    return int(coord.stat_counts.get(name, 0))
+
+
+# --- R11 (A-3), R12 (e) (A-4): the checks still decide as before ---------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("accuracy", "gap"),
+    [(60.0, 600), (40.0, 300), (100.0, 120)],
+    ids=["acc60-600s", "acc40-300s", "acc100-120s"],
+)
+async def test_l1_with_a_benign_report_in_between_still_holds_b2(
+    hass: HomeAssistant,
+    use_real_homeassistant_modules: None,
+    freezer: FrozenDateTimeFactory,
+    fusion_constants: tuple[float, float],
+    accuracy: float,
+    gap: int,
+) -> None:
+    """FUSION-INV-11, FUSION-INV-15: a benign fusion before the outlier still lets it be held."""
+    await _setup_zone(hass)
+    coord = _coordinator(hass)
+    _clock(freezer, T0 + 172)
+    coord.update_device_cache("dev", _foreign(A_26, 13.53, T0))
+    _clock(freezer, T0 + gap + 23)
+    coord.update_device_cache(
+        "dev", _foreign((A_26[0] + 5.0, A_26[1]), accuracy, T0 + gap)
+    )
+    before = _state(coord)
+    assert before["status"] == FUSED  # reached the overlap branch
+    _clock(freezer, T0 + 1172)
+    coord.update_device_cache("dev", _foreign(B2_26, 116.0, T0 + 1149))
+    assert coord.get_outlier_hold_state("dev") == "held"
+    assert _rejects(coord, "outlier_holds") == 1
+    assert _state(coord) == before
+    assert _active_zone(hass, before) == ZONE_ID
+
+
+def _s1(coord: Any) -> dict[str, Any]:
+    """Own 10 m fix, then a harmless 76 m report 5 m away two minutes later."""
+    coord.update_device_cache("dev", _row((0, 0), 10.0, T0, is_own_report=True))
+    coord.update_device_cache("dev", _row((0, 5), 76.0, T0 + 120))
+    return _state(coord)
+
+
+def test_coarse_outlier_after_a_benign_fusion_is_still_rejected(
+    fusion_constants: tuple[float, float], freezer: FrozenDateTimeFactory
+) -> None:
+    """FUSION-INV-15: the accuracy gate compares against the unaged reference fix."""
+    _clock(freezer, T0 + 3000)
+    coord = _coordinator(None)
+    before = _s1(coord)
+    assert before["status"] == FUSED  # reached the overlap branch
+    coord.update_device_cache("dev", _row((0, 600), 280.0, T0 + 750))
+    assert _rejects(coord, "accuracy_gate_rejects") == 1  # 280 >= max(200, 4 * 10)
+    assert _state(coord) == before
+
+
+def _s3(coord: Any) -> dict[str, Any]:
+    """Own 10 m fix, a 2 km report 50 m away 35 min later; return the row."""
+    coord.update_device_cache("dev", _row((0, 0), 10.0, T0, is_own_report=True))
+    coord.update_device_cache("dev", _row((0, 50), 2000.0, T0 + 2100))
+    return _state(coord)
+
+
+def test_teleport_after_a_coarse_fusion_is_still_rejected_by_the_speed_gate(
+    fusion_constants: tuple[float, float], freezer: FrozenDateTimeFactory
+) -> None:
+    """FUSION-INV-15: an aged row radius does not turn a teleport into an overlap."""
+    _clock(freezer, T0 + 3000)
+    coord = _coordinator(None)
+    before = _s3(coord)
+    coord.update_device_cache("dev", _row((0, 3500), 2000.0, T0 + 2105))
+    assert _rejects(coord, "speed_gate_rejects") == 1
+    assert _state(coord) == before
+
+
+def _pass_through_then_outlier(coord: Any) -> dict[str, Any]:
+    """Own fix, a report without a radius 50 m north 15 min later, then an outlier."""
+    coord.update_device_cache("dev", _row((0, 0), OWN_ACC, T0, is_own_report=True))
+    coord.update_device_cache("dev", _row((0, 50), None, T0 + 900))
+    before = _state(coord)
+    coord.update_device_cache("dev", _row((0, 600), 280.0, T0 + 1000))
+    return before
+
+
+def test_outlier_after_an_accuracyless_pass_through_is_still_rejected(
+    fusion_constants: tuple[float, float], freezer: FrozenDateTimeFactory
+) -> None:
+    """FUSION-INV-15, FUSION-INV-16: a pass-through without a radius keeps the reference fix."""
+    _clock(freezer, T0 + 3000)
+    coord = _coordinator(None)
+    before = _pass_through_then_outlier(coord)
+    assert _rejects(coord, "accuracy_gate_rejects") == 1  # 280 >= max(200, 4 * 11.466)
+    assert _state(coord) == before
+
+
+# --- R17: lifetime of the reference fix -----------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("seen", "wall"),
+    [pytest.param(3880, 3890, id="valid"), pytest.param(3950, 3960, id="expired")],
+)
+def test_reference_expires_after_the_stale_threshold(
+    freezer: FrozenDateTimeFactory, seen: int, wall: int
+) -> None:
+    """FUSION-INV-15: the reference fix judges only until it is stale_threshold old."""
+    _clock(freezer, T0 + 3010)
+    coord = _coordinator(None)
+    coord.update_device_cache("dev", _row((0, 0), 10.0, T0, is_own_report=True))
+    coord.update_device_cache("dev", _row((0, 5), 76.0, T0 + 3000))
+    _clock(freezer, T0 + wall)
+    coord.update_device_cache("dev", _row((0, 600), 280.0, T0 + seen))
+    if wall <= 3900:  # stale_threshold: the fix of T0 still counts
+        assert _rejects(coord, "accuracy_gate_rejects") == 1
+    else:
+        assert _rejects(coord, "accuracy_gate_rejects") == 0
+        assert haversine_m(_pos(_state(coord)), _place(0, 600)) <= 0.01
+
+
+@pytest.mark.parametrize("start", [3880, 3950], ids=["valid", "expired"])
+def test_expired_reference_gives_way_to_the_next_report(
+    fusion_constants: tuple[float, float], freezer: FrozenDateTimeFactory, start: int
+) -> None:
+    """FUSION-INV-15: an expired reference fix is replaced by the next reliable report."""
+    _clock(freezer, T0 + start + 10)
+    coord = _coordinator(None)
+    coord.update_device_cache("dev", _row((0, 0), 10.0, T0, is_own_report=True))
+    coord.update_device_cache("dev", _row((5, 0), 76.0, T0 + start))
+    assert _state(coord)["status"] == FUSED  # reached the overlap branch
+    if start + 10 <= 3900:  # stale_threshold
+        _assert_reference(coord, _place(0, 0), 10.0, T0)
+    else:
+        _assert_reference(coord, _place(5, 0), 76.0, T0 + start)
+
+
+@pytest.mark.parametrize("variant", ["keep", "prime", "pop"])
+def test_missing_reference_falls_back_to_the_row(
+    fusion_constants: tuple[float, float],
+    freezer: FrozenDateTimeFactory,
+    variant: str,
+) -> None:
+    """FUSION-INV-15: without a reference fix (restart, primed row) the row judges."""
+    speed, bound = fusion_constants
+    _clock(freezer, T0 + 3000)
+    coord = _coordinator(None)
+    coord.update_device_cache("dev", _row((0, 0), 10.0, T0, is_own_report=True))
+    coord.update_device_cache("dev", _row((0, 5), 76.0, T0 + 300))
+    row2 = _state(coord)
+    assert row2["status"] == FUSED  # reached the overlap branch
+    expected = fuse(
+        _place(0, 0), 10.0, _place(0, 5), 76.0, 300, speed=speed, bound=bound
+    )
+    assert row2["accuracy"] == pytest.approx(expected.accuracy)
+    # Premise with margin: against the row the outlier is less than 4x coarser.
+    assert 4 * row2["accuracy"] - 280.0 >= 20.0
+    if variant == "prime":
+        coord.prime_device_location_cache("dev", dict(row2))
+    elif variant == "pop":
+        coord.__dict__.pop("_device_reference_fix", None)
+    coord.update_device_cache("dev", _row((0, 600), 280.0, T0 + 750))
+    if variant == "keep":
+        assert _rejects(coord, "accuracy_gate_rejects") == 1  # 280 >= max(200, 4 * 10)
+        assert _state(coord) == row2
+    else:
+        assert _rejects(coord, "accuracy_gate_rejects") == 0  # 280 < 4 * 76
+        assert haversine_m(_pos(_state(coord)), _place(0, 600)) <= 0.01
+
+
+def test_reference_keeps_the_better_raw_fix_and_follows_unaveraged_reports(
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """FUSION-INV-15: the reference is the best raw fix; unaveraged rows replace it."""
+    _clock(freezer, T0 + 3000)
+    coord = _coordinator(None)
+    _s1(coord)
+    _assert_reference(coord, _place(0, 0), 10.0, T0)
+    jump = _row((0, 1000), 30.0, T0 + 900)
+    coord.update_device_cache("dev", dict(jump))
+    assert haversine_m(_pos(_state(coord)), _place(0, 1000)) <= 0.01  # published
+    _assert_reference(coord, _place(0, 1000), 30.0, T0 + 900)
+    coord.update_device_cache("dev", dict(jump))  # the same report again
+    _assert_reference(coord, _place(0, 1000), 30.0, T0 + 900)
+    coord.update_device_cache(
+        "dev", _row((0, 1000), 20.0, T0 + 1000, location_type="trusted")
+    )
+    assert _state(coord)["location_type"] == "trusted"
+    assert _reference(coord) is None
+
+
+def test_reference_does_not_change_the_published_position(
+    fusion_constants: tuple[float, float], freezer: FrozenDateTimeFactory
+) -> None:
+    """FUSION-INV-15: the reference fix only judges; the shown position stays the fusion."""
+    speed, bound = fusion_constants
+    _clock(freezer, T0 + 3000)
+    row = _s1(_coordinator(None))
+    expected = fuse(
+        _place(0, 0), 10.0, _place(0, 5), 76.0, 120, speed=speed, bound=bound
+    )
+    assert row["latitude"] == pytest.approx(expected.point[0], abs=1e-9)
+    assert row["longitude"] == pytest.approx(expected.point[1], abs=1e-9)
+    assert row["accuracy"] == pytest.approx(expected.accuracy)
+
+
+# --- A-9, A-10: release while away, rest, rebind on return ------------------------
+
+# Offsets (east_m, north_m) of the school run: home zone, school, gym.
+_ZONES = (
+    ("zone.home", (0.0, 0.0), 32.0),
+    ("zone.schule", (0.0, 270.0), 95.0),
+    ("zone.sporthalle", (10.0, 286.0), 26.0),
+)
+_SCHOOL_RUN = (
+    ("06:16", (0.0, 0.0), OWN_ACC, 0, True),
+    ("07:00", (0.0, 286.0), 300.0, 2640, False),
+    ("07:10", (3.0, 286.0), 300.0, 3240, False),
+    ("07:12", (0.0, 290.0), 300.0, 3360, False),
+    ("07:15", (0.0, 880.0), 250.0, 3540, False),
+    ("07:18", (0.0, 885.0), 250.0, 3720, False),
+)
+
+
+async def _setup_zones(hass: HomeAssistant) -> None:
+    """Load the three zones of the school run and check that lookups find them."""
+    from homeassistant.components import zone
+
+    zone.async_setup_track_zone_entity_ids(hass)
+    for entity_id, offset, radius in _ZONES:
+        lat, lon = _place(*offset)
+        hass.states.async_set(
+            entity_id,
+            "0",
+            {
+                "latitude": lat,
+                "longitude": lon,
+                "radius": radius,
+                "friendly_name": entity_id,
+            },
+        )
+    await hass.async_block_till_done()
+    for entity_id, offset, _radius in _ZONES:
+        lat, lon = _place(*offset)
+        active = zone.async_active_zone(hass, lat, lon, 0.0)
+        assert active is not None and active.entity_id == entity_id, "zone not loaded"
+
+
+async def _school_run(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, *, until: str
+) -> tuple[Any, dict[str, dict[str, Any]]]:
+    """Play the school run up to and including ``until``; rows and counters per step."""
+    await _setup_zones(hass)
+    coord = _coordinator(hass)
+    after: dict[str, dict[str, Any]] = {}
+    for label, offset, accuracy, offset_s, own in _SCHOOL_RUN:
+        _clock(freezer, T0 + offset_s + 30)
+        coord.update_device_cache(
+            "dev", _row(offset, accuracy, T0 + offset_s, is_own_report=own)
+        )
+        after[label] = {
+            "row": _state(coord),
+            "holds": _rejects(coord, "outlier_holds"),
+            "hold_state": coord.get_outlier_hold_state("dev"),
+            "accuracy_gate_rejects": _rejects(coord, "accuracy_gate_rejects"),
+        }
+        if label == until:
+            break
+    return coord, after
+
+
+@pytest.mark.asyncio
+async def test_school_run_onward_is_not_held_against_the_home_fix(
+    hass: HomeAssistant,
+    use_real_homeassistant_modules: None,
+    freezer: FrozenDateTimeFactory,
+    fusion_constants: tuple[float, float],
+) -> None:
+    """FUSION-INV-15, FUSION-INV-17: once the row followed the tracker away, the home fix rests."""
+    _speed, bound = fusion_constants
+    coord, after = await _school_run(hass, freezer, until="07:12")
+    at_0712 = after["07:12"]
+    assert at_0712["holds"] == after["07:10"]["holds"]
+    assert at_0712["hold_state"] != "held"
+    assert at_0712["row"]["status"] == FUSED  # reached the overlap branch
+    assert haversine_m(_pos(at_0712["row"]), _place(0, 290)) <= bound + 1e-6
+    _assert_reference(coord, _place(0, 0), OWN_ACC, T0)  # resting, not replaced
+    for label, offset, accuracy, offset_s, _own in _SCHOOL_RUN[4:]:
+        _clock(freezer, T0 + offset_s + 30)
+        coord.update_device_cache("dev", _row(offset, accuracy, T0 + offset_s))
+        assert _rejects(coord, "accuracy_gate_rejects") == 0, label
+        assert haversine_m(_pos(_state(coord)), _place(*offset)) <= bound + 1e-6, label
+        if label == "07:15":
+            _assert_reference(coord, _place(*offset), 250.0, T0 + offset_s)
+
+
+@pytest.mark.parametrize(
+    "times",
+    [
+        pytest.param((600, 700, 760), id="a10"),
+        pytest.param((1500, 1600, 1660), id="wide"),
+    ],
+)
+def test_released_reference_rebinds_when_the_row_returns(
+    fusion_constants: tuple[float, float],
+    freezer: FrozenDateTimeFactory,
+    times: tuple[int, int, int],
+) -> None:
+    """FUSION-INV-17: a released reference fix rests and judges again once the row returns."""
+    speed, bound = fusion_constants
+    t_away, t_back, t_out = times
+    _clock(freezer, T0 + 3000)
+    coord = _coordinator(None)
+    coord.update_device_cache("dev", _row((0, 0), 10.0, T0, is_own_report=True))
+    coord.update_device_cache("dev", _row((0, 200), 300.0, T0 + t_away))
+    step = fuse(
+        _place(0, 0), 10.0, _place(0, 200), 300.0, t_away, speed=speed, bound=bound
+    )
+    if t_away == 1500:
+        assert not step.old_dominant  # premise of "wide": the row follows the report
+    if not step.old_dominant:  # the row left the fix: the release is exercised
+        assert haversine_m(_pos(_state(coord)), _place(0, 200)) <= bound + 1e-6
+    coord.update_device_cache("dev", _row((0, 5), 80.0, T0 + t_back))
+    back = _state(coord)
+    assert back["status"] == FUSED  # reached the overlap branch
+    assert (
+        haversine_m(_pos(back), _place(0, 0)) <= 5.0 + bound + 1e-6
+    )  # the row returned
+    coord.update_device_cache("dev", _row((0, 600), 250.0, T0 + t_out))
+    assert _rejects(coord, "accuracy_gate_rejects") == 1  # 250 >= max(200, 4 * 10)
+    assert _state(coord) == back
+
+
+def test_two_report_excursion_keeps_the_resting_reference(
+    fusion_constants: tuple[float, float], freezer: FrozenDateTimeFactory
+) -> None:
+    """FUSION-INV-17: reports away from a resting reference fix do not replace it."""
+    speed, bound = fusion_constants
+    _clock(freezer, T0 + 3000)
+    coord = _coordinator(None)
+    coord.update_device_cache("dev", _row((0, 0), 10.0, T0, is_own_report=True))
+    first = fuse(
+        _place(0, 0), 10.0, _place(0, 200), 300.0, 1500, speed=speed, bound=bound
+    )
+    assert not first.old_dominant  # premise: the row follows the reports away
+    for north, t in ((200, 1500), (205, 1550)):
+        coord.update_device_cache("dev", _row((0, north), 300.0, T0 + t))
+        away = _pos(_state(coord))
+        assert (
+            haversine_m(away, _place(0, north)) <= bound + 1e-6
+        )  # the row left the fix
+    coord.update_device_cache("dev", _row((0, 5), 80.0, T0 + 1600))
+    back = _state(coord)
+    assert back["status"] == FUSED  # reached the overlap branch
+    assert (
+        haversine_m(_pos(back), _place(0, 0)) <= 5.0 + bound + 1e-6
+    )  # the row returned
+    coord.update_device_cache("dev", _row((0, 600), 250.0, T0 + 1660))
+    assert _rejects(coord, "accuracy_gate_rejects") == 1  # 250 >= max(200, 4 * 10)
+    assert _state(coord) == back
+
+
+@pytest.mark.parametrize("accuracy", [None, 0.0], ids=["none", "zero"])
+def test_accuracyless_pass_through_keeps_the_reference_fix(
+    fusion_constants: tuple[float, float],
+    freezer: FrozenDateTimeFactory,
+    accuracy: float | None,
+) -> None:
+    """FUSION-INV-15, FUSION-INV-16: a pass-through without a radius measures nothing."""
+    _clock(freezer, T0 + 930)
+    coord = _coordinator(None)
+    coord.update_device_cache("dev", _row((0, 0), OWN_ACC, T0, is_own_report=True))
+    coord.update_device_cache("dev", _row((0, 50), accuracy, T0 + 900))
+    row = _state(coord)
+    assert haversine_m(_pos(row), _place(0, 50)) <= 0.01  # the pass-through branch
+    assert row["accuracy_estimated"] is True
+    _assert_reference(coord, _place(0, 0), OWN_ACC, T0)
+
+
+@pytest.mark.parametrize("dt", [1, 30])
+def test_measured_report_after_an_estimated_row_becomes_the_reference_fix(
+    fusion_constants: tuple[float, float], freezer: FrozenDateTimeFactory, dt: int
+) -> None:
+    """FUSION-INV-15, FUSION-INV-16: a measured report after an estimated row is the reference."""
+    _clock(freezer, T0 + 3000)
+    coord = _coordinator(None)
+    first = _row((0, 0), None, T0)
+    del first["accuracy"]
+    coord.update_device_cache("dev", first)
+    coord.update_device_cache("dev", _row((0, 100), 300.0, T0 + dt))
+    row = _state(coord)
+    assert haversine_m(_pos(row), _place(0, 100)) <= 1e-6  # unaveraged
+    assert row.get("accuracy_estimated") is not True
+    _assert_reference(coord, _place(0, 100), 300.0, T0 + dt)
+
+
+@pytest.mark.parametrize("case", ["teleport", "outlier_after_pass_through"])
+def test_release_guard_catches_a_too_small_factor(
+    freezer: FrozenDateTimeFactory, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """FUSION-INV-17: with a release factor of 3 the reference lets go too early."""
+    monkeypatch.setattr(cache_mod, "FUSION_REFERENCE_RELEASE_K", 3.0, raising=False)
+    _clock(freezer, T0 + 3000)
+    coord = _coordinator(None)
+    if case == "teleport":
+        monkeypatch.setattr(cache_mod, "FUSION_AGING_SPEED_MPS", 2.0, raising=False)
+        monkeypatch.setattr(cache_mod, "FUSION_MAX_SHIFT_M", 5.0, raising=False)
+        _s3(coord)
+        coord.update_device_cache("dev", _row((0, 3500), 2000.0, T0 + 2105))
+        assert _rejects(coord, "speed_gate_rejects") == 0
+        assert haversine_m(_pos(_state(coord)), _place(0, 3500)) <= 5.0 + 1e-6
+    else:
+        _pass_through_then_outlier(coord)
+        assert _rejects(coord, "accuracy_gate_rejects") == 0
+        assert haversine_m(_pos(_state(coord)), _place(0, 600)) <= 0.01
+
+
+@pytest.mark.asyncio
+async def test_release_guard_catches_a_too_large_factor(
+    hass: HomeAssistant,
+    use_real_homeassistant_modules: None,
+    freezer: FrozenDateTimeFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """FUSION-INV-17: a release factor of 24 keeps judging the school run against the home fix."""
+    monkeypatch.setattr(cache_mod, "FUSION_REFERENCE_RELEASE_K", 24.0, raising=False)
+    coord, after = await _school_run(hass, freezer, until="07:12")
+    assert after["07:12"]["hold_state"] == "held"
+    _label, offset, accuracy, offset_s, _own = _SCHOOL_RUN[4]
+    _clock(freezer, T0 + offset_s + 30)
+    coord.update_device_cache("dev", _row(offset, accuracy, T0 + offset_s))
+    assert _rejects(coord, "accuracy_gate_rejects") >= 1
+
+
+def test_release_factor_is_a_single_module_level_definition() -> None:
+    """FUSION-INV-17: the release factor is one module constant, not an option."""
+    _assert_single_module_constant(
+        "FUSION_REFERENCE_RELEASE_K", ("reference_release", "release_k")
+    )
+
+
+def test_sibling_adopts_the_reference_fix_with_the_row(
+    fusion_constants: tuple[float, float], freezer: FrozenDateTimeFactory
+) -> None:
+    """FUSION-INV-15: a sibling that adopts the fused row adopts its reference fix too."""
+    _clock(freezer, T0 + 900)
+    coord = _coordinator(None)
+    key = bytes(range(32))
+    coord._identity_key_to_devices = {key: {"a", "b"}}
+    for device_id in ("a", "b"):
+        coord.update_device_cache(
+            device_id,
+            _row((0, 0), 50.0, T0, is_own_report=True, identity_key=key.hex()),
+        )
+    coord.update_device_cache(
+        "a", _row((0, 33), 50.0, T0 + 300, identity_key=key.hex())
+    )
+    row_a, row_b = _state(coord, "a"), _state(coord, "b")
+    assert row_a["status"] == FUSED  # reached the overlap branch
+    for field in ("latitude", "longitude", "accuracy", "last_seen"):
+        assert row_b[field] == row_a[field], field  # the propagation reached b
+    _assert_reference(coord, _place(0, 33), 50.0, T0 + 300, device_id="a")
+    _assert_reference(coord, _place(0, 33), 50.0, T0 + 300, device_id="b")
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("automatic_polling_on")
+async def test_purge_forgets_the_reference_fix(monkeypatch: pytest.MonkeyPatch) -> None:
+    """FUSION-INV-15: a device re-added under the same id starts without a reference fix."""
+    now = time.time()
+    coordinator, _counts = _full_coordinator(monkeypatch, _report(now))
+    coordinator.update_device_cache(_DEVICE, _prior_fix(now))
+    ref = _reference(coordinator, _DEVICE)
+    assert ref is not None and ref["accuracy"] == 50.0
+    coordinator.purge_device(_DEVICE)
+    assert _reference(coordinator, _DEVICE) is None
+
+
+def test_dropped_report_leaves_the_reference_fix_alone(
+    fusion_constants: tuple[float, float], freezer: FrozenDateTimeFactory
+) -> None:
+    """FUSION-INV-15: a report the significance check drops changes nothing."""
+    _clock(freezer, T0 + 300)
+    coord = _coordinator(None)
+    coord.update_device_cache("dev", _row((0, 0), 10.0, T0, is_own_report=True))
+    before = _state(coord)
+    coord.update_device_cache("dev", _row((0, 3), 8.0, T0 - 100))
+    assert _rejects(coord, "invalid_ts_drop_count") == 1  # dropped as out of order
+    assert _state(coord) == before
+    _assert_reference(coord, _place(0, 0), 10.0, T0)
+
+
+@pytest.mark.asyncio
+async def test_held_report_leaves_the_reference_fix_alone(
+    hass: HomeAssistant,
+    use_real_homeassistant_modules: None,
+    freezer: FrozenDateTimeFactory,
+    fusion_constants: tuple[float, float],
+) -> None:
+    """FUSION-INV-15: a held report changes nothing about the reference fix."""
+    await _setup_zone(hass)
+    coord = _coordinator(hass)
+    _clock(freezer, T0 + 172)
+    coord.update_device_cache("dev", _foreign(A_26, 13.53, T0))
+    _clock(freezer, T0 + 623)
+    coord.update_device_cache("dev", _foreign((A_26[0] + 5.0, A_26[1]), 60.0, T0 + 600))
+    _clock(freezer, T0 + 1172)
+    coord.update_device_cache("dev", _foreign(B2_26, 116.0, T0 + 1149))
+    assert coord.get_outlier_hold_state("dev") == "held"  # reached the hold
+    _assert_reference(coord, _place(*A_26), 13.53, T0)
+    assert _hold_store(coord)  # the held report sits in the hold, not the reference
