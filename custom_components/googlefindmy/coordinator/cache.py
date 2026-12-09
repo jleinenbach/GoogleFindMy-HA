@@ -2994,15 +2994,35 @@ class CacheOperations(_MixinBase):
             # Rule, rationale and the deliberate absence of an own-report
             # bypass live in ``_accuracy_gate_rejects``; not restated here, so
             # the two call sites cannot document it differently.
-            if _accuracy_gate_rejects(
-                self,
-                device_id,
-                new_data,
-                guard,
-                _GateMetrics(new_acc, new_acc_raw, guard_acc, dist),
-            ):
-                return False
-            return True
+            #
+            # One frame per check: the entry above and the speed gate measure
+            # from the row (its position, ``last_seen`` and reliability), this
+            # gate measures from the reference fix whose radius it compares. A
+            # fusion may have moved the row away from a still-judging fix, so a
+            # report can miss the row frame and still overlap the fix; it is
+            # then no displacement of the fix and goes on to the fusion below,
+            # after the speed gate has passed it.
+            guard_dist = dist
+            if guard is not existing:
+                try:
+                    guard_dist = _haversine_distance_impl(
+                        float(guard["latitude"]),
+                        float(guard["longitude"]),
+                        new_lat,
+                        new_lon,
+                    )
+                except Exception:  # noqa: BLE001 - fail-open: the row distance
+                    guard_dist = dist
+            if guard_dist > radius_sum:
+                if _accuracy_gate_rejects(
+                    self,
+                    device_id,
+                    new_data,
+                    guard,
+                    _GateMetrics(new_acc, new_acc_raw, guard_acc, guard_dist),
+                ):
+                    return False
+                return True
 
         # Never average a new fix with a position nobody confirmed: the row
         # was published only because its hold timed out.

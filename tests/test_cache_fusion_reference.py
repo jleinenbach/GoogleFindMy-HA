@@ -641,3 +641,101 @@ async def test_held_report_leaves_the_reference_fix_alone(
     assert coord.get_outlier_hold_state("dev") == "held"  # reached the hold
     _assert_reference(coord, _place(*A_26), 13.53, T0)
     assert _hold_store(coord)  # the held report sits in the hold, not the reference
+
+
+# --- FUSION-INV-15: one frame per check (Codex P2 on #1531) -------------------
+
+
+def _moved_row(coord: Any) -> dict[str, Any]:
+    """Own 10 m fix, then a 100 m report 80 m north five minutes later.
+
+    The aged fusion moves the row towards the report while the 10 m fix stays
+    the reference (the row is still within its release distance).
+    """
+    coord.update_device_cache("dev", _row((0, 0), 10.0, T0, is_own_report=True))
+    coord.update_device_cache("dev", _row((0, 80), 100.0, T0 + 300))
+    _assert_reference(coord, _place(0, 0), 10.0, T0)
+    row = _state(coord)
+    assert row["status"] == FUSED
+    return row
+
+
+def test_report_overlapping_the_reference_fix_is_fused_not_refused(
+    fusion_constants: tuple[float, float], freezer: FrozenDateTimeFactory
+) -> None:
+    """FUSION-INV-15: the accuracy gate measures radius and distance in one frame.
+
+    A 200 m report 150 m south of the 10 m reference fix overlaps it
+    (150 m <= 10 m + 200 m) although the moved row lies further away than that
+    sum. The accuracy gate must not refuse it; it passes the speed gate (a slow
+    move) and is fused with the row like any overlapping report.
+    """
+    speed, bound = fusion_constants
+    _clock(freezer, T0 + 900)
+    coord = _coordinator(None)
+    row = _moved_row(coord)
+    radius_sum = 10.0 + 200.0
+    south = _place(0, -150)
+    # The case only exists while the two frames disagree.
+    assert haversine_m(_pos(row), south) > radius_sum
+    assert haversine_m(_place(0, 0), south) <= radius_sum
+    coord.update_device_cache("dev", _row((0, -150), 200.0, T0 + 600))
+    assert _rejects(coord, "accuracy_gate_rejects") == 0
+    assert _rejects(coord, "speed_gate_rejects") == 0
+    after = _state(coord)
+    assert after["last_seen"] == T0 + 600
+    assert after["status"] == FUSED
+    expected = fuse(
+        _pos(row), float(row["accuracy"]), south, 200.0, 300.0, speed=speed, bound=bound
+    )
+    assert haversine_m(_pos(after), expected.point) <= 0.05
+
+
+def test_teleport_that_overlaps_the_reference_fix_is_still_speed_gated(
+    fusion_constants: tuple[float, float], freezer: FrozenDateTimeFactory
+) -> None:
+    """FUSION-INV-15: the speed gate keeps the row frame.
+
+    Two 300 m reports one second apart, 340 m north and 340 m south of a 50 m
+    reference fix: both overlap the reference (340 m <= 50 m + 300 m), but the
+    second lies about 670 m from the row, which no tracker covers in a second.
+    Judging the entry into the speed gate by the reference distance would let
+    the row jump back and forth. The first report comes 15 minutes after the
+    fix, so the aged fix (50 m + v * 900 s) no longer outweighs it at any
+    allowed v and the row follows it north.
+    """
+    _clock(freezer, T0 + 1000)
+    coord = _coordinator(None)
+    coord.update_device_cache("dev", _row((0, 0), 50.0, T0, is_own_report=True))
+    coord.update_device_cache("dev", _row((0, 340), 300.0, T0 + 900))
+    before = _state(coord)
+    assert haversine_m(_place(0, 0), _place(0, -340)) <= 50.0 + 300.0
+    jump = haversine_m(_pos(before), _place(0, -340))
+    assert jump > 50.0 + 300.0
+    assert jump / 1.0 > cache_mod.DEFAULT_MAX_PLAUSIBLE_SPEED_MPS
+    coord.update_device_cache("dev", _row((0, -340), 300.0, T0 + 901))
+    assert _rejects(coord, "speed_gate_rejects") == 1
+    assert _state(coord) == before
+
+
+def test_report_near_a_row_moved_towards_it_is_fused_not_refused(
+    fusion_constants: tuple[float, float], freezer: FrozenDateTimeFactory
+) -> None:
+    """FUSION-INV-15: the other direction stays an overlap of the row.
+
+    After the row moved north towards a report, a 200 m report 240 m north of
+    the reference lies outside the reference circle (240 m > 210 m) but within
+    reach of the row. The row frame decides the entry, so it is fused as before
+    the reference fix existed, not refused by the accuracy gate.
+    """
+    _clock(freezer, T0 + 900)
+    coord = _coordinator(None)
+    row = _moved_row(coord)
+    north = _place(0, 240)
+    assert haversine_m(_place(0, 0), north) > 10.0 + 200.0
+    assert haversine_m(_pos(row), north) <= 10.0 + 200.0
+    coord.update_device_cache("dev", _row((0, 240), 200.0, T0 + 600))
+    assert _rejects(coord, "accuracy_gate_rejects") == 0
+    after = _state(coord)
+    assert after["last_seen"] == T0 + 600
+    assert after["status"] == FUSED

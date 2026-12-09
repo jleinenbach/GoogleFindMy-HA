@@ -329,7 +329,8 @@ and, for the ring itself, by `::test_the_ring_limit_is_the_same_number_on_both_s
 `::test_a_full_stored_ring_does_not_evict_the_claim_made_during_the_load`.
 
 *Coarse fixes* are decided by the accuracy gate, `coordinator/cache.py::_accuracy_gate_rejects` (#216). It fires only where the
-two accuracy circles do NOT overlap (`dist > radius_sum`) and only when all of these hold: the option is on, the incoming accuracy
+two accuracy circles do NOT overlap (in the clear-jump branch both `dist > radius_sum` for the row and `guard_dist > radius_sum`
+for the reference fix, see below) and only when all of these hold: the option is on, the incoming accuracy
 is a real measurement, it is at least `ACCURACY_GATE_MIN_M` (an absolute floor, so a merely relative degradation is never enough),
 it is at least `ACCURACY_GATE_RATIO` times worse than the cached one, and the cached fix is reliable and younger than
 `stale_threshold`. There are **two** call sites and they must stay in step: the ordinary clear-jump branch, and the
@@ -437,8 +438,12 @@ invalid radius but without the flag is averaged as before this rule.
 
 The protective checks do not judge against the aged row. The outlier hold and the accuracy gate (#216) compare a new report
 against the measurement behind the row (`_reference_view`): position, raw radius and `last_seen` of the best raw fix; the
-overlap test of the speed gate takes only its raw radius (`radius_sum`), while the distance, the speed gate's time base and the
-reliability of the predecessor stay those of the row, and the gate's log line shows the row distance next to that radius. The fix is kept per device in `_device_reference_fix` (RAM only, set after the commit by
+entry into the clear-jump branch takes only its raw radius (`radius_sum`), while the distance there (`dist`), the speed gate's
+time base and the reliability of the predecessor stay those of the row. The accuracy gate then measures in the frame of the fix
+alone: radius `radius_sum` against `guard_dist`, the distance to the fix position, and its log line shows that distance. A report
+that misses the row frame but overlaps the fix (a fusion moved the row away from it) is no displacement of the fix; once the speed
+gate has passed it, it is fused like any overlapping report. The other direction (the row moved towards the report, the fix lies
+further away) stays an overlap of the row and is fused, because the row frame decides the entry. The fix is kept per device in `_device_reference_fix` (RAM only, set after the commit by
 `_advance_reference_fix`; a reliable unaveraged row replaces it and any other clears it, an averaged row keeps the better raw
 fix, a repeat or a pass-through without a radius leaves it alone). Without one the row judges, as before: after a restart, on the first fix, once the fix is older than
 `stale_threshold`, for a trusted row (which clears it), after `prime_device_location_cache` and after `purge_device`. Shared
@@ -464,7 +469,7 @@ in the docstring of its tests (`tests/test_fusion_invariant_contract.py` compare
 - `FUSION-INV-12`: an overlapping coarse fix is fused, never refused by #216 (`tests/test_cache_fusion_aging.py`, `tests/test_cache_accuracy_gate.py`).
 - `FUSION-INV-13`: a report already in the cache is fused once, aged or not (`tests/test_cache_fusion_duplicate_paths.py`).
 - `FUSION-INV-14`: edge cases: older report, missing stamp, error-code radius, overflowing radius, trusted anchor (`tests/test_cache_fusion_aging.py`, `tests/test_cache_update_branches.py`).
-- `FUSION-INV-15`: hold, #216 and the speed gate's overlap test judge against the unaged reference fix (`tests/test_cache_fusion_reference.py`).
+- `FUSION-INV-15`: hold, #216 and the speed gate's overlap test judge against the unaged reference fix, each check in one frame (`tests/test_cache_fusion_reference.py`).
 - `FUSION-INV-16`: a dominating report without a real radius, and a measured report against an estimated row, pass unaveraged (`tests/test_cache_fusion_aging.py`, `tests/test_cache_fusion_duplicate_paths.py`, `tests/test_cache_fusion_reference.py`).
 - `FUSION-INV-17`: the reference fix does not judge while the row lies more than `FUSION_REFERENCE_RELEASE_K` raw radii plus `FUSION_MAX_SHIFT_M` from it, and judges again once the row returns (`tests/test_cache_fusion_reference.py`).
 
