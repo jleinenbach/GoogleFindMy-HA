@@ -61,6 +61,7 @@ from .helpers.cache import (
     SOUND_UUID_MAX_AGE_S,
     carry_reused_accuracy,
     is_sound_uuid_expired,
+    strip_transient_keys,
     substitute_zone_accuracy,
 )
 from .helpers.geo import MIN_PHYSICAL_ACCURACY_M
@@ -759,7 +760,11 @@ class LocateOperations(_MixinBase):
                     self._present_last_seen[device_id] = time.monotonic()
 
                     self.push_updated([device_id], reset_baseline=False)
-                    return location_data or {}
+                    # The caller gets the report, not the markers of its way
+                    # into the cache (``_position_reused`` and the like).
+                    result = dict(location_data or {})
+                    strip_transient_keys(result)
+                    return result
                 except SpotAuthPermanentError as auth_err:
                     self._set_auth_state(
                         failed=True,

@@ -14,6 +14,7 @@ Both functions are pure dict operations. They import nothing from this package.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 # A leading underscore is this project's convention for a key that belongs to the
@@ -26,6 +27,22 @@ TRANSIENT_KEY_PREFIX = "_"
 # named only a place (``carry_reused_accuracy``), consumed by the fusion: the copy
 # is no measurement, so the reference fix behind the row stays (FUSION-INV-21).
 POSITION_REUSED_KEY = "_position_reused"
+
+# The stamp of the measurement the row's geometry (position and radius) comes
+# from, kept on the cached row only while it differs from ``last_seen``. A
+# place-only answer, or an update without a position of its own, renews
+# ``last_seen`` and carries the older geometry forward; this field keeps the
+# geometry's own stamp with it (FUSION-INV-21), so the checks that judge the
+# geometry judge it by its real age. No leading underscore: it belongs to the
+# row, survives ``strip_transient_keys``, and is published and restored with
+# the row, so a restart keeps it.
+POSITION_SEEN_KEY = "position_seen"
+
+
+def geometry_seen(row: Mapping[str, Any]) -> Any:
+    """The stamp of the measurement behind ``row``'s geometry, as stored."""
+    stamp = row.get(POSITION_SEEN_KEY)
+    return row.get("last_seen") if stamp is None else stamp
 
 
 def strip_transient_keys(row: dict[str, Any]) -> None:

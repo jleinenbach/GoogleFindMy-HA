@@ -167,3 +167,264 @@ async def test_codex_sequence_accepts_the_coarse_report_once_the_fix_is_stale(
 
     assert _rejects(counts, "accuracy_gate_rejects") == 0
     assert coordinator._device_location_data[_DEVICE]["last_seen"] == t0 + 4100.0
+
+
+async def _place_only_answer(
+    coordinator: GoogleFindMyCoordinator, site: str, entry: str, seen: float
+) -> None:
+    """Deliver a place-only answer through ``site`` on the ``entry`` path."""
+
+    answer = {
+        "semantic_name": "Kitchen speaker",
+        "last_seen": seen,
+        "status": "semantic",
+    }
+    if site == "push-place-with-radius":
+        coordinator.update_device_cache(_DEVICE, {**answer, "accuracy": 10.0})
+        return
+    if site == "google-home":
+        coordinator._get_google_home_filter = _HomeFilter  # type: ignore[method-assign]
+    coordinator.api.report = answer  # type: ignore[attr-defined]
+    await _ENTRIES[entry](coordinator)
+
+
+_COPY_SITES = [
+    ("semantic-only", "poll"),
+    ("semantic-only", "locate"),
+    ("google-home", "poll"),
+    ("google-home", "locate"),
+    ("push-place-with-radius", "push"),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("site", "entry"), _COPY_SITES, ids=[f"{s}-{e}" for s, e in _COPY_SITES]
+)
+async def test_copied_row_does_not_keep_an_expired_fix_fresh(
+    monkeypatch: pytest.MonkeyPatch, site: str, entry: str
+) -> None:
+    """F1 of the review on 812c1dea: the copy must not judge as a fresh fix.
+
+    10 m fix at t0, a place-only answer at t0 + 3800 whose entry path copies
+    the cached position (or a push without coordinates but with the copied
+    radius), then the 280 m report 600 m away at t0 + 4100 directly. The
+    precise fix is 4100 s old, past the default ``stale_threshold`` (3900 s),
+    so the accuracy gate #216 has nothing fresh to protect and must let the
+    report through. Judged against the copied row instead, the old 10 m
+    geometry looked 300 s old and refused it: a place-only answer every hour
+    would keep the fix "fresh" for good.
+    """
+
+    now = float(int(time.time()))  # the cache keeps whole seconds
+    t0 = now - 4100.0
+    coordinator, counts = _coordinator(monkeypatch, {})
+    coordinator.update_device_cache(_DEVICE, _fix(t0, 10.0))
+    await _place_only_answer(coordinator, site, entry, t0 + 3800.0)
+    row = coordinator._device_location_data[_DEVICE]
+    assert row["last_seen"] == t0 + 3800.0  # the copy was committed
+    assert row["accuracy"] == pytest.approx(10.0)
+
+    coordinator.update_device_cache(_DEVICE, _fix(t0 + 4100.0, 280.0, _NORTH_600_M))
+
+    assert _rejects(counts, "accuracy_gate_rejects") == 0
+    assert coordinator._device_location_data[_DEVICE]["last_seen"] == t0 + 4100.0
+
+
+async def _restart(
+    monkeypatch: pytest.MonkeyPatch, coordinator: GoogleFindMyCoordinator
+) -> tuple[GoogleFindMyCoordinator, dict[str, int]]:
+    """Restart the way Home Assistant does: state attributes, restore, prime.
+
+    The committed row is published through the real attribute builder
+    (``_as_ha_attributes``), the tracker entity restores from those attributes
+    (``async_added_to_hass``), and a fresh coordinator is primed with what the
+    restore hands over. Nothing in RAM survives, only what the recorder keeps.
+    """
+
+    from custom_components.googlefindmy.coordinator.main import _as_ha_attributes
+    from tests.test_device_tracker import (
+        _build_restore_entity,
+        _RestoreCoordinatorStub,
+    )
+
+    attributes = _as_ha_attributes(dict(coordinator._device_location_data[_DEVICE]))
+    assert attributes is not None
+    stub = _RestoreCoordinatorStub()
+    entity = _build_restore_entity(stub, monkeypatch, attributes)
+    await entity.async_added_to_hass()
+    primed = stub.primed["data"]
+    fresh, counts = _coordinator(monkeypatch, {})
+    fresh.prime_device_location_cache(_DEVICE, dict(primed))
+    return fresh, counts
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "between", ["direct", "via-76m-fix"], ids=["direct", "via-76m-fix"]
+)
+@pytest.mark.parametrize(
+    ("site", "entry"),
+    [("semantic-only", "poll"), ("push-place-with-radius", "push")],
+    ids=["semantic-only-poll", "push-place-with-radius"],
+)
+async def test_copied_row_after_a_restart_does_not_judge_as_a_fresh_fix(
+    monkeypatch: pytest.MonkeyPatch, site: str, entry: str, between: str
+) -> None:
+    """F2b of the review on 812c1dea: a restart must not revive the copy.
+
+    The same copy as above, then a restart through the recorder round trip.
+    ``direct``: the 280 m report 600 m away arrives at t0 + 4100. ``via-76m-fix``:
+    a 76 m fix 5 m away arrives first at t0 + 3900, where the precise fix has
+    expired and the previous row stands in; that row is the copy and must not
+    become the reference under the answer's stamp. Either way the 280 m report
+    has no fresh measurement against it and is taken.
+    """
+
+    now = float(int(time.time()))  # the cache keeps whole seconds
+    t0 = now - 4100.0
+    coordinator, _ = _coordinator(monkeypatch, {})
+    coordinator.update_device_cache(_DEVICE, _fix(t0, 10.0))
+    await _place_only_answer(coordinator, site, entry, t0 + 3800.0)
+    assert coordinator._device_location_data[_DEVICE]["last_seen"] == t0 + 3800.0
+
+    coordinator, counts = await _restart(monkeypatch, coordinator)
+    row = coordinator._device_location_data[_DEVICE]
+    assert row["last_seen"] == t0 + 3800.0  # the restore kept the copy's stamp
+    assert row["accuracy"] == pytest.approx(10.0)
+
+    if between == "via-76m-fix":
+        coordinator.update_device_cache(_DEVICE, _fix(t0 + 3900.0, 76.0, _NORTH_5_M))
+        ref = _reference(coordinator)
+        assert ref is None or ref["accuracy"] == pytest.approx(76.0)
+    coordinator.update_device_cache(_DEVICE, _fix(t0 + 4100.0, 280.0, _NORTH_600_M))
+
+    assert _rejects(counts, "accuracy_gate_rejects") == 0
+    assert coordinator._device_location_data[_DEVICE]["last_seen"] == t0 + 4100.0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("site", "entry"), _COPY_SITES, ids=[f"{s}-{e}" for s, e in _COPY_SITES]
+)
+async def test_measured_report_after_a_copy_dates_the_row_by_itself(
+    monkeypatch: pytest.MonkeyPatch, site: str, entry: str
+) -> None:
+    """FUSION-INV-21: the geometry stamp of a copy never outlives the copy.
+
+    After the copy, a measured 76 m fix 5 m away commits. Its geometry is its
+    own, so the row is dated by its ``last_seen`` again; a stamp left from the
+    copy would make the fresh measurement look 3900 s old to every check that
+    reads the geometry's age, and after a restart nothing else would correct it.
+    """
+
+    from custom_components.googlefindmy.location_row_markers import geometry_seen
+
+    now = float(int(time.time()))  # the cache keeps whole seconds
+    t0 = now - 4100.0
+    coordinator, _ = _coordinator(monkeypatch, {})
+    coordinator.update_device_cache(_DEVICE, _fix(t0, 10.0))
+    await _place_only_answer(coordinator, site, entry, t0 + 3800.0)
+    row = coordinator._device_location_data[_DEVICE]
+    assert geometry_seen(row) == t0  # the copy keeps the measurement's stamp
+
+    coordinator.update_device_cache(_DEVICE, _fix(t0 + 3900.0, 76.0, _NORTH_5_M))
+
+    row = coordinator._device_location_data[_DEVICE]
+    assert row["last_seen"] == t0 + 3900.0
+    assert geometry_seen(row) == t0 + 3900.0
+
+
+@pytest.mark.asyncio
+async def test_primed_position_drops_the_geometry_stamp_of_the_copy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A primed position replaces the copied geometry and its stamp with it."""
+
+    from custom_components.googlefindmy.location_row_markers import geometry_seen
+
+    now = float(int(time.time()))  # the cache keeps whole seconds
+    t0 = now - 4100.0
+    coordinator, _ = _coordinator(monkeypatch, {})
+    coordinator.update_device_cache(_DEVICE, _fix(t0, 10.0))
+    await _place_only_answer(coordinator, "semantic-only", "poll", t0 + 3800.0)
+    assert geometry_seen(coordinator._device_location_data[_DEVICE]) == t0
+
+    coordinator.prime_device_location_cache(_DEVICE, _fix(t0 + 4000.0, 30.0))
+
+    assert geometry_seen(coordinator._device_location_data[_DEVICE]) == t0 + 4000.0
+
+
+def test_aged_radius_grows_from_the_geometry_stamp() -> None:
+    """The fusion ages a copied row from its measurement, not from the answer.
+
+    ``_seen_gap_s`` feeds the aged radius of the fusion and of the clear-jump
+    reach; a copy carried forward under a newer ``last_seen`` has not become
+    more precise since it was measured.
+    """
+
+    from custom_components.googlefindmy.coordinator.cache import _seen_gap_s
+
+    copied = {"last_seen": 3800.0, "position_seen": 1000.0}
+    measured = {"last_seen": 3800.0}
+    report = {"last_seen": 4100.0}
+    assert _seen_gap_s(copied, report) == pytest.approx(3100.0)
+    assert _seen_gap_s(measured, report) == pytest.approx(300.0)
+
+
+@pytest.mark.asyncio
+async def test_copied_row_standing_in_after_a_restart_keeps_the_measurement_stamp(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A copy that stands in for the reference fix is dated by its measurement.
+
+    10 m fix at t0, a place-only answer at t0 + 100, a restart, then a 76 m fix
+    5 m away at t0 + 200. The precise fix is still fresh, so the restored copy
+    stands in and, being the better radius, becomes the reference fix: with the
+    stamp of the 10 m measurement (t0), not of the answer (t0 + 100), which
+    would keep it "fresh" for 100 s past its real expiry.
+    """
+
+    now = float(int(time.time()))  # the cache keeps whole seconds
+    t0 = now - 300.0
+    coordinator, _ = _coordinator(monkeypatch, {})
+    coordinator.update_device_cache(_DEVICE, _fix(t0, 10.0))
+    await _place_only_answer(coordinator, "semantic-only", "poll", t0 + 100.0)
+    coordinator, _ = await _restart(monkeypatch, coordinator)
+    assert _reference(coordinator) is None  # nothing in RAM survived
+
+    coordinator.update_device_cache(_DEVICE, _fix(t0 + 200.0, 76.0, _NORTH_5_M))
+
+    ref = _reference(coordinator)
+    assert ref is not None
+    assert ref["accuracy"] == pytest.approx(10.0)
+    assert ref["last_seen"] == t0
+
+
+@pytest.mark.asyncio
+async def test_manual_locate_returns_no_transient_marker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The locate result carries the report, not the markers of its way in.
+
+    The semantic-only site marks the answer ``_position_reused``; the fusion
+    pops it from its own copy, so the returned mapping kept it (review F5).
+    """
+
+    from tests.test_cache_fusion_duplicate_paths import _clear_floor
+
+    now = float(int(time.time()))  # the cache keeps whole seconds
+    t0 = now - 4100.0
+    coordinator, _ = _coordinator(monkeypatch, {})
+    coordinator.update_device_cache(_DEVICE, _fix(t0, 10.0))
+    coordinator.api.report = {  # type: ignore[attr-defined]
+        "semantic_name": "Kitchen speaker",
+        "last_seen": t0 + 3800.0,
+        "status": "semantic",
+    }
+    _clear_floor(coordinator)
+
+    result = await coordinator.async_locate_device(_DEVICE)
+
+    assert result
+    assert [key for key in result if key.startswith("_")] == []

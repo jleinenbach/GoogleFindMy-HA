@@ -70,6 +70,7 @@ from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from .._reauth_reason import ReauthReason, ReauthReasonCode
 from ..Auth.log_safety import describe_exception
+from ..location_row_markers import POSITION_SEEN_KEY
 
 # Operations classes - currently empty mixins for future method extraction
 from .cache import CacheOperations
@@ -493,6 +494,13 @@ def _as_ha_attributes(row: dict[str, Any] | None) -> dict[str, Any] | None:
     estimated = r.get("accuracy_estimated")
     if estimated is not None:
         out["accuracy_estimated"] = bool(estimated)
+    # The stamp of the measurement behind the position, present only while the
+    # row carries older geometry under a newer ``last_seen`` (a place-only
+    # answer). Recorded so a restart restores the geometry with its real age
+    # (FUSION-INV-21); same ISO form as ``last_seen``.
+    position_seen = format_epoch_utc(r.get(POSITION_SEEN_KEY))
+    if position_seen is not None:
+        out[POSITION_SEEN_KEY] = position_seen
     return {k: v for k, v in out.items() if v is not None}
 
 

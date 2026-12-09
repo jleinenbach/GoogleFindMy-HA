@@ -38,6 +38,8 @@ from typing import Any
 # without dragging the coordinator package into its import graph.
 from ...location_row_markers import (
     POSITION_REUSED_KEY,
+    POSITION_SEEN_KEY,
+    geometry_seen,
     strip_transient_keys,
     substitute_zone_accuracy,
 )
@@ -118,6 +120,9 @@ LOCATION_FIELDS = frozenset(
         "is_own_report",
         "last_seen",
         "last_seen_utc",
+        # The geometry's own stamp stays with the geometry it dates: a row the
+        # merge keeps keeps it too (FUSION-INV-21).
+        POSITION_SEEN_KEY,
     }
 )
 
@@ -424,6 +429,12 @@ def carry_reused_accuracy(
         setdefault: When True, preserve existing values instead of overwriting.
     """
     target[POSITION_REUSED_KEY] = True
+    # The copied geometry keeps the stamp of the measurement it came from, so
+    # the committed row is judged by that age, not by the answer's stamp; the
+    # merge carries it onto the row (FUSION-INV-21).
+    source_seen = geometry_seen(source)
+    if source_seen is not None:
+        target[POSITION_SEEN_KEY] = source_seen
     if setdefault:
         if "accuracy" in target:
             # Target already declares an accuracy (the ``dict.setdefault`` no-op
@@ -773,7 +784,35 @@ def merge_cache_row(
     # Fill missing coordinates
     merged = fill_missing_coordinates(existing, merged)
 
+    if allow_update:
+        _carry_position_seen(existing, incoming, merged)
     return merged
+
+
+def _carry_position_seen(
+    existing: Mapping[str, Any],
+    incoming: Mapping[str, Any],
+    merged: dict[str, Any],
+) -> None:
+    """Date the merged geometry by the measurement it comes from (FUSION-INV-21).
+
+    A report without coordinates of its own gets the existing row's position
+    filled in, so the geometry is the existing one and keeps its stamp; any
+    other report brings its own geometry and the stamp it carries (a copy made
+    on the entry path, ``carry_reused_accuracy``) or none (a measurement). A
+    kept row never gets here: ``LOCATION_FIELDS`` keeps its stamp. The field
+    is dropped where it equals ``last_seen``, so a measured row carries none.
+    """
+    if incoming.get("latitude") is None and incoming.get("longitude") is None:
+        stamp = geometry_seen(existing) if merged.get("latitude") is not None else None
+    else:
+        stamp = incoming.get(POSITION_SEEN_KEY)
+    if stamp is None or _normalize_epoch_seconds(stamp) == _normalize_epoch_seconds(
+        merged.get("last_seen")
+    ):
+        merged.pop(POSITION_SEEN_KEY, None)
+    else:
+        merged[POSITION_SEEN_KEY] = stamp
 
 
 # ---------------------------------------------------------------------------

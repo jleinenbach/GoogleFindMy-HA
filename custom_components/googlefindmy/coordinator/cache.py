@@ -43,7 +43,11 @@ from ..const import (
     ROUND_TRIP_ANCHOR_RADIUS_M,
     ROUND_TRIP_TTL_S,
 )
-from ..location_row_markers import POSITION_REUSED_KEY
+from ..location_row_markers import (
+    POSITION_REUSED_KEY,
+    POSITION_SEEN_KEY,
+    geometry_seen,
+)
 from ..proto3_defaults import drop_proto3_defaults, is_proto3_default
 from ._mixin_typing import _MixinBase
 from .helpers.cache import (
@@ -217,12 +221,29 @@ def _aged_radius(existing_acc: float, dt_s: float) -> float:
 
 
 def _seen_gap_s(existing: Mapping[str, Any], new_data: Mapping[str, Any]) -> float:
-    """Seconds between the two ``last_seen`` stamps; 0.0 when either is missing."""
-    existing_seen = _normalize_epoch_seconds(existing.get("last_seen"))
+    """Seconds from the row's geometry to the report; 0.0 when either is missing.
+
+    The row's side is the stamp of the measurement behind its geometry
+    (``geometry_seen``): a copy carried forward under a newer ``last_seen`` has
+    not become more precise since it was measured (FUSION-INV-21).
+    """
+    existing_seen = _normalize_epoch_seconds(geometry_seen(existing))
     new_seen = _normalize_epoch_seconds(new_data.get("last_seen"))
     if existing_seen is None or new_seen is None:
         return 0.0
     return float(new_seen - existing_seen)
+
+
+def _geometry_age(row: Mapping[str, Any] | None, now: float) -> float | None:
+    """Age of the measurement behind ``row``'s geometry, as ``location_age_seconds``.
+
+    The protective checks judge the geometry, so they read its own stamp
+    (``geometry_seen``), not ``last_seen``: a place-only answer renews the
+    latter and leaves the geometry as old as it was (FUSION-INV-21).
+    """
+    if not row:
+        return None
+    return location_age_seconds({"last_seen": geometry_seen(row)}, now)
 
 
 def _fusion_accuracy_valid(acc: float | None) -> bool:
@@ -532,7 +553,7 @@ def _accuracy_gate_rejects(
         and is_reliable_fix(existing)
     ):
         return False
-    existing_age = location_age_seconds(existing, time.time())
+    existing_age = _geometry_age(existing, time.time())
     threshold = resolve_stale_threshold(coord)
     # A NEGATIVE age means the cached row is stamped in the future - clock skew
     # on the reporting device, tolerated up to
@@ -595,7 +616,7 @@ def _accuracy_gate_rejects(
 
 def _fresh_fix(coord: Any, fix: Mapping[str, Any] | None, now: float) -> bool:
     """Whether ``fix`` counts as fresh, judged as the accuracy gate judges a row."""
-    age = location_age_seconds(fix, now)
+    age = _geometry_age(fix, now)
     return age is not None and 0 <= age <= resolve_stale_threshold(coord)
 
 
@@ -649,7 +670,7 @@ def _reference_view(
         if not ref:
             return row
         now = time.time()
-        row_age = location_age_seconds(row, now)
+        row_age = _geometry_age(row, now)
         if row_age is None or row_age < 0 or not _fresh_fix(coord, ref, now):
             return row
         if _reference_released(ref, row):
@@ -687,13 +708,11 @@ def _fix_of(row: Mapping[str, Any]) -> dict[str, Any]:
         "latitude": row["latitude"],
         "longitude": row["longitude"],
         "accuracy": float(row["accuracy"]),
-        "last_seen": row.get("last_seen"),
+        # The stamp of the measurement, not of the latest answer (FUSION-INV-21).
+        "last_seen": geometry_seen(row),
     }
 
 
-# Stamp of a committed row that carries older geometry forward (FUSION-INV-21),
-# noted on the reference entry so that row never stands in for a measurement.
-_COPIED_ROW_SEEN = "copied_row_seen"
 _COPIED_STEP: dict[str, str] = {"mode": "copied"}
 
 
@@ -704,7 +723,6 @@ def _is_copied_step(step: Mapping[str, Any] | None) -> bool:
 def _note_copied_row(
     store: dict[str, dict[str, Any]],
     device_id: str,
-    committed: Mapping[str, Any],
     previous: Mapping[str, Any] | None,
 ) -> None:
     """The committed row is older geometry under a new stamp: no measurement.
@@ -712,23 +730,18 @@ def _note_copied_row(
     A place-only answer whose entry path copied the cached position in, or an
     update without a position of its own, leaves the row's geometry and renews
     its ``last_seen``. The reference fix stays; without one (restart, primed
-    row) the previous row, the geometry actually measured, takes its place.
-    The entry notes the committed stamp so ``_advance_reference_fix`` never
-    lets the copied row stand in once the fix has expired: its fresh stamp
-    would otherwise renew the reference with geometry nobody measured then.
-    A merge that kept the row moved no stamp, and nothing was copied.
+    row) the previous row, the geometry actually measured, takes its place,
+    dated by its own geometry stamp. The copied row needs no note: it carries
+    that stamp itself (``POSITION_SEEN_KEY``), so it is judged, and stands in
+    later, by the age of the measurement, in RAM and after a restart alike.
     """
-    seen = committed.get("last_seen")
-    if previous is None or seen == previous.get("last_seen"):
+    if previous is None or device_id in store:
         return
-    current = store.get(device_id)
-    if current is None:
-        if previous.get("location_type") == "trusted" or not _is_reference_candidate(
-            previous
-        ):
-            return
-        current = _fix_of(previous)
-    store[device_id] = {**current, _COPIED_ROW_SEEN: seen}
+    if previous.get("location_type") == "trusted" or not _is_reference_candidate(
+        previous
+    ):
+        return
+    store[device_id] = _fix_of(previous)
 
 
 def _advance_reference_fix(
@@ -749,7 +762,8 @@ def _advance_reference_fix(
     merge discarded (``update_device_cache`` passes ``keep``, FUSION-INV-20)
     changes nothing; a trusted row clears it. A row that carries older
     geometry under a new stamp (``copied``, FUSION-INV-21) changes nothing
-    either and never stands in later (``_note_copied_row``).
+    either; the row keeps the stamp of its geometry (``geometry_seen``), so it
+    stands in later only while that measurement is fresh.
     """
     store = getattr(coord, "_device_reference_fix", None)
     if store is None:
@@ -767,23 +781,18 @@ def _advance_reference_fix(
     if step.get("mode") == "keep":
         return
     if _is_copied_step(step):
-        _note_copied_row(store, device_id, committed, previous)
+        _note_copied_row(store, device_id, previous)
         return
     now = time.time()
     candidates: list[dict[str, Any]] = []
     current = store.get(device_id)
     if current is not None and _fresh_fix(coord, current, now):
-        # ``_fix_of`` drops the copy note: the row is about to change.
         candidates.append(_fix_of(current))
     elif (
         previous is not None
         and previous.get("location_type") != "trusted"
         and _is_reference_candidate(previous)
         and _fresh_fix(coord, previous, now)
-        and (
-            current is None
-            or previous.get("last_seen") != current.get(_COPIED_ROW_SEEN)
-        )
     ):
         candidates.append(_fix_of(previous))
     if step.get("reliable") and _is_reference_candidate(step):
@@ -1164,7 +1173,7 @@ def _outlier_hold_intercepts(
         or not is_reliable_fix(existing)
     ):
         return False
-    existing_age = location_age_seconds(existing, time.time())
+    existing_age = _geometry_age(existing, time.time())
     if (
         existing_age is None
         or existing_age < 0
@@ -1811,6 +1820,12 @@ class CacheOperations(_MixinBase):
             self._device_location_data[device_id] = merged
         else:
             self._device_location_data[device_id] = dict(data)
+        # A primed position brings its own geometry; a geometry stamp left from
+        # the row it replaces would date it wrongly (FUSION-INV-21).
+        if (
+            "latitude" in data or "longitude" in data
+        ) and POSITION_SEEN_KEY not in data:
+            self._device_location_data[device_id].pop(POSITION_SEEN_KEY, None)
         # A primed position replaces the geometry the remembered reports were
         # fused into (on a restart the first refresh can commit before the
         # tracker restores an older state over it). Unlike a clear jump, which
