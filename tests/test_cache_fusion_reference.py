@@ -1138,8 +1138,9 @@ def test_one_fallback_radius_alone_does_not_skip_the_fusion(
         {"semantic_name": "Kitchen"},
         {"semantic_name": "Kitchen", "latitude": None, "longitude": None},
         {"semantic_name": "Kitchen", "accuracy": 76.0, "accuracy_estimated": True},
+        {"accuracy": 76.0},
     ],
-    ids=["semantic-only", "explicit-none", "estimated-radius"],
+    ids=["semantic-only", "explicit-none", "estimated-radius", "measured-radius"],
 )
 def test_coordinate_free_update_keeps_the_reference_fix(
     fusion_constants: tuple[float, float],
