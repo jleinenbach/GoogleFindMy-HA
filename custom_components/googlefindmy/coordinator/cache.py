@@ -248,6 +248,21 @@ def _fusion_accuracy_valid(acc: float | None) -> bool:
     )
 
 
+def _carries_only_the_fallback(row: Mapping[str, Any], raw: float | None) -> bool:
+    """Return True when ``row`` has no measured radius, only the fallback.
+
+    That is the case when its raw radius is missing, not finite or the error
+    code (below ``MIN_PHYSICAL_ACCURACY_M``, the same test ``_safe_accuracy``
+    replaces with the fallback), or when its producer flagged the radius
+    ``accuracy_estimated``. The value alone says nothing: a measured radius can
+    equal ``DEFAULT_ACCURACY_FALLBACK_M``, and an aged fusion bounded by a
+    measured 200 m report publishes exactly that value (Codex P2 on #1531).
+    """
+    if row.get("accuracy_estimated") is True:
+        return True
+    return raw is None or not math.isfinite(raw) or raw < MIN_PHYSICAL_ACCURACY_M
+
+
 _UNAVERAGED_UNCONFIRMED = "unconfirmed_row"
 _UNAVERAGED_NO_WEIGHT = "no_weight"
 _UNAVERAGED_ESTIMATED_ROW = "estimated_row"
@@ -2837,14 +2852,15 @@ class CacheOperations(_MixinBase):
                 return False
             return True
 
-        # FIX #155: When BOTH sides carry the fallback accuracy, fusion
+        # FIX #155: When BOTH sides carry only the fallback accuracy, fusion
         # degenerates to a meaningless 50/50 average that injects jitter.
         # Accept the newer data as-is instead of blending.
         # Placed after trusted-anchor checks so anchored devices stay pinned.
-        if (
-            existing_acc == DEFAULT_ACCURACY_FALLBACK_M
-            and new_acc == DEFAULT_ACCURACY_FALLBACK_M
-        ):
+        # Provenance decides, not the value: a measured radius of exactly
+        # 200 m is no fallback and keeps the speed gate (FUSION-INV-18).
+        if _carries_only_the_fallback(
+            existing, existing_acc_raw
+        ) and _carries_only_the_fallback(new_data, new_acc_raw):
             return True
 
         # Clear jump - no overlap. Before accepting, apply the kinematic
@@ -2857,7 +2873,7 @@ class CacheOperations(_MixinBase):
         # so gating them would only risk false-blocking genuine fast travel.
         # Placement rationale (F3): the gate sits AFTER the trusted-anchor and
         # #155 double-fallback branches on purpose - those return earlier because
-        # a semantic anchor has no kinematics and two 200m fallback circles give
+        # a semantic anchor has no kinematics and two fallback circles give
         # radii too unreliable to gate on (would risk false-blocks, F4-a).
         # dt limit (F5): after a long offline gap dt is huge, implied_speed tiny,
         # so the gate never fires - intended (slow travel over long time is
@@ -2891,7 +2907,7 @@ class CacheOperations(_MixinBase):
             # overlaps the reference fix and is fused below drops the mark again
             # (F-2 on #1531), so the legitimate B->A return stays protected.
             # Known gap (F-3, TTL/radius-bounded): the trusted-return accept
-            # paths above (trusted new_data, trusted existing, #155 dual 200m
+            # paths above (trusted new_data, trusted existing, #155 dual
             # fallback) return before this branch and never set the marker, so
             # a stale anchor can survive on those paths too. Deferred, not fixed
             # here (scope discipline at this iterated locus); a later crowd echo

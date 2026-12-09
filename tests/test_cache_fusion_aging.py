@@ -30,7 +30,7 @@ from typing import Any
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
-from hypothesis import HealthCheck, assume, example, given, settings
+from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
 from custom_components.googlefindmy.coordinator import cache as cache_mod
@@ -275,7 +275,6 @@ def _drive_sequence(
     for (sigma, _offset, bearing, share), seen in zip(
         steps[1:], stamps[1:], strict=True
     ):
-        assume(sigma != cache_mod.DEFAULT_ACCURACY_FALLBACK_M)  # FIX #155 branch
         before = _row(coord)
         dist = share * 0.9 * (float(before["accuracy"]) + sigma)
         rad = math.radians(bearing)

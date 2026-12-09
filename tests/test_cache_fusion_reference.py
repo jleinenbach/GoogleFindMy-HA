@@ -988,3 +988,115 @@ def test_radiusless_report_beyond_the_row_frame_keeps_the_reference_fix(
     assert haversine_m(_pos(after), south) <= 0.05
     assert after["accuracy_estimated"] is True
     _assert_reference(coord, _place(0, 0), 10.0, T0)
+
+
+# --- FUSION-INV-18: "both sides only the fallback" reads provenance -------------
+
+_FAR_NORTH_M = 100_000.0
+
+
+def _measured_200_row(coord: Any, kind: str) -> dict[str, Any]:
+    """A row whose published radius is exactly 200 m and measured.
+
+    ``fused``: an own 10 m fix, then a measured 200 m report 10 m north 900 s
+    later. The aged cached radius (10 m + v * 900 s, at least 298 m for every
+    allowed v) exceeds 200 m, so the fused radius is bounded by the better
+    input, the report: exactly 200 m, from a real measurement (Codex P2 on
+    #1531). ``measured``: a single own fix with a 200 m radius.
+    """
+    if kind == "fused":
+        coord.update_device_cache("dev", _row((0, 0), 10.0, T0, is_own_report=True))
+        coord.update_device_cache("dev", _row((0, 10), 200.0, T0 + 900))
+    else:
+        coord.update_device_cache(
+            "dev", _row((0, 0), 200.0, T0 + 900, is_own_report=True)
+        )
+    row = _state(coord)
+    assert row["accuracy"] == cache_mod.DEFAULT_ACCURACY_FALLBACK_M
+    assert row["accuracy_estimated"] is False
+    if kind == "fused":
+        assert row["status"] == FUSED
+    return row
+
+
+@pytest.mark.parametrize("kind", ["fused", "measured"])
+def test_measured_200_m_row_keeps_the_speed_gate(
+    fusion_constants: tuple[float, float],
+    freezer: FrozenDateTimeFactory,
+    kind: str,
+) -> None:
+    """FUSION-INV-18: a measured radius equal to the fallback value is no fallback.
+
+    A foreign 200 m report 100 km away, five seconds after a row that carries a
+    measured 200 m radius, implies 20 km/s. Only two fallback radii skip the
+    speed gate (FIX #155); a measured row is no fallback, whatever its value,
+    so the teleport is refused and the row stays.
+    """
+    _clock(freezer, T0 + 1000)
+    coord = _coordinator(None)
+    before = _measured_200_row(coord, kind)
+    coord.update_device_cache("dev", _row((0, _FAR_NORTH_M), 200.0, T0 + 905))
+    assert _rejects(coord, "speed_gate_rejects") == 1
+    assert _state(coord) == before
+
+
+@pytest.mark.parametrize(
+    ("accuracy", "extra"),
+    [
+        (None, {}),
+        (0.0, {}),
+        (float("nan"), {}),
+        (200.0, {"accuracy_estimated": True}),
+    ],
+    ids=["missing", "error-code", "nan", "flagged-fallback"],
+)
+@pytest.mark.parametrize("north", [50.0, _FAR_NORTH_M], ids=["near", "far"])
+def test_two_fallback_radii_still_pass_unaveraged(
+    fusion_constants: tuple[float, float],
+    freezer: FrozenDateTimeFactory,
+    accuracy: float | None,
+    extra: dict[str, Any],
+    north: float,
+) -> None:
+    """FUSION-INV-18: two radii nobody measured still skip the gates (FIX #155).
+
+    The row carries the fallback (an own fix without a radius); the next report
+    carries none of its own either: missing, the error code, not finite, or the
+    fallback value flagged estimated by its producer. Averaging two fallback
+    circles only adds jitter and their radii are too unreliable to gate on, so
+    the report is taken over as it is: 50 m away, where the circles overlap
+    and would otherwise be averaged, and 100 km away five seconds later.
+    """
+    _clock(freezer, T0 + 1000)
+    coord = _coordinator(None)
+    coord.update_device_cache("dev", _row((0, 0), None, T0 + 900, is_own_report=True))
+    row = _state(coord)
+    assert row["accuracy_estimated"] is True
+    coord.update_device_cache("dev", _row((0, north), accuracy, T0 + 905, **extra))
+    assert _rejects(coord, "speed_gate_rejects") == 0
+    assert _rejects(coord, "accuracy_gate_rejects") == 0
+    after = _state(coord)
+    assert after["last_seen"] == T0 + 905
+    assert haversine_m(_pos(after), _place(0, north)) <= 0.01
+    assert after["accuracy_estimated"] is True
+
+
+def test_one_fallback_radius_alone_does_not_skip_the_fusion(
+    fusion_constants: tuple[float, float], freezer: FrozenDateTimeFactory
+) -> None:
+    """FUSION-INV-18: the shortcut needs both sides to be fallbacks.
+
+    A report without a radius 20 m from a fresh measured 10 m fix is weighed
+    with the fallback; the aged fix (at most 10 m + 2.3 m/s * 10 s) outweighs it,
+    so the fusion keeps the row within D of the fix instead of taking the
+    report over unaveraged.
+    """
+    _, bound = fusion_constants
+    _clock(freezer, T0 + 1000)
+    coord = _coordinator(None)
+    coord.update_device_cache("dev", _row((0, 0), 10.0, T0 + 900, is_own_report=True))
+    coord.update_device_cache("dev", _row((0, 20), None, T0 + 910))
+    after = _state(coord)
+    assert after["last_seen"] == T0 + 910
+    assert after["status"] == FUSED
+    assert haversine_m(_pos(after), _place(0, 0)) <= bound + 0.01

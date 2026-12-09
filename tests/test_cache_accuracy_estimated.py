@@ -313,13 +313,14 @@ def test_carry_setdefault_never_injects_none_flag() -> None:
 
 
 def test_fusion_existing_estimated_fallback_stays_estimated() -> None:
-    """A cached estimated 200m fallback fused with a new estimated fallback stays estimated.
+    """A cached estimated fallback met by a new estimated radius stays estimated.
 
-    Both inputs are numerically valid (200m >= MIN_VALID_ACCURACY) but both are
-    flagged estimated, so neither is a real measurement and the fused result must
-    remain estimated. The clear-jump branch is exercised (distinct coordinates,
-    no overlap) so fusion reaches the flag derivation rather than the FIX #155
-    short-circuit.
+    Both radii are numerically valid (200m and 150m >= MIN_VALID_ACCURACY) but
+    both are flagged estimated, so neither is a real measurement. FIX #155 reads
+    that provenance, not the value 200 (FUSION-INV-18 in
+    ``tests/test_cache_fusion_reference.py``): the report passes unaveraged and
+    keeps its flag; the fused flag derivation for one real input is pinned by
+    ``test_fusion_one_real_measurement_marks_not_estimated``.
     """
 
     coord = _mock_cache()
@@ -332,11 +333,8 @@ def test_fusion_existing_estimated_fallback_stays_estimated() -> None:
             "location_type": "sensor",
         }
     }
-    # Near-identical coordinates so the accuracy circles overlap and the
-    # inverse-variance fusion math (line ~931) executes rather than the
-    # clear-jump pass-through. The new accuracy differs from 200m so the FIX #155
-    # both-fallback guard (which requires BOTH safe accuracies to equal the
-    # fallback) does not short-circuit before the flag derivation.
+    # Near-identical coordinates: the accuracy circles overlap, so only the
+    # FIX #155 shortcut keeps the two estimates from being averaged.
     new_data = {
         "latitude": 48.10001,
         "longitude": 11.40001,
@@ -347,7 +345,9 @@ def test_fusion_existing_estimated_fallback_stays_estimated() -> None:
     result = CacheOperations._apply_weighted_location_fusion(coord, "dev", new_data)
 
     assert result is True
-    assert new_data["_fused_applied"] is True
+    assert "_fused_applied" not in new_data
+    assert (new_data["latitude"], new_data["longitude"]) == (48.10001, 11.40001)
+    assert new_data["accuracy"] == 150.0
     assert new_data["accuracy_estimated"] is True
 
 
