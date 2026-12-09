@@ -704,8 +704,9 @@ def _advance_reference_fix(
     report, the newer one on a tie. A reference the row has moved away from
     rests and stays a candidate while it is fresh (FUSION-INV-17); only
     without a fresh reference does the previous row stand in.
-    A repeat or an accuracy-less pass-through changes nothing; a trusted row
-    clears it.
+    A repeat, an accuracy-less pass-through, or a report whose geometry the
+    merge discarded (``update_device_cache`` passes ``keep``, FUSION-INV-20)
+    changes nothing; a trusted row clears it.
     """
     store = getattr(coord, "_device_reference_fix", None)
     if store is None:
@@ -2235,17 +2236,25 @@ class CacheOperations(_MixinBase):
         # Ensure last_updated is present
         slot.setdefault("last_updated", time.time())
 
-        # The position this report carries into the merge (fused or not).
+        # The geometry this report carries into the merge (fused or not); the
+        # radius only where the report brings one, since the merge keeps the
+        # row's radius when the key is absent.
         stepped_point = _point_of(slot)
+        stepped_has_accuracy = "accuracy" in slot
+        stepped_accuracy = slot.get("accuracy")
 
         # Merge with existing cache
         slot = self._merge_with_existing_cache_row(device_id, slot)
 
         # FUSION-INV-20: the merge can keep the cached geometry (same stamp and a
-        # higher-ranked row, or a shift below its significance threshold). The
-        # report then never reached the row: fused or unaveraged, it moves no
-        # reference fix (the unaveraged path would otherwise store the kept row).
-        if _point_of(slot) != stepped_point:
+        # higher-ranked row, or, for a report without a stamp, a shift below its
+        # significance threshold). The report then never reached the row: fused
+        # or unaveraged, it moves no reference fix (the unaveraged path would
+        # otherwise store the kept row). The radius tells a kept row apart from a
+        # report at the very same point.
+        if _point_of(slot) != stepped_point or (
+            stepped_has_accuracy and slot.get("accuracy") != stepped_accuracy
+        ):
             reference_step = {"mode": "keep"}
 
         # Keep name cache up-to-date

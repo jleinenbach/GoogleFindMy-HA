@@ -456,7 +456,7 @@ leaves the reference fix alone, as the fusion would (FUSION-INV-16); a radiusles
 it, as before. The other direction (the row moved towards the report, the fix lies
 further away) stays an overlap of the row and is fused, because the row frame decides the entry. The fix is kept per device in `_device_reference_fix` (RAM only, set after the commit by
 `_advance_reference_fix`; a reliable unaveraged row replaces it and any other clears it, an averaged row keeps the better raw
-fix, a repeat or a pass-through without a radius that overlaps the fix leaves it alone; the FIX #155 shortcut and a radiusless
+fix, a repeat, a pass-through without a radius that overlaps the fix, or a report whose geometry the merge discards (FUSION-INV-20) leaves it alone; the FIX #155 shortcut and a radiusless
 jump beyond the fix follow the general rule). Without one the row judges, as before: after a restart, on the first fix, once the fix is older than
 `stale_threshold`, for a trusted row (which clears it), after `prime_device_location_cache` and after `purge_device`. Shared
 devices that adopt a row adopt its reference fix (`_copy_reference_fix`). Release (`_reference_released`): while the published
@@ -486,7 +486,7 @@ in the docstring of its tests (`tests/test_fusion_invariant_contract.py` compare
 - `FUSION-INV-17`: the reference fix does not judge while the row lies more than `FUSION_REFERENCE_RELEASE_K` raw radii plus `FUSION_MAX_SHIFT_M` from it, and judges again once the row returns (`tests/test_cache_fusion_reference.py`).
 - `FUSION-INV-18`: the FIX #155 shortcut, which takes a report over unaveraged before the speed gate, fires only for two radii nobody measured: a side counts as fallback when its raw radius is missing, not finite or the error code, or its producer flagged it `accuracy_estimated`, never by the value `DEFAULT_ACCURACY_FALLBACK_M`; a measured 200 m radius, also one an aged fusion publishes, keeps the speed gate (`tests/test_cache_accuracy_estimated.py`, `tests/test_cache_fusion_reference.py`).
 - `FUSION-INV-19`: an update without a complete finite position of its own (semantic or metadata only, with or without a radius) is no measurement: the reference fix is neither replaced by the merged row nor cleared, so the accuracy gate still judges the next report against it (`tests/test_cache_fusion_reference.py`).
-- `FUSION-INV-20`: the reference fix moves only on a report whose position the merge adopts; a report the merge discards (same stamp and a higher-ranked row, or a shift below the significance threshold), fused or taken over unaveraged, leaves the reference fix as it was (`tests/test_cache_fusion_reference.py`).
+- `FUSION-INV-20`: the reference fix moves only on a report whose position the merge adopts; a report the merge discards (same stamp and a higher-ranked row, or, for a report without a stamp of its own, a shift below the significance threshold), fused or taken over unaveraged, leaves the reference fix as it was (`tests/test_cache_fusion_reference.py`).
 
 **Outlier hold.** A single crowd-sourced report that every gate of the fusion has accepted can still be held instead of published:
 `coordinator/cache.py::_outlier_hold_intercepts` holds it when `coordinator/helpers/geo.py::outlier_hold_criteria_met` is met
