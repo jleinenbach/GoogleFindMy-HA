@@ -3019,9 +3019,9 @@ class CacheOperations(_MixinBase):
             # gate measures from the reference fix whose radius it compares. A
             # fusion may have moved the row away from a still-judging fix, so a
             # report can miss the row frame and still overlap the fix; it is
-            # then no displacement of the fix and takes the overlap path below
-            # (the fusion, or one of its unaveraged cases) once the speed gate
-            # has passed or skipped it.
+            # then no displacement of the fix. Once the speed gate has passed
+            # or skipped it, the aged row circle decides below whether it is
+            # fused or taken unaveraged.
             guard_dist = dist
             if guard is not existing:
                 try:
@@ -3046,12 +3046,24 @@ class CacheOperations(_MixinBase):
             # Overlaps the reference fix. The fusion below weighs against the
             # aged row, so it only applies where the report reaches the aged
             # row circle; beyond it an average would hold the row far from the
-            # tracker (F-1 on #1531). Such a report is taken unaveraged like
-            # any accepted jump, return anchor included.
+            # tracker (F-1 on #1531). Such a report displaces the row and is
+            # taken unaveraged like any accepted jump, return anchor included,
+            # and like one it must first pass the accuracy gate against the
+            # reference fix: unchecked it would replace that fix, and a later
+            # coarse outlier would no longer be judged against it. The
+            # distance passed is the row distance, the displacement it logs.
             if (
                 dist
                 > _aged_radius(existing_acc, _seen_gap_s(existing, new_data)) + new_acc
             ):
+                if _accuracy_gate_rejects(
+                    self,
+                    device_id,
+                    new_data,
+                    guard,
+                    _GateMetrics(new_acc, new_acc_raw, guard_acc, dist),
+                ):
+                    return False
                 return True
             # Fused: no jump is accepted, so the return anchor the speed gate
             # marked for an accepted jump (F-CODEX-6) is dropped; seeding it

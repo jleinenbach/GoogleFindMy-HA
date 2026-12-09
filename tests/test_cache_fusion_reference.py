@@ -810,6 +810,44 @@ def test_report_missing_the_aged_row_is_taken_unaveraged(
     assert after["status"] != FUSED
     assert after["accuracy"] == 160.0
     assert haversine_m(_pos(after), south) <= 0.05
+    # Like any accepted jump: the return anchor is the row it left, and the
+    # report (160 m is below the gate's floor) becomes the reference fix.
+    anchor = coord._round_trip_anchors["dev"]
+    assert haversine_m((anchor["lat"], anchor["lon"]), _pos(row)) <= 0.01
+    assert anchor["ts"] == T0 + 301
+    _assert_reference(coord, south, 160.0, T0 + 301)
+
+
+def test_coarse_report_missing_the_aged_row_still_meets_the_accuracy_gate(
+    fusion_constants: tuple[float, float], freezer: FrozenDateTimeFactory
+) -> None:
+    """FUSION-INV-15: the unaveraged path keeps the accuracy gate (#216).
+
+    A 250 m report 260 m south overlaps the 20 m reference fix (260 m <= 270 m)
+    and misses the aged row circle (at most 102.3 m + 250 m against at least
+    360 m). Taken unaveraged without the gate it would replace the reference
+    fix, and a 900 m outlier 2 km away would then pass for want of a precise
+    fix to judge it (review of F-1 on #1531). The gate refuses it (250 m is at
+    least 200 m and four times 20 m), so the row, the reference fix and the
+    refusal of the outlier stay as before the F-1 change.
+    """
+    speed, _bound = fusion_constants
+    _clock(freezer, T0 + 900)
+    coord = _coordinator(None)
+    coord.update_device_cache("dev", _row((0, 0), 20.0, T0, is_own_report=True))
+    coord.update_device_cache("dev", _row((0, 115), 100.0, T0 + 300))
+    row = _state(coord)
+    assert row["status"] == FUSED
+    coarse = _place(0, -260)
+    assert haversine_m(_place(0, 0), coarse) <= 20.0 + 250.0
+    assert haversine_m(_pos(row), coarse) > float(row["accuracy"]) + speed + 250.0
+    coord.update_device_cache("dev", _row((0, -260), 250.0, T0 + 301))
+    assert _rejects(coord, "accuracy_gate_rejects") == 1
+    assert _state(coord) == row
+    _assert_reference(coord, _place(0, 0), 20.0, T0)
+    coord.update_device_cache("dev", _row((0, -2000), 900.0, T0 + 800))
+    assert _rejects(coord, "accuracy_gate_rejects") == 2
+    assert _state(coord) == row
 
 
 def test_report_reaching_only_the_aged_row_is_fused(

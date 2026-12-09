@@ -444,8 +444,10 @@ alone: radius `radius_sum` against `guard_dist`, the distance to the fix positio
 that misses the row frame but overlaps the fix (a fusion moved the row away from it) is no displacement of the fix. Once the speed
 gate has passed or skipped it, it takes the overlap path (the fusion, or one of its unaveraged cases) only if it reaches the aged
 row circle, `dist <= _aged_radius(row radius, gap) + new radius`, because the fusion weighs against exactly that circle; the return
-anchor the speed gate marked is then dropped, because no jump was accepted. A report beyond the aged row circle is taken unaveraged
-like an accepted jump, anchor included, so a fusion that moved the row cannot hold it far from the tracker (F-1 on #1531). The other direction (the row moved towards the report, the fix lies
+anchor the speed gate marked is then dropped, because no jump was accepted. A report beyond the aged row circle displaces the row:
+like an accepted jump it first meets the accuracy gate against the reference fix (row distance in the log line) and, if it passes,
+is taken unaveraged, anchor included, so a fusion that moved the row cannot hold it far from the tracker (F-1 on #1531) and a coarse
+report cannot replace the reference fix unchecked. The other direction (the row moved towards the report, the fix lies
 further away) stays an overlap of the row and is fused, because the row frame decides the entry. The fix is kept per device in `_device_reference_fix` (RAM only, set after the commit by
 `_advance_reference_fix`; a reliable unaveraged row replaces it and any other clears it, an averaged row keeps the better raw
 fix, a repeat or a pass-through without a radius leaves it alone). Without one the row judges, as before: after a restart, on the first fix, once the fix is older than
