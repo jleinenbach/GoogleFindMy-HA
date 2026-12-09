@@ -828,6 +828,9 @@ class GoogleFindMyCoordinator(
         # that the published row was released unconfirmed. RAM-only on purpose:
         # a restart drops a held report without publishing it.
         self._device_outlier_hold: dict[str, dict[str, Any]] = {}
+        # Measurement behind the published row that the protective checks judge
+        # against (``_reference_view``); RAM-only, a restart judges the row.
+        self._device_reference_fix: dict[str, dict[str, Any]] = {}
         self._device_names: dict[str, str] = {}  # device_id -> human name
         self._device_caps: dict[
             str, dict[str, Any]
@@ -3264,6 +3267,9 @@ class GoogleFindMyCoordinator(
         hold_store = getattr(self, "_device_outlier_hold", None)
         if hold_store is not None:
             hold_store.pop(device_id, None)
+        ref_store = getattr(self, "_device_reference_fix", None)
+        if ref_store is not None:
+            ref_store.pop(device_id, None)
         # The identities of fused reports belong to the cached row they describe: a
         # device re-added under the same id must fuse its first report, not refuse it
         # as a repeat. Read defensively because the store is created lazily.

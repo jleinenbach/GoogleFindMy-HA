@@ -303,6 +303,14 @@ _ZONES = (
     ("zone.schule", (0.0, 270.0), 95.0),
     ("zone.sporthalle", (10.0, 286.0), 26.0),
 )
+# A point inside each zone and outside the others. The school centre lies
+# within the gym, and a lookup prefers the smaller zone, so the school is
+# probed 70 m south of its centre (87 m from the gym, 200 m from home).
+_ZONE_PROBES = (
+    ("zone.home", (0.0, 0.0)),
+    ("zone.schule", (0.0, 200.0)),
+    ("zone.sporthalle", (10.0, 286.0)),
+)
 _SCHOOL_RUN = (
     ("06:16", (0.0, 0.0), OWN_ACC, 0, True),
     ("07:00", (0.0, 286.0), 300.0, 2640, False),
@@ -331,8 +339,8 @@ async def _setup_zones(hass: HomeAssistant) -> None:
             },
         )
     await hass.async_block_till_done()
-    for entity_id, offset, _radius in _ZONES:
-        lat, lon = _place(*offset)
+    for entity_id, probe in _ZONE_PROBES:
+        lat, lon = _place(*probe)
         active = zone.async_active_zone(hass, lat, lon, 0.0)
         assert active is not None and active.entity_id == entity_id, "zone not loaded"
 
@@ -490,7 +498,7 @@ def test_release_guard_catches_a_too_small_factor(
     freezer: FrozenDateTimeFactory, monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
     """FUSION-INV-17: with a release factor of 3 the reference lets go too early."""
-    monkeypatch.setattr(cache_mod, "FUSION_REFERENCE_RELEASE_K", 3.0, raising=False)
+    monkeypatch.setattr(cache_mod, "FUSION_REFERENCE_RELEASE_K", 3.0, raising=True)
     _clock(freezer, T0 + 3000)
     coord = _coordinator(None)
     if case == "teleport":
@@ -514,7 +522,7 @@ async def test_release_guard_catches_a_too_large_factor(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """FUSION-INV-17: a release factor of 24 keeps judging the school run against the home fix."""
-    monkeypatch.setattr(cache_mod, "FUSION_REFERENCE_RELEASE_K", 24.0, raising=False)
+    monkeypatch.setattr(cache_mod, "FUSION_REFERENCE_RELEASE_K", 24.0, raising=True)
     coord, after = await _school_run(hass, freezer, until="07:12")
     assert after["07:12"]["hold_state"] == "held"
     _label, offset, accuracy, offset_s, _own = _SCHOOL_RUN[4]

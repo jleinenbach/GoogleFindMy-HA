@@ -83,6 +83,8 @@ class _MixinBase:
     _device_caps: dict[str, dict[str, Any]]
     # Outlier hold: at most one held report or unconfirmed note per device.
     _device_outlier_hold: dict[str, dict[str, Any]]
+    # Unaged reference fix the protective checks judge against (R17).
+    _device_reference_fix: dict[str, dict[str, Any]]
     _present_last_seen: dict[str, float]
     # Subentry ids already reported as holding an allow-list that selects
     # nothing. Unlike its neighbours here this one is created lazily on first
