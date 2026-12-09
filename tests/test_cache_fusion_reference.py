@@ -494,8 +494,8 @@ def test_release_guard_catches_a_too_small_factor(
     _clock(freezer, T0 + 3000)
     coord = _coordinator(None)
     if case == "teleport":
-        monkeypatch.setattr(cache_mod, "FUSION_AGING_SPEED_MPS", 2.0, raising=False)
-        monkeypatch.setattr(cache_mod, "FUSION_MAX_SHIFT_M", 5.0, raising=False)
+        monkeypatch.setattr(cache_mod, "FUSION_AGING_SPEED_MPS", 2.0, raising=True)
+        monkeypatch.setattr(cache_mod, "FUSION_MAX_SHIFT_M", 5.0, raising=True)
         _s3(coord)
         coord.update_device_cache("dev", _row((0, 3500), 2000.0, T0 + 2105))
         assert _rejects(coord, "speed_gate_rejects") == 0

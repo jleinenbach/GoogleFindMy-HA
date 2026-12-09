@@ -98,6 +98,15 @@ _OWN_REQUEST_SOURCES: frozenset[str] = frozenset({"poll", "locate"})
 # question "is this timestamp plausible".
 MAX_ACCEPTED_LOCATION_FUTURE_DRIFT_S = 7200
 
+# Overlap fusion over a time gap (``_aged_fusion``). Module constants read at
+# call time through this module, never copied, so a test sets them with
+# monkeypatch on this module. Not options: a tracker can carry anything, one
+# value has to fit all of them, and 0 would bring back the stale-average bug.
+# Speed at which a cached position loses accuracy while no report arrives.
+FUSION_AGING_SPEED_MPS = 1.0
+# Furthest a fused position may lie from the dominant input, in metres.
+FUSION_MAX_SHIFT_M = 10.0
+
 # Metadata keys to preserve across cache updates
 _METADATA_KEYS = (
     "pair_date",
@@ -177,6 +186,48 @@ def _inverse_square_weight(radius: float) -> float:
         return 1 / (max(MIN_PHYSICAL_ACCURACY_M, radius) ** 2)
     except OverflowError:
         return 0.0
+
+
+class _AgedFusion(NamedTuple):
+    """One overlap fusion step with the cached radius aged."""
+
+    fraction: float  # 0.0 = cached position, 1.0 = incoming report
+    old_dominant: bool
+    aged_existing_acc: float
+    weight_sum: float
+
+
+def _aged_fusion(
+    existing_acc: float, new_acc: float, dist_m: float, dt_s: float
+) -> _AgedFusion | None:
+    """Weigh an overlapping report against a cached position that has aged.
+
+    Inverse-square weighting assumes both fixes describe the same moment. The
+    cached one does not: since its ``last_seen`` the tracker may have moved,
+    so its radius grows by ``FUSION_AGING_SPEED_MPS`` per second; a negative
+    ``dt_s`` counts as 0, an older report does not make the row younger. The
+    input with the smaller radius after aging dominates, the incoming one on a
+    tie. The point lies on the segment from the dominant input towards the
+    weighted mean, at most ``FUSION_MAX_SHIFT_M`` from the dominant input, so
+    no in-between point lands in a neighbouring house or street.
+
+    ``fraction`` is measured along ``dist_m``; the caller maps it onto
+    latitude and longitude. Returns None when both weights vanish (radii
+    beyond float squares): the caller then passes the report unfused.
+    """
+    aged = existing_acc + FUSION_AGING_SPEED_MPS * max(0.0, dt_s)
+    w_old = _inverse_square_weight(aged)
+    w_new = _inverse_square_weight(new_acc)
+    total = w_old + w_new
+    if total == 0:
+        return None
+    mean = w_new / total
+    old_dominant = aged < new_acc
+    if dist_m <= 0 or not math.isfinite(dist_m):
+        return _AgedFusion(mean, old_dominant, aged, total)
+    reach = FUSION_MAX_SHIFT_M / dist_m
+    fraction = min(mean, reach) if old_dominant else max(mean, 1.0 - reach)
+    return _AgedFusion(fraction, old_dominant, aged, total)
 
 
 class _GateMetrics(NamedTuple):
@@ -2322,7 +2373,11 @@ class CacheOperations(_MixinBase):
         3. When the cached location is trusted, overlapping sensor fixes snap
            back to the anchor instead of drifting.
         4. Standard sensor fixes are fused with inverse-square weighting when
-           their accuracy circles overlap; clear jumps simply pass through.
+           their accuracy circles overlap, the cached radius aged by the gap
+           between the two reports and the result kept within
+           ``FUSION_MAX_SHIFT_M`` of the dominant input; a report without a
+           radius that dominates, or a measured report against an estimated
+           row, passes unaveraged, and clear jumps simply pass through.
         5. Last of all, the outlier hold may hold a report every gate
            accepted; see ``_outlier_hold_intercepts``.
 
@@ -2735,8 +2790,12 @@ class CacheOperations(_MixinBase):
             # already have. It runs only where the circles do NOT overlap -
             # here and, since the trusted-anchor branch above, there as well -
             # because only an overlap-free pair is a real displacement: where
-            # they overlap the inverse-square weighting already pulls a coarse
-            # fix down to near-zero influence (200**2/20**2 = 100x less weight).
+            # they overlap, the fusion decides. Against a recent cached fix the
+            # inverse-square weighting pulls a coarse fix down to near-zero
+            # influence (200**2/20**2 = 100x less weight); against an old one the
+            # cached radius has aged (``_aged_fusion``) and the coarse fix may
+            # dominate, which replaces an outdated position rather than
+            # displacing a current one.
             #
             # Rule, rationale and the deliberate absence of an own-report
             # bypass live in ``_accuracy_gate_rejects``; not restated here, so
@@ -2755,38 +2814,6 @@ class CacheOperations(_MixinBase):
         # was published only because its hold timed out.
         if _is_unconfirmed_row(self, device_id, existing):
             return True
-
-        # Overlapping accuracy circles: fuse with inverse-square weighting
-        # Use MIN_PHYSICAL_ACCURACY_M (0.001m) as floor to preserve sub-meter weight
-        # and prevent division by zero. Valid sub-meter accuracy gets proper weight.
-        # A radius beyond float squares weighs 0 (``_inverse_square_weight``);
-        # when both do, there is nothing to weigh and the report passes unfused.
-        w_old = _inverse_square_weight(existing_acc)
-        w_new = _inverse_square_weight(new_acc)
-        total_w = w_old + w_new
-        if total_w == 0:
-            return True
-
-        lat_fused = (existing_lat * w_old + new_lat * w_new) / total_w
-        lon_fused = (existing_lon * w_old + new_lon * w_new) / total_w
-
-        new_data["latitude"] = lat_fused
-        new_data["longitude"] = lon_fused
-
-        # Calculate fused accuracy using inverse variance weighting.
-        #
-        # When fusing two measurements with variances σ₁² and σ₂², the optimal
-        # combined variance is: σ_fused² = 1 / (1/σ₁² + 1/σ₂²) = 1 / total_w
-        #
-        # Since accuracy ≈ standard deviation, the fused accuracy is:
-        #   accuracy_fused = sqrt(1 / total_w)
-        #
-        # This is statistically correct: combining two independent measurements
-        # should yield a MORE precise result than either alone.
-        #
-        # Safety bounds:
-        # - MIN_FUSED_ACCURACY_M: Physical limit (consumer GPS can't do better)
-        # - limit_best: Never claim worse than the best input (conservative)
 
         MIN_FUSED_ACCURACY_M = 5.0  # Consumer GPS floor
 
@@ -2810,8 +2837,80 @@ class CacheOperations(_MixinBase):
                 and acc > 0
             )
 
+        # Overlapping accuracy circles: fuse with inverse-square weighting, the
+        # cached radius aged by the gap between the two ``last_seen`` first
+        # (``_aged_fusion``). Without aging a precise but old position held a
+        # coarse current report in place for hours and passed on its small
+        # radius. A missing stamp on either side means no aging.
+        # MIN_PHYSICAL_ACCURACY_M (0.001m) stays the floor of the weights, so a
+        # valid sub-meter accuracy keeps its weight; a radius beyond float
+        # squares weighs 0 (``_inverse_square_weight``), and when both do there
+        # is nothing to weigh and the report passes unfused.
+        existing_seen = _normalize_epoch_seconds(existing.get("last_seen"))
+        new_seen = _normalize_epoch_seconds(new_data.get("last_seen"))
+        dt_s = (
+            float(new_seen - existing_seen)
+            if existing_seen is not None and new_seen is not None
+            else 0.0
+        )
+        aged = _aged_fusion(existing_acc, new_acc, dist, dt_s)
+        if aged is None:
+            return True
         valid_existing = _is_valid_accuracy(existing_acc_raw)
         valid_new = _is_valid_accuracy(new_acc_raw)
+        # A cached row that only carries the fallback radius
+        # (``accuracy_estimated``) yields to a measured report unaveraged: an
+        # average would pull the measured position towards a point nobody
+        # measured. The flag is set here because a caller that reads the fusion
+        # result directly sees no significance gate.
+        if (
+            existing.get("accuracy_estimated") is True
+            and valid_new
+            and new_data.get("accuracy_estimated") is not True
+        ):
+            new_data["accuracy_estimated"] = False
+            return True
+        # A report without a radius of its own (missing, or the error code 0.0
+        # weighed with the fallback) that dominates the aged cached fix replaces
+        # it unaveraged: an average would carry the cached radius onto a
+        # position nobody measured. The significance gate sets the fallback and
+        # ``accuracy_estimated`` downstream, so the row is not last-good.
+        if valid_existing and not valid_new and not aged.old_dominant:
+            return True
+        total_w = aged.weight_sum
+        aging_m = aged.aged_existing_acc - existing_acc
+
+        lat_fused = existing_lat + aged.fraction * (new_lat - existing_lat)
+        lon_fused = existing_lon + aged.fraction * (new_lon - existing_lon)
+        # ``fraction`` bounds the shift along the haversine distance only to
+        # first order in latitude and longitude; one rescaling towards the
+        # dominant input closes the rest (second order, far below a millimetre).
+        dom_lat, dom_lon = (
+            (existing_lat, existing_lon) if aged.old_dominant else (new_lat, new_lon)
+        )
+        shift = _haversine_distance_impl(dom_lat, dom_lon, lat_fused, lon_fused)
+        if shift > FUSION_MAX_SHIFT_M:
+            scale = FUSION_MAX_SHIFT_M / shift
+            lat_fused = dom_lat + scale * (lat_fused - dom_lat)
+            lon_fused = dom_lon + scale * (lon_fused - dom_lon)
+
+        new_data["latitude"] = lat_fused
+        new_data["longitude"] = lon_fused
+
+        # Calculate fused accuracy using inverse variance weighting.
+        #
+        # When fusing two measurements with variances σ₁² and σ₂², the optimal
+        # combined variance is: σ_fused² = 1 / (1/σ₁² + 1/σ₂²) = 1 / total_w
+        #
+        # Since accuracy ≈ standard deviation, the fused accuracy is:
+        #   accuracy_fused = sqrt(1 / total_w)
+        #
+        # This is statistically correct: combining two independent measurements
+        # should yield a MORE precise result than either alone.
+        #
+        # Safety bounds:
+        # - MIN_FUSED_ACCURACY_M: Physical limit (consumer GPS can't do better)
+        # - limit_best: Never claim worse than the best input (conservative)
 
         best_accuracy: float | None
         if valid_existing and valid_new:
@@ -2824,12 +2923,17 @@ class CacheOperations(_MixinBase):
             # - Never claim worse than the best individual measurement
             # Note: assert helps mypy understand values are not None after validation
             assert existing_acc_raw is not None and new_acc_raw is not None
-            limit_best = min(existing_acc_raw, new_acc_raw)
+            # Aged like the weight: the cached radius no longer describes
+            # where the tracker is now (``_aged_fusion``).
+            limit_best = min(existing_acc_raw + aging_m, new_acc_raw)
             best_accuracy = max(fused_accuracy, limit_best, MIN_FUSED_ACCURACY_M)
         elif valid_new:
             best_accuracy = new_acc_raw
         elif valid_existing:
-            best_accuracy = existing_acc_raw
+            # Aged as well: the cached fix dominates, and the new report carries
+            # no radius that could replace it.
+            assert existing_acc_raw is not None  # narrowed by valid_existing
+            best_accuracy = existing_acc_raw + aging_m
         else:  # pragma: no cover - unreachable, see below
             # Neither is valid - use conservative fallback
             # This ensures Home Assistant always gets a valid gps_accuracy attribute

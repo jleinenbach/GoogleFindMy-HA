@@ -98,9 +98,9 @@ def inject_fusion_constants(
     """Set v and D on the defining module; shared with the reference suite."""
     speed, bound = combo
     if speed is not None:
-        monkeypatch.setattr(cache_mod, "FUSION_AGING_SPEED_MPS", speed, raising=False)
+        monkeypatch.setattr(cache_mod, "FUSION_AGING_SPEED_MPS", speed, raising=True)
     if bound is not None:
-        monkeypatch.setattr(cache_mod, "FUSION_MAX_SHIFT_M", bound, raising=False)
+        monkeypatch.setattr(cache_mod, "FUSION_MAX_SHIFT_M", bound, raising=True)
     return cache_mod.FUSION_AGING_SPEED_MPS, cache_mod.FUSION_MAX_SHIFT_M
 
 
@@ -462,7 +462,7 @@ def test_smoothing_guard_catches_a_too_large_speed(
     freezer: FrozenDateTimeFactory, monkeypatch: pytest.MonkeyPatch, speed: float
 ) -> None:
     """FUSION-INV-5: the ceiling test above fails for an aging speed past it."""
-    monkeypatch.setattr(cache_mod, "FUSION_AGING_SPEED_MPS", speed, raising=False)
+    monkeypatch.setattr(cache_mod, "FUSION_AGING_SPEED_MPS", speed, raising=True)
     row, share = _minute_old_fix_share(freezer)
     assert row["status"] == FUSED
     assert share < 0.01, share
@@ -601,7 +601,7 @@ def test_school_run_guard_catches_a_too_small_speed(
     freezer: FrozenDateTimeFactory, monkeypatch: pytest.MonkeyPatch, speed: float
 ) -> None:
     """FUSION-INV-9: the floor test above fails for an aging speed below it."""
-    monkeypatch.setattr(cache_mod, "FUSION_AGING_SPEED_MPS", speed, raising=False)
+    monkeypatch.setattr(cache_mod, "FUSION_AGING_SPEED_MPS", speed, raising=True)
     assert not _school_run_distance_from_home(freezer) > HOME_ZONE_RADIUS_M
 
 
