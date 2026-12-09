@@ -1058,14 +1058,17 @@ def test_two_fallback_radii_still_pass_unaveraged(
     extra: dict[str, Any],
     north: float,
 ) -> None:
-    """FUSION-INV-18: two radii nobody measured still skip the gates (FIX #155).
+    """FUSION-INV-18: two radii nobody measured still pass unaveraged (FIX #155).
 
     The row carries the fallback (an own fix without a radius); the next report
     carries none of its own either: missing, the error code, not finite, or the
-    fallback value flagged estimated by its producer. Averaging two fallback
-    circles only adds jitter and their radii are too unreliable to gate on, so
-    the report is taken over as it is: 50 m away, where the circles overlap
-    and would otherwise be averaged, and 100 km away five seconds later.
+    fallback value flagged estimated by its producer. The report is taken over
+    as it is, 50 m away and 100 km away five seconds later. Only the flagged
+    form 50 m away depends on the shortcut itself, which keeps two estimates
+    from being averaged; the raw forms would also pass the fusion's radiusless
+    exit, and far away no gate judges an unmeasured side. The raw arm of the
+    shortcut is pinned by ``test_fusion_validity_value_matrix`` (error code
+    against error code); this test pins the outcome for every form.
     """
     _clock(freezer, T0 + 1000)
     coord = _coordinator(None)

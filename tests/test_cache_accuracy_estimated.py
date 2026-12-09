@@ -161,8 +161,8 @@ def test_fusion_neither_valid_marks_estimated() -> None:
     result = CacheOperations._apply_weighted_location_fusion(coord, "dev", new_data)
 
     assert result is True
-    # Neither input valid -> both safe-accuracy values equal the fallback, so the
-    # "both fallback" short-circuit accepts as-is without fusing. The accuracy is
+    # Neither input valid -> both sides carry only the fallback (raw error code),
+    # so the "both fallback" short-circuit accepts as-is without fusing. The accuracy is
     # then sanitized downstream by _is_significant_update, which sets the flag.
     # Drive the full producer path to confirm the estimated flag lands.
     sig = CacheOperations._is_significant_update(coord, "dev", new_data)
