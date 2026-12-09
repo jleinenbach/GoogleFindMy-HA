@@ -641,32 +641,3 @@ async def test_held_report_leaves_the_reference_fix_alone(
     assert coord.get_outlier_hold_state("dev") == "held"  # reached the hold
     _assert_reference(coord, _place(*A_26), 13.53, T0)
     assert _hold_store(coord)  # the held report sits in the hold, not the reference
-
-
-def test_report_overlapping_the_reference_fix_is_not_refused_from_the_row(
-    freezer: FrozenDateTimeFactory,
-) -> None:
-    """FUSION-INV-15: the overlap test measures radius and distance in one frame.
-
-    A 10 m fix, then a 100 m report 80 m north five minutes later: the aged
-    fusion moves the row towards the report while the 10 m fix still judges. A
-    200 m report 150 m south overlaps that fix (150 m <= 10 m + 200 m) and has
-    to be fused, not refused because the row lies further away than the
-    reference radius plus its own.
-    """
-    _clock(freezer, T0 + 900)
-    coord = _coordinator(None)
-    coord.update_device_cache("dev", _row((0, 0), 10.0, T0, is_own_report=True))
-    coord.update_device_cache("dev", _row((0, 80), 100.0, T0 + 300))
-    _assert_reference(coord, _place(0, 0), 10.0, T0)
-    row = _state(coord)
-    radius_sum = 10.0 + 200.0
-    south = _place(0, -150)
-    # The case only exists while the two frames disagree.
-    assert haversine_m(_pos(row), south) > radius_sum
-    assert haversine_m(_place(0, 0), south) <= radius_sum
-    coord.update_device_cache("dev", _row((0, -150), 200.0, T0 + 600))
-    assert _rejects(coord, "accuracy_gate_rejects") == 0
-    after = _state(coord)
-    assert after["last_seen"] == T0 + 600
-    assert after["status"] == FUSED

@@ -2679,22 +2679,6 @@ class CacheOperations(_MixinBase):
         guard = _reference_view(self, device_id, existing)
         guard_acc = _safe_accuracy(_coerce_float_impl(guard.get("accuracy")))
         radius_sum = guard_acc + new_acc
-        # Radius and distance come from the same frame: the reference radius is
-        # compared with the distance to the reference position. The distance to
-        # the published row would refuse a report that overlaps both, because a
-        # fusion may have moved the row away from a still-judging fix. The speed
-        # gate keeps the row distance and the row's time base below.
-        guard_dist = dist
-        if guard is not existing:
-            try:
-                guard_dist = _haversine_distance_impl(
-                    float(guard["latitude"]),
-                    float(guard["longitude"]),
-                    new_lat,
-                    new_lon,
-                )
-            except Exception:  # noqa: BLE001 - fail-open: the row distance
-                guard_dist = dist
 
         # Incoming trusted update always wins
         if new_data.get("location_type") == "trusted":
@@ -2757,7 +2741,7 @@ class CacheOperations(_MixinBase):
         # so the gate never fires - intended (slow travel over long time is
         # plausible); a post-offline teleport passing ungated is the inherent
         # limit of a forward speed gate (Q2 round-trip gate would catch it).
-        if guard_dist > radius_sum:
+        if dist > radius_sum:
             # Own-report bypass keyed off CRYPTOGRAPHIC provenance, not the raw
             # server flag: a network/foreign report can carry a spurious
             # server-supplied is_own_report=True (this integration's own uploader
@@ -2771,7 +2755,7 @@ class CacheOperations(_MixinBase):
                 new_data.get("is_network_report")
             )
             # Round-trip anchor supersede (F-FABLE-2): a trusted own-report that
-            # is itself a clear jump (guard_dist > radius_sum, this branch) away from
+            # is itself a clear jump (dist > radius_sum, this branch) away from
             # the previous position is a genuine relocation B->C. An anchor A
             # that survived from an earlier gated crowd jump A->B is now stale -
             # a later crowd echo near A must not roll the tracker off the trusted
@@ -3015,7 +2999,7 @@ class CacheOperations(_MixinBase):
                 device_id,
                 new_data,
                 guard,
-                _GateMetrics(new_acc, new_acc_raw, guard_acc, guard_dist),
+                _GateMetrics(new_acc, new_acc_raw, guard_acc, dist),
             ):
                 return False
             return True

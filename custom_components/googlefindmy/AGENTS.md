@@ -437,10 +437,8 @@ invalid radius but without the flag is averaged as before this rule.
 
 The protective checks do not judge against the aged row. The outlier hold and the accuracy gate (#216) compare a new report
 against the measurement behind the row (`_reference_view`): position, raw radius and `last_seen` of the best raw fix; the
-overlap test that decides whether the speed gate and #216 run at all takes its raw radius and the distance to its position
-(`radius_sum` against `guard_dist`, one frame, so a fusion that moved the row away cannot turn an overlap into a jump), while the
-speed gate's distance, time base and the reliability of the predecessor stay those of the row, and the speed gate's log line shows
-the row distance next to that radius. The fix is kept per device in `_device_reference_fix` (RAM only, set after the commit by
+overlap test of the speed gate takes only its raw radius (`radius_sum`), while the distance, the speed gate's time base and the
+reliability of the predecessor stay those of the row, and the gate's log line shows the row distance next to that radius. The fix is kept per device in `_device_reference_fix` (RAM only, set after the commit by
 `_advance_reference_fix`; a reliable unaveraged row replaces it and any other clears it, an averaged row keeps the better raw
 fix, a repeat or a pass-through without a radius leaves it alone). Without one the row judges, as before: after a restart, on the first fix, once the fix is older than
 `stale_threshold`, for a trusted row (which clears it), after `prime_device_location_cache` and after `purge_device`. Shared
