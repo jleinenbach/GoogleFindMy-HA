@@ -69,6 +69,11 @@ _INTEGRATION_ROOT = Path(__file__).resolve().parents[1] / (
     "custom_components/googlefindmy"
 )
 _README = Path(__file__).resolve().parents[1] / "README.md"
+_RINGING_HEADING = "#### Trackers that ring by themselves"
+_RINGING_LEAD_IN = (
+    "When you turn on automatic location polling for a tracker, the integration"
+    " shows this notice:"
+)
 _KEYS = (
     "automatic_polling_notice_title",
     "automatic_polling_notice_phone",
@@ -1176,10 +1181,6 @@ def test_readme_names_the_notice_automation() -> None:
     assert "`notify.mobile_app_<device>`" in section
 
 
-_RINGING_HEADING = "#### Trackers that ring by themselves"
-_RINGING_LEAD_IN = "the integration shows this notice:"
-
-
 def _normalized(text: str) -> str:
     return " ".join(text.split())
 
@@ -1195,8 +1196,9 @@ async def test_readme_quotes_the_tracker_notice_after_its_lead_in(
     sentence under ``#### Trackers that ring by themselves`` (``AGENTS.md``,
     section 9, quoted program output). The whole quote must equal the whole
     message, so a shortened, extended or reworded quote fails, and so does a
-    changed tracker text in ``translations/en.json``. Line breaks inside the
-    quote are not compared.
+    changed tracker text in ``translations/en.json``. The lead-in is compared as
+    a whole sentence, because it names the device type the text belongs to: a
+    phone gets another text. Line breaks are not compared.
     """
     notices = _Notices(monkeypatch)
     _english_texts(monkeypatch)
