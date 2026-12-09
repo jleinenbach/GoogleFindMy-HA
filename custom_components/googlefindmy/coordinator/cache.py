@@ -224,6 +224,107 @@ def _seen_gap_s(existing: Mapping[str, Any], new_data: Mapping[str, Any]) -> flo
     return float(new_seen - existing_seen)
 
 
+def _fusion_accuracy_valid(acc: float | None) -> bool:
+    """Return True for a radius the overlap fusion weighs as a measurement.
+
+    NOTE: This predicate intentionally differs from the canonical
+    ``coordinator.helpers.geo.is_valid_accuracy`` (imported here as
+    ``_is_valid_accuracy``) and must NOT be consolidated with it. geo uses
+    ``>= MIN_VALID_ACCURACY`` (0.001m), whereas fusion accepts any strictly
+    positive accuracy (``> 0``). For a sub-millimeter input in the open interval
+    (0, 0.001) the two disagree: this predicate keeps it as a valid measurement
+    (driving the both-valid inverse-variance branch), while geo would reject it
+    and collapse fusion to the single valid side. That changes the fused
+    accuracy (characterization: tests/test_cache_fusion_validity.py pins
+    ~11.978m here versus 12.0m under geo). The divergence is deliberate: fusion
+    treats a sub-mm fix as a real, high-weight measurement rather than the 0.0
+    error code geo guards against.
+    """
+    return (
+        acc is not None
+        and isinstance(acc, (int, float))
+        and math.isfinite(acc)
+        and acc > 0
+    )
+
+
+_UNAVERAGED_UNCONFIRMED = "unconfirmed_row"
+_UNAVERAGED_NO_WEIGHT = "no_weight"
+_UNAVERAGED_ESTIMATED_ROW = "estimated_row"
+_UNAVERAGED_RADIUSLESS = "radiusless_dominant"
+
+
+class _FusionCase(NamedTuple):
+    """How the overlap fusion treats a report: ``unaveraged`` is None when it averages."""
+
+    unaveraged: str | None
+    aged: _AgedFusion | None
+
+
+def _keep_reference_without_radius(
+    new_data: dict[str, Any], new_acc_raw: float | None
+) -> None:
+    """A report without a radius of its own leaves the reference fix alone.
+
+    FUSION-INV-16 for the jump path: a pass-through without a radius measures
+    nothing, whether the fusion or the clear-jump branch passes it on.
+    """
+    if not _fusion_accuracy_valid(new_acc_raw):
+        new_data["_reference_step"] = {"mode": "keep"}
+
+
+def _fusion_case(
+    unconfirmed: bool,
+    existing: Mapping[str, Any],
+    new_data: Mapping[str, Any],
+    radii: tuple[float, float],
+    dist: float,
+) -> _FusionCase:
+    """Return whether the overlap fusion averages the report, and if not, why.
+
+    The single statement of the fusion's exits that pass a report unaveraged,
+    in the order the fusion takes them. Shared by the fusion and by the
+    clear-jump branch, which fuses a report that overlaps only the reference
+    fix just where the fusion really averages it; anything else is a
+    displacement there and takes the jump path (#1531).
+
+    ``unconfirmed`` is ``_is_unconfirmed_row`` for the cached row; ``radii``
+    are the cached and the incoming radius after the fallback
+    (``_safe_accuracy``), the raw radii are read from the two rows. A module
+    function for the reason given at ``_accuracy_gate_rejects``.
+    """
+    # Never average a new fix with a position nobody confirmed: the row was
+    # published only because its hold timed out.
+    if unconfirmed:
+        return _FusionCase(_UNAVERAGED_UNCONFIRMED, None)
+    existing_acc, new_acc = radii
+    aged = _aged_fusion(existing_acc, new_acc, dist, _seen_gap_s(existing, new_data))
+    # Both weights vanish (radii beyond float squares): nothing to weigh.
+    if aged is None:
+        return _FusionCase(_UNAVERAGED_NO_WEIGHT, None)
+    valid_new = _fusion_accuracy_valid(_coerce_float_impl(new_data.get("accuracy")))
+    # A cached row that only carries the fallback radius (``accuracy_estimated``)
+    # yields to a measured report unaveraged: an average would pull the measured
+    # position towards a point nobody measured.
+    if (
+        existing.get("accuracy_estimated") is True
+        and valid_new
+        and new_data.get("accuracy_estimated") is not True
+    ):
+        return _FusionCase(_UNAVERAGED_ESTIMATED_ROW, aged)
+    # A report without a radius of its own (missing, or the error code 0.0
+    # weighed with the fallback) that dominates the aged cached fix replaces it
+    # unaveraged: an average would carry the cached radius onto a position
+    # nobody measured.
+    if (
+        _fusion_accuracy_valid(_coerce_float_impl(existing.get("accuracy")))
+        and not valid_new
+        and not aged.old_dominant
+    ):
+        return _FusionCase(_UNAVERAGED_RADIUSLESS, aged)
+    return _FusionCase(None, aged)
+
+
 def _aged_fusion(
     existing_acc: float, new_acc: float, dist_m: float, dt_s: float
 ) -> _AgedFusion | None:
@@ -2783,8 +2884,10 @@ class CacheOperations(_MixinBase):
             # update_device_cache): an own-report bypasses the gate below
             # (not incoming_is_own) and never seeds/consumes, so a surviving
             # anchor is strictly pre-existing. DF-A4: keyed on the clear-jump
-            # own-report only - an own-report near B never reaches this branch,
-            # so the legitimate B->A return stays protected.
+            # own-report only - an own-report near B overlaps the row frame and
+            # never reaches this branch; one that misses the row frame but
+            # overlaps the reference fix and is fused below drops the mark again
+            # (F-2 on #1531), so the legitimate B->A return stays protected.
             # Known gap (F-3, TTL/radius-bounded): the trusted-return accept
             # paths above (trusted new_data, trusted existing, #155 dual 200m
             # fallback) return before this branch and never set the marker, so
@@ -3000,10 +3103,13 @@ class CacheOperations(_MixinBase):
             # Comparative accuracy gate (#216, and the core of #211). The speed
             # gate above asks whether the jump is physically possible; this one
             # asks whether the incoming fix is good enough to displace what we
-            # already have. It runs only where the circles do NOT overlap -
-            # here and, since the trusted-anchor branch above, there as well -
-            # because only an overlap-free pair is a real displacement: where
-            # they overlap, the fusion decides. Against a recent cached fix the
+            # already have. It runs on every report this branch passes on
+            # unaveraged - here and, since the trusted-anchor branch above,
+            # there as well - because only a report that replaces the row is a
+            # real displacement: where the fusion averages, it decides. That is
+            # a report missing the reference fix, and one that overlaps the
+            # reference fix but would not be averaged (see below). Against a
+            # recent cached fix the
             # inverse-square weighting pulls a coarse fix down to near-zero
             # influence (200**2/20**2 = 100x less weight); against an old one the
             # cached radius has aged (``_aged_fusion``) and the coarse fix may
@@ -3042,19 +3148,31 @@ class CacheOperations(_MixinBase):
                     _GateMetrics(new_acc, new_acc_raw, guard_acc, guard_dist),
                 ):
                     return False
+                _keep_reference_without_radius(new_data, new_acc_raw)
                 return True
-            # Overlaps the reference fix. The fusion below weighs against the
-            # aged row, so it only applies where the report reaches the aged
-            # row circle; beyond it an average would hold the row far from the
-            # tracker (F-1 on #1531). Such a report displaces the row and is
-            # taken unaveraged like any accepted jump, return anchor included,
-            # and like one it must first pass the accuracy gate against the
-            # reference fix: unchecked it would replace that fix, and a later
-            # coarse outlier would no longer be judged against it. The
-            # distance passed is the row distance, the displacement it logs.
+            # Overlaps the reference fix. It is fused only where the fusion
+            # below really averages it: the report reaches the aged row circle
+            # the fusion weighs against (beyond it an average would hold the
+            # row far from the tracker, F-1 on #1531), and none of the fusion's
+            # unaveraged exits applies (``_fusion_case``: unconfirmed or
+            # estimated row, a dominating report without a radius). Any other
+            # report displaces the row and is taken unaveraged like any
+            # accepted jump, return anchor and supersede mark included, and like
+            # one it must first pass the accuracy gate against the reference
+            # fix: unchecked it would replace that fix, and a later coarse
+            # outlier would no longer be judged against it. The distance passed
+            # is the row distance, the displacement it logs.
             if (
                 dist
                 > _aged_radius(existing_acc, _seen_gap_s(existing, new_data)) + new_acc
+                or _fusion_case(
+                    _is_unconfirmed_row(self, device_id, existing),
+                    existing,
+                    new_data,
+                    (existing_acc, new_acc),
+                    dist,
+                ).unaveraged
+                is not None
             ):
                 if _accuracy_gate_rejects(
                     self,
@@ -3064,38 +3182,15 @@ class CacheOperations(_MixinBase):
                     _GateMetrics(new_acc, new_acc_raw, guard_acc, dist),
                 ):
                     return False
+                _keep_reference_without_radius(new_data, new_acc_raw)
                 return True
-            # Fused: no jump is accepted, so the return anchor the speed gate
-            # marked for an accepted jump (F-CODEX-6) is dropped; seeding it
-            # would overwrite the anchor of a real jump.
+            # Fused: no jump is accepted, so neither mark of an accepted jump
+            # stays. The return anchor the speed gate marked (F-CODEX-6) would
+            # overwrite the anchor of a real jump; the supersede mark of an own
+            # clear jump (F-FABLE-2) would clear it, and the return to it would
+            # then meet the speed gate (F-2 on #1531).
             new_data.pop("_round_trip_anchor_seed", None)
-
-        # Never average a new fix with a position nobody confirmed: the row
-        # was published only because its hold timed out.
-        if _is_unconfirmed_row(self, device_id, existing):
-            return True
-
-        MIN_FUSED_ACCURACY_M = 5.0  # Consumer GPS floor
-
-        # NOTE: This predicate intentionally differs from the canonical
-        # ``coordinator.helpers.geo.is_valid_accuracy`` and must NOT be
-        # consolidated with it. geo uses ``>= MIN_VALID_ACCURACY`` (0.001m),
-        # whereas fusion accepts any strictly positive accuracy (``> 0``).
-        # For a sub-millimeter input in the open interval (0, 0.001) the two
-        # disagree: this predicate keeps it as a valid measurement (driving the
-        # both-valid inverse-variance branch), while geo would reject it and
-        # collapse fusion to the single valid side. That changes the fused
-        # accuracy (characterization: tests/test_cache_fusion_validity.py pins
-        # ~11.978m here versus 12.0m under geo). The divergence is deliberate:
-        # fusion treats a sub-mm fix as a real, high-weight measurement rather
-        # than the 0.0 error code geo guards against.
-        def _is_valid_accuracy(acc: float | None) -> bool:
-            return (
-                acc is not None
-                and isinstance(acc, (int, float))
-                and math.isfinite(acc)
-                and acc > 0
-            )
+            new_data.pop("_supersede_round_trip_anchor", None)
 
         # Overlapping accuracy circles: fuse with inverse-square weighting, the
         # cached radius aged by the gap between the two ``last_seen`` first
@@ -3104,36 +3199,35 @@ class CacheOperations(_MixinBase):
         # radius. A missing stamp on either side means no aging.
         # MIN_PHYSICAL_ACCURACY_M (0.001m) stays the floor of the weights, so a
         # valid sub-meter accuracy keeps its weight; a radius beyond float
-        # squares weighs 0 (``_inverse_square_weight``), and when both do there
-        # is nothing to weigh and the report passes unfused.
-        aged = _aged_fusion(
-            existing_acc, new_acc, dist, _seen_gap_s(existing, new_data)
+        # squares weighs 0 (``_inverse_square_weight``). The exits that pass a
+        # report unaveraged, with their reasons, are stated once in
+        # ``_fusion_case``, which the clear-jump branch above shares.
+        case = _fusion_case(
+            _is_unconfirmed_row(self, device_id, existing),
+            existing,
+            new_data,
+            (existing_acc, new_acc),
+            dist,
         )
-        if aged is None:
-            return True
-        valid_existing = _is_valid_accuracy(existing_acc_raw)
-        valid_new = _is_valid_accuracy(new_acc_raw)
-        # A cached row that only carries the fallback radius
-        # (``accuracy_estimated``) yields to a measured report unaveraged: an
-        # average would pull the measured position towards a point nobody
-        # measured. The flag is set here because a caller that reads the fusion
-        # result directly sees no significance gate.
-        if (
-            existing.get("accuracy_estimated") is True
-            and valid_new
-            and new_data.get("accuracy_estimated") is not True
-        ):
+        if case.unaveraged == _UNAVERAGED_ESTIMATED_ROW:
+            # Set here because a caller that reads the fusion result directly
+            # sees no significance gate.
             new_data["accuracy_estimated"] = False
-            return True
-        # A report without a radius of its own (missing, or the error code 0.0
-        # weighed with the fallback) that dominates the aged cached fix replaces
-        # it unaveraged: an average would carry the cached radius onto a
-        # position nobody measured. The significance gate sets the fallback and
-        # ``accuracy_estimated`` downstream, so the row is not last-good.
-        if valid_existing and not valid_new and not aged.old_dominant:
-            # The reference fix stays: a pass-through without a radius measures nothing.
+        elif case.unaveraged == _UNAVERAGED_RADIUSLESS:
+            # The reference fix stays: a pass-through without a radius
+            # measures nothing. The significance gate sets the fallback and
+            # ``accuracy_estimated`` downstream, so the row is not last-good.
             new_data["_reference_step"] = {"mode": "keep"}
+        if case.unaveraged is not None or case.aged is None:
             return True
+        aged = case.aged
+
+        MIN_FUSED_ACCURACY_M = 5.0  # Consumer GPS floor
+
+        # Sub-millimetre radii count as measurements here, unlike geo's
+        # ``is_valid_accuracy``: see ``_fusion_accuracy_valid``.
+        valid_existing = _fusion_accuracy_valid(existing_acc_raw)
+        valid_new = _fusion_accuracy_valid(new_acc_raw)
         total_w = aged.weight_sum
         aging_m = aged.aged_existing_acc - existing_acc
 

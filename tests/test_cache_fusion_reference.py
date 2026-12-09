@@ -663,7 +663,7 @@ def _moved_row(coord: Any) -> dict[str, Any]:
 def test_report_overlapping_the_reference_fix_is_fused_not_refused(
     fusion_constants: tuple[float, float], freezer: FrozenDateTimeFactory
 ) -> None:
-    """FUSION-INV-15: the accuracy gate measures radius and distance in one frame.
+    """FUSION-INV-12, FUSION-INV-15: the accuracy gate measures in one frame.
 
     A 200 m report 150 m south of the 10 m reference fix overlaps it
     (150 m <= 10 m + 200 m) although the moved row lies further away than that
@@ -741,14 +741,17 @@ def test_report_near_a_row_moved_towards_it_is_fused_not_refused(
     assert after["status"] == FUSED
 
 
+@pytest.mark.parametrize("own", [False, True], ids=["crowd", "own"])
 def test_fused_report_after_the_speed_gate_seeds_no_return_anchor(
-    fusion_constants: tuple[float, float], freezer: FrozenDateTimeFactory
+    fusion_constants: tuple[float, float], freezer: FrozenDateTimeFactory, own: bool
 ) -> None:
     """FUSION-INV-15: a report fused for overlapping the reference fix is no jump.
 
-    Only an accepted jump seeds a return anchor. A report that passes the speed
-    gate but then overlaps the reference fix is fused, so it must not overwrite
-    the anchor of the earlier jump: the return to the start is still recovered.
+    Only an accepted jump seeds a return anchor, and only an accepted own jump
+    supersedes one. A report that misses the row frame but overlaps the
+    reference fix is fused, so it must neither overwrite nor clear the anchor
+    of the earlier jump, the phone's own report included (F-2 of the review on
+    #1531): the return to the start is still recovered.
     The 100 m report comes five minutes after the 20 m fix, so the aged fix
     (20 m + v * 300 s) no longer outweighs it at any allowed v and the row moves
     away from the reference fix.
@@ -767,8 +770,11 @@ def test_fused_report_after_the_speed_gate_seeds_no_return_anchor(
     radius_sum = 20.0 + 200.0
     assert haversine_m(_pos(row), _place(0, 2785)) > radius_sum
     assert haversine_m(_place(0, 3000), _place(0, 2785)) <= radius_sum
-    coord.update_device_cache("dev", _row((0, 2785), 200.0, T0 + 410))
+    coord.update_device_cache(
+        "dev", _row((0, 2785), 200.0, T0 + 410, is_own_report=own)
+    )
     assert _state(coord)["last_seen"] == T0 + 410
+    assert _state(coord)["status"] == FUSED
     assert coord._round_trip_anchors["dev"] == anchor
     coord.update_device_cache("dev", _row((0, 0), 20.0, T0 + 415))
     assert _rejects(coord, "speed_gate_rejects") == 0
@@ -882,3 +888,124 @@ def test_report_reaching_only_the_aged_row_is_fused(
         _pos(row), float(row["accuracy"]), south, 160.0, 100.0, speed=speed, bound=bound
     )
     assert haversine_m(_pos(after), expected.point) <= 0.05
+
+
+# --- FUSION-INV-15: only a report the fusion averages is fused ------------------
+
+
+def test_estimated_row_beyond_its_frame_keeps_the_accuracy_gate(
+    fusion_constants: tuple[float, float], freezer: FrozenDateTimeFactory
+) -> None:
+    """FUSION-INV-15, FUSION-INV-16: an estimated row is no licence to skip #216.
+
+    A report without a radius 150 m north, 15 minutes after a 20 m fix, passes
+    unaveraged (the aged fix no longer dominates the 200 m fallback at any
+    allowed v): the row is estimated, the 20 m fix stays the reference. A 300 m
+    report 180 m south then misses the row frame (330 m > 20 m + 300 m) and
+    overlaps the reference. Against an estimated row the fusion would pass it
+    unaveraged, so it is no fusion but a displacement and meets the accuracy
+    gate like one (F-1 of the review on #1531); so does the 900 m outlier after
+    it. Without the gate both were published.
+    """
+    _clock(freezer, T0 + 1300)
+    coord = _coordinator(None)
+    coord.update_device_cache("dev", _row((0, 0), 20.0, T0, is_own_report=True))
+    coord.update_device_cache("dev", _row((0, 150), None, T0 + 900))
+    row = _state(coord)
+    assert row["accuracy_estimated"] is True
+    assert haversine_m(_pos(row), _place(0, 150)) <= 0.01
+    _assert_reference(coord, _place(0, 0), 20.0, T0)
+    south = _place(0, -180)
+    assert haversine_m(_pos(row), south) > 20.0 + 300.0
+    assert haversine_m(_place(0, 0), south) <= 20.0 + 300.0
+    coord.update_device_cache("dev", _row((0, -180), 300.0, T0 + 1000))
+    assert _rejects(coord, "accuracy_gate_rejects") == 1
+    assert _state(coord) == row
+    coord.update_device_cache("dev", _row((0, -2000), 900.0, T0 + 1200))
+    assert _rejects(coord, "accuracy_gate_rejects") == 2
+    assert _state(coord) == row
+    _assert_reference(coord, _place(0, 0), 20.0, T0)
+
+
+def test_unconfirmed_row_beyond_its_frame_keeps_the_accuracy_gate(
+    fusion_constants: tuple[float, float], freezer: FrozenDateTimeFactory
+) -> None:
+    """FUSION-INV-11, FUSION-INV-15: an unconfirmed row is never averaged, nor bypassed.
+
+    Constructed state: the 20 m fix at the origin is the reference, the row is
+    a measured 100 m report 150 m north that was published unconfirmed. A 300 m
+    report 180 m south misses the row frame and overlaps the reference. The
+    fusion never averages with an unconfirmed row, so the report would pass
+    unaveraged; it is a displacement and meets the accuracy gate like one.
+    """
+    _clock(freezer, T0 + 900)
+    coord = _coordinator(None)
+    coord.update_device_cache("dev", _row((0, 0), 20.0, T0, is_own_report=True))
+    lat, lon = _place(0, 150)
+    coord._device_location_data["dev"] = {
+        **_state(coord),
+        "latitude": lat,
+        "longitude": lon,
+        "accuracy": 100.0,
+        "last_seen": T0 + 300,
+        "is_own_report": False,
+    }
+    coord._device_outlier_hold = {
+        "dev": {"state": "unconfirmed", "last_seen": T0 + 300}
+    }
+    row = _state(coord)
+    _assert_reference(coord, _place(0, 0), 20.0, T0)
+    south = _place(0, -180)
+    assert haversine_m(_pos(row), south) > 20.0 + 300.0
+    assert haversine_m(_place(0, 0), south) <= 20.0 + 300.0
+    coord.update_device_cache("dev", _row((0, -180), 300.0, T0 + 400))
+    assert _rejects(coord, "accuracy_gate_rejects") == 1
+    assert _state(coord) == row
+    assert "dev" not in coord._round_trip_anchors
+
+
+def test_radiusless_report_beyond_the_row_frame_keeps_the_reference_fix(
+    fusion_constants: tuple[float, float], freezer: FrozenDateTimeFactory
+) -> None:
+    """FUSION-INV-16: a pass-through without a radius measures nothing, jump or not.
+
+    The row moved about north of a 10 m reference fix. A report without a
+    radius 180 m south overlaps the reference (180 m <= 10 m + 200 m) and misses
+    the row frame. Ten minutes after the row, its aged radius no longer
+    outweighs the 200 m fallback at any allowed v, so the fusion would pass it
+    unaveraged: it takes the jump path, and like the pass-through within the
+    frame it leaves the reference fix alone.
+    """
+    _clock(freezer, T0 + 1000)
+    coord = _coordinator(None)
+    row = _moved_row(coord)
+    south = _place(0, -180)
+    assert haversine_m(_place(0, 0), south) <= 10.0 + 200.0
+    assert haversine_m(_pos(row), south) > 10.0 + 200.0
+    coord.update_device_cache("dev", _row((0, -180), None, T0 + 900))
+    after = _state(coord)
+    assert after["last_seen"] == T0 + 900
+    assert haversine_m(_pos(after), south) <= 0.05
+    assert after["accuracy_estimated"] is True
+    _assert_reference(coord, _place(0, 0), 10.0, T0)
+
+
+def test_radiusless_clear_jump_keeps_the_reference_fix(
+    fusion_constants: tuple[float, float], freezer: FrozenDateTimeFactory
+) -> None:
+    """FUSION-INV-16: a far report without a radius measures nothing either.
+
+    A report without a radius 500 m north of a 10 m fix misses both frames
+    (500 m > 10 m + 200 m). It passes unaveraged, the gates cannot judge an
+    unmeasured radius, and like any pass-through without a radius it leaves the
+    reference fix alone: the row moved away from it, so it rests instead of
+    being replaced by nothing.
+    """
+    _clock(freezer, T0 + 1000)
+    coord = _coordinator(None)
+    coord.update_device_cache("dev", _row((0, 0), 10.0, T0, is_own_report=True))
+    coord.update_device_cache("dev", _row((0, 500), None, T0 + 600))
+    after = _state(coord)
+    assert haversine_m(_pos(after), _place(0, 500)) <= 0.05
+    assert after["accuracy_estimated"] is True
+    _assert_reference(coord, _place(0, 0), 10.0, T0)
