@@ -210,7 +210,8 @@ def test_one_radius_beyond_float_squares_weighs_nothing() -> None:
     for got_lat, got_lon, accuracy in results:
         assert got_lat == pytest.approx(lat, abs=1e-12)
         assert got_lon == pytest.approx(lon, abs=1e-12)
-        assert accuracy == 20.0
+        # The cached radius aged by the 60 s gap (FUSION-INV-14).
+        assert accuracy == pytest.approx(20.0 + 60 * cache_mod.FUSION_AGING_SPEED_MPS)
 
 
 def test_fusion_still_fuses_just_below_the_overflow_bound() -> None:
