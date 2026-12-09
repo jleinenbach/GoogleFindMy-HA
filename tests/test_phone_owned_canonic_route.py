@@ -1412,7 +1412,8 @@ def test_contract_names_the_second_phone_class_and_the_loop_parse() -> None:
     "every request may show a notification" as the reason for spacing
     automatic requests to a phone; it now cites the measured requests instead.
     This test rejects the old sentence and pins the replacement statements:
-    the owned-phone target, ring and stop staying on the tracker path, the
+    the owned-phone target, ring and stop taking the tracker path when the list
+    reports only the tracker pair, the
     synchronous parse on the event loop and the rule for the ``"manual"``
     dispatch label.
 
@@ -1428,7 +1429,11 @@ def test_contract_names_the_second_phone_class_and_the_loop_parse() -> None:
         _REPO_ROOT / "custom_components" / "googlefindmy" / "AGENTS.md"
     ).read_text(encoding="utf-8")
     assert "owned_phone_target" in contract
-    assert "Ring and stop of such a phone stay on the tracker" in contract
+    assert "Ring and stop of such a phone stay on the tracker" not in contract
+    assert (
+        "Ring and stop of such a phone take the tracker path when the list reports"
+        " 31 and 32 without 1 and 5."
+    ) in contract
     assert "parses the push synchronously on the event loop" in contract
     assert "because every\n  request may show a notification" not in contract
     assert 'nova_request.current_dispatch_kind() == "manual"' in contract
