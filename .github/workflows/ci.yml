@@ -597,7 +597,11 @@ jobs:
           PYTHONPATH: .
         run: |
           set -o pipefail
-          poetry run pytest -q --cov --cov-report=xml --cov-report=term --cov-fail-under=80 2>&1 | tee pytest_output.log
+          # -n auto: one worker per physical core (pytest-xdist counts them with
+          # psutil; -n logical would count logical CPUs); --dist loadfile comes from
+          # addopts in pyproject.toml. pytest-cov combines the workers' data
+          # before --cov-fail-under is checked.
+          poetry run pytest -q -n auto --cov --cov-report=xml --cov-report=term --cov-fail-under=80 2>&1 | tee pytest_output.log
 
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
@@ -757,7 +761,8 @@ jobs:
           PYTHONPATH: .
         run: |
           set -o pipefail
-          pytest -q --no-cov 2>&1 | tee pytest_legacy_output.log
+          # -n auto and --dist loadfile (from addopts) as in the `test` job.
+          pytest -q -n auto --no-cov 2>&1 | tee pytest_legacy_output.log
 
       - name: Write short summary to GitHub Step Summary
         if: always()

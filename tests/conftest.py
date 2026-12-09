@@ -1003,6 +1003,71 @@ SERVICE_SUBENTRY_KEY: str = "service"
 TRACKER_SUBENTRY_KEY: str = "tracker"
 
 
+#: Test files that pytest-xdist must run in the same work unit as another
+#: file, mapped to that file. Under ``--dist loadfile`` (set in ``addopts``)
+#: every file is its own work unit and may land on any worker; a file listed
+#: here joins the unit of the file it maps to, so both run on one worker, in
+#: collection order. ``tests/test_services_permissions_teardown.py`` checks the
+#: state that ``tests/test_services_permissions.py`` leaves behind in the same
+#: process; on a different worker it would pass without checking anything.
+_XDIST_SHARED_FILE_SCOPES: dict[str, str] = {
+    "tests/test_services_permissions_teardown.py": (
+        "tests/test_services_permissions.py"
+    ),
+}
+
+#: Node ids whose run started in this process (a worker under xdist).
+_NODEIDS_RUN_IN_THIS_PROCESS = pytest.StashKey[set[str]]()
+
+
+@pytest.hookimpl(optionalhook=True, tryfirst=True)
+def pytest_xdist_make_scheduler(config: pytest.Config, log: Any) -> Any:
+    """Group the files in ``_XDIST_SHARED_FILE_SCOPES`` under ``--dist loadfile``.
+
+    ``tryfirst`` because the hook is ``firstresult`` and xdist's own
+    implementation would otherwise answer first. Any other distribution mode
+    keeps xdist's scheduler; the probe in
+    ``tests/test_services_permissions_teardown.py`` then fails loudly when the
+    files it depends on ran elsewhere.
+
+    ``_split_scope`` is not a documented xdist API. If an xdist release stops
+    calling it, the files are split again; the probe then fails whenever they
+    land in different processes and measures validly when they happen to share
+    one, so it never passes without checking anything.
+    """
+
+    if config.getvalue("dist") != "loadfile":
+        return None
+
+    from xdist.scheduler import LoadFileScheduling
+
+    class _GroupedLoadFileScheduling(LoadFileScheduling):  # type: ignore[misc]
+        def _split_scope(self, nodeid: str) -> str:
+            scope = str(super()._split_scope(nodeid))
+            return _XDIST_SHARED_FILE_SCOPES.get(scope, scope)
+
+    return _GroupedLoadFileScheduling(config, log)
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_protocol(item: pytest.Item, nextitem: pytest.Item | None) -> None:
+    """Record each test that starts in this process; pytest then runs it as usual.
+
+    The hook is ``firstresult``; returning ``None`` hands the run on to the
+    next implementation. See ``nodeids_run_in_this_process``.
+    """
+
+    del nextitem
+    item.config.stash.setdefault(_NODEIDS_RUN_IN_THIS_PROCESS, set()).add(item.nodeid)
+
+
+@pytest.fixture
+def nodeids_run_in_this_process(pytestconfig: pytest.Config) -> set[str]:
+    """Return the node ids whose run started in this process so far."""
+
+    return pytestconfig.stash.setdefault(_NODEIDS_RUN_IN_THIS_PROCESS, set())
+
+
 def pytest_addoption(parser: pytest.Parser) -> None:
     """Accept the asyncio mode ini option when pytest-asyncio is absent."""
 
