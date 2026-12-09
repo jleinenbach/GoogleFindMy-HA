@@ -637,6 +637,9 @@ _ROW_WRITERS = {
         "creates the empty cache, before the ring exists"
     ),
     ("coordinator/main.py", "purge_device"): "removes the row and forgets the ring",
+    ("coordinator/main.py", "push_updated"): (
+        "drops the row of an unlisted push and forgets the ring"
+    ),
     ("fmdn_finder/location_uploader.py", "_update_semantic_name"): (
         "writes the semantic name only"
     ),

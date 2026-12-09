@@ -140,6 +140,7 @@ from homeassistant.config_entries import (
 )
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import Event, HomeAssistant
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import translation
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.device_registry import EVENT_DEVICE_REGISTRY_UPDATED
@@ -906,6 +907,9 @@ class GoogleFindMyCoordinator(
         # per device the lists in a row that offered no sound action.
         self._sound_actions_valid: bool = False
         self._sound_button_misses: dict[str, int] = {}
+        # Ids whose location push was dropped because no list names them;
+        # each one is logged once until a list names it or it is purged.
+        self._dropped_push_ids: set[str] = set()
 
         # Manual locate gating (UX + server protection)
         self._locate_inflight: set[str] = set()  # device_id -> in-flight flag
@@ -3265,6 +3269,9 @@ class GoogleFindMyCoordinator(
         sound_misses = getattr(self, "_sound_button_misses", None)
         if isinstance(sound_misses, dict):
             sound_misses.pop(device_id, None)
+        dropped_push_ids = getattr(self, "_dropped_push_ids", None)
+        if isinstance(dropped_push_ids, set):
+            dropped_push_ids.discard(device_id)
         # A removed device keeps no notification about its automatic requests.
         self._dismiss_automatic_polling_notice(device_id)
         # A phone's battery level and Wi-Fi name share the lifecycle of its row.
@@ -3396,6 +3403,29 @@ class GoogleFindMyCoordinator(
         self._async_rearm_poll_wake()
 
     # ---------------------------- Push updates ------------------------------
+    def _push_known_ids(self) -> set[str]:
+        """Return the device ids a location push may update.
+
+        The ids of the last device list; before the first list, the devices
+        this config entry has in the device registry.
+        """
+        if self._last_device_list:
+            return {
+                dev["id"]
+                for dev in self._last_device_list
+                if isinstance(dev, Mapping) and isinstance(dev.get("id"), str)
+            }
+        entry_id = self._entry_id()
+        if not entry_id:
+            return set()
+        known: set[str] = set()
+        dev_reg = dr.async_get(self.hass)
+        for device in dr.async_entries_for_config_entry(dev_reg, entry_id):
+            device_id = self._extract_our_identifier(device)
+            if device_id:
+                known.add(device_id)
+        return known
+
     def push_updated(
         self,
         device_ids: list[str] | None = None,
@@ -3432,14 +3462,15 @@ class GoogleFindMyCoordinator(
         wall_now = time.time()
         self._set_fcm_status(FcmStatus.CONNECTED)
         ignored = self._get_ignored_set()
+        known_ids = self._push_known_ids()
         now_mono = time.monotonic()
 
         # A location report anchors only the trackers it reports; an ignored
-        # tracker is not polled and gets no anchor.
+        # tracker is not polled and gets no anchor, nor does an id no list names.
         if reset_baseline:
             reanchored = False
             for dev_id in device_ids or ():
-                if dev_id in ignored:
+                if dev_id in ignored or dev_id not in known_ids:
                     continue
                 self._reanchor_poll_schedule(dev_id, now_mono)
                 reanchored = True
@@ -3459,6 +3490,27 @@ class GoogleFindMyCoordinator(
         # Apply ignore filter first to avoid touching presence for ignored devices.
         ids = [d for d in ids if d not in ignored]
 
+        # A push may update only a device of this account: one the last device
+        # list names, or before the first list one in this entry's device
+        # registry. Any other id would become a new device with a placeholder
+        # name; its pushed location is dropped instead, and with it the
+        # identities of its fused reports, as ``purge_device`` does: a device
+        # listed later under the same id must fuse its first report, not refuse
+        # it as a repeat. Read defensively because the store is created lazily.
+        fused_reports = getattr(self, "_fused_report_ids", None)
+        for dev_id in ids:
+            if dev_id in known_ids:
+                continue
+            self._device_location_data.pop(dev_id, None)
+            if fused_reports is not None:
+                fused_reports.pop(dev_id, None)
+            if dev_id not in self._dropped_push_ids:
+                self._dropped_push_ids.add(dev_id)
+                _LOGGER.debug(
+                    "Dropped a location push for a device that is not in the last device list"
+                )
+        ids = [d for d in ids if d in known_ids]
+
         # Touch presence timestamps for pushed devices (keeps presence stable)
         for dev_id in ids:
             self._present_last_seen[dev_id] = now_mono
@@ -3467,10 +3519,13 @@ class GoogleFindMyCoordinator(
         devices_stub: list[dict[str, Any]] = []
         for dev_id in ids:
             cached_name = name_cache.get(dev_id)
-            if isinstance(cached_name, str) and cached_name.strip():
-                name = cached_name if cached_name != dev_id else "Google Find My Device"
-            else:
-                name = "Google Find My Device"
+            name = (
+                cached_name
+                if isinstance(cached_name, str)
+                and cached_name.strip()
+                and cached_name != dev_id
+                else None
+            )
             devices_stub.append({"id": dev_id, "name": name})
 
         snapshot = self._build_snapshot_from_cache(devices_stub, wall_now=wall_now)

@@ -96,6 +96,7 @@ class _MixinBase:
     _push_cooldown_until: float
     _sound_actions_valid: bool
     _sound_button_misses: dict[str, int]
+    _dropped_push_ids: set[str]
     _locate_inflight: set[str]
     _locate_requested_mono: dict[str, float]
     _locate_request_counts: LocateCounts

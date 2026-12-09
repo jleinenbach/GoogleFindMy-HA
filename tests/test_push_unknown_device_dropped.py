@@ -1,0 +1,236 @@
+# tests/test_push_unknown_device_dropped.py
+"""A location push updates only a device of its own account.
+
+``push_updated`` processes an id the last device list of the account names;
+before the first list, an id of a device this config entry has in the device
+registry. Any other id, an unknown device or one listed only in another
+account, is dropped: its pushed location leaves the cache, no device appears
+in the published data, and one DEBUG line without the id records it. A pushed
+device is never named with the placeholder ``Google Find My Device``. Every
+value here is synthetic.
+
+The coordinator harness (``_DummyHass`` to ``_coordinator``) is taken over from
+``tests/test_coordinator_status.py``: test modules do not import each other's
+fixtures.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from typing import Any
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+from homeassistant.helpers import device_registry as dr
+
+from custom_components.googlefindmy.const import CONF_GOOGLE_EMAIL, DOMAIN
+from custom_components.googlefindmy.coordinator import (
+    FcmStatus,
+    GoogleFindMyCoordinator,
+)
+from tests.helpers.poll_wake import install_wake_recorder
+
+_DROP_LINE = "Dropped a location push for a device that is not in the last device list"
+_PLACEHOLDER = "Google Find My Device"
+
+
+class _DummyBus:
+    def async_fire(self, _event: str, _data: dict | None = None) -> None:
+        return None
+
+
+class _DummyConfigEntries:
+    def async_get_subentries(self, _entry_id: str) -> list[Any]:
+        return []
+
+
+class _DummyHass:
+    def __init__(self, loop: asyncio.AbstractEventLoop) -> None:
+        self.loop = loop
+        self.bus = _DummyBus()
+        self.config_entries = _DummyConfigEntries()
+        self.data: dict[str, dict] = {DOMAIN: {}}
+
+    def async_create_task(self, coro: Any, *, name: str | None = None) -> Any:
+        return self.loop.create_task(coro, name=name)
+
+
+class _DummyEntry:
+    def __init__(self, entry_id: str) -> None:
+        self.entry_id = entry_id
+        self.data = {CONF_GOOGLE_EMAIL: "user@example.com"}
+
+    def async_start_reauth(self, _hass: Any) -> None:
+        return None
+
+    def async_create_background_task(self, hass: Any, coro: Any, *, name: str) -> Any:
+        return hass.async_create_task(coro, name=name)
+
+
+class _DummyCache:
+    def __init__(self) -> None:
+        self._store: dict[str, Any] = {}
+
+    async def async_get_cached_value(self, key: str) -> Any:
+        return self._store.get(key)
+
+    async def async_set_cached_value(self, key: str, value: Any) -> None:
+        self._store[key] = value
+
+
+class _DummyAPI:
+    fcm: Any | None = None
+
+
+@pytest.fixture
+async def loop(monkeypatch: pytest.MonkeyPatch) -> asyncio.AbstractEventLoop:
+    """Patch the API and stats loader; return the loop pytest-asyncio runs."""
+    monkeypatch.setattr(
+        "custom_components.googlefindmy.coordinator.main.GoogleFindMyAPI",
+        lambda *_a, **_k: _DummyAPI(),
+    )
+    monkeypatch.setattr(
+        "custom_components.googlefindmy.coordinator.GoogleFindMyCoordinator._async_load_stats",
+        AsyncMock(return_value=None),
+    )
+    return asyncio.get_running_loop()
+
+
+def _coordinator(
+    loop: asyncio.AbstractEventLoop, entry_id: str = "entry-push"
+) -> tuple[GoogleFindMyCoordinator, list[list[dict[str, Any]]]]:
+    """Build a coordinator and capture what ``push_updated`` publishes."""
+    coord = GoogleFindMyCoordinator(_DummyHass(loop), cache=_DummyCache())
+    coord.config_entry = _DummyEntry(entry_id)
+    coord.async_set_updated_data = Mock()
+    coord._set_fcm_status(FcmStatus.CONNECTED)
+    coord._get_ignored_set = set
+    coord._is_on_hass_loop = lambda: True
+    install_wake_recorder(coord)
+    published: list[list[dict[str, Any]]] = []
+    coord.async_update_listeners = lambda: published.append(list(coord.data or []))
+    return coord, published
+
+
+def _location(device_id: str) -> dict[str, Any]:
+    return {
+        "device_id": device_id,
+        "latitude": 48.0,
+        "longitude": 11.0,
+        "accuracy": 10,
+        "last_updated": time.time(),
+    }
+
+
+def _published_ids(published: list[list[dict[str, Any]]]) -> set[str]:
+    return {row["device_id"] for row in published[-1]}
+
+
+@pytest.mark.asyncio
+async def test_unknown_id_creates_no_registry_device(
+    loop: asyncio.AbstractEventLoop, caplog: pytest.LogCaptureFixture
+) -> None:
+    coord, published = _coordinator(loop)
+    coord._last_device_list = [{"id": "tag-known", "name": "Keys"}]
+    registry = dr.async_get(coord.hass)
+    devices_before = dict(registry.devices)
+    caplog.set_level(logging.DEBUG, logger="custom_components.googlefindmy")
+
+    for _ in range(2):
+        coord._device_location_data["tag-unknown"] = _location("tag-unknown")
+        coord.push_updated(["tag-unknown"])
+
+    assert dict(registry.devices) == devices_before
+    assert registry.created == []
+    assert "tag-unknown" not in coord._device_location_data
+    assert "tag-unknown" not in _published_ids(published)
+    dropped = [r for r in caplog.records if r.getMessage() == _DROP_LINE]
+    assert len(dropped) == 1
+    assert dropped[0].levelno == logging.DEBUG
+    assert all("tag-unknown" not in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.asyncio
+async def test_known_id_is_processed(loop: asyncio.AbstractEventLoop) -> None:
+    coord, published = _coordinator(loop)
+    coord._last_device_list = [{"id": "tag-known", "name": "Keys"}]
+    coord._device_location_data["tag-known"] = _location("tag-known")
+
+    coord.push_updated(["tag-known"])
+
+    assert _published_ids(published) == {"tag-known"}
+    assert "tag-known" in coord._device_location_data
+
+
+@pytest.mark.asyncio
+async def test_id_listed_only_in_another_account_is_dropped(
+    loop: asyncio.AbstractEventLoop,
+) -> None:
+    account_a, published_a = _coordinator(loop, entry_id="entry-a")
+    account_b, published_b = _coordinator(loop, entry_id="entry-b")
+    account_a._last_device_list = [{"id": "tag-shared", "name": "Keys"}]
+    account_b._last_device_list = [{"id": "tag-other", "name": "Bag"}]
+
+    for account in (account_a, account_b):
+        account._device_location_data["tag-shared"] = _location("tag-shared")
+        account.push_updated(["tag-shared"])
+
+    assert _published_ids(published_a) == {"tag-shared"}
+    assert "tag-shared" not in _published_ids(published_b)
+    assert "tag-shared" not in account_b._device_location_data
+
+
+@pytest.mark.asyncio
+async def test_registry_device_is_processed_before_the_first_list(
+    loop: asyncio.AbstractEventLoop,
+) -> None:
+    coord, published = _coordinator(loop)
+    assert not coord._last_device_list
+    dr.async_get(coord.hass).async_get_or_create(
+        config_entry_id="entry-push",
+        identifiers={(DOMAIN, "entry-push:tag-registered")},
+        manufacturer="Google",
+        model="Tracker",
+        name="Keys",
+    )
+    coord._device_location_data["tag-registered"] = _location("tag-registered")
+
+    coord.push_updated(["tag-registered"])
+
+    assert _published_ids(published) == {"tag-registered"}
+
+
+@pytest.mark.asyncio
+async def test_push_never_names_a_device_google_find_my_device(
+    loop: asyncio.AbstractEventLoop,
+) -> None:
+    coord, published = _coordinator(loop)
+    coord._last_device_list = [{"id": "tag-nameless"}, {"id": "tag-self-named"}]
+    coord._device_names["tag-self-named"] = "tag-self-named"
+    for device_id in ("tag-nameless", "tag-self-named"):
+        coord._device_location_data[device_id] = _location(device_id)
+
+    coord.push_updated(["tag-nameless", "tag-self-named"])
+
+    assert _published_ids(published) == {"tag-nameless", "tag-self-named"}
+    assert all(row.get("name") != _PLACEHOLDER for row in published[-1])
+
+
+@pytest.mark.asyncio
+async def test_dropped_push_forgets_the_fused_reports_of_the_id(
+    loop: asyncio.AbstractEventLoop,
+) -> None:
+    coord, _published = _coordinator(loop)
+    coord._last_device_list = [{"id": "tag-known", "name": "Keys"}]
+    coord._fused_report_ids = {
+        "tag-unknown": ["report-1"],
+        "tag-known": ["report-2"],
+    }
+    coord._device_location_data["tag-unknown"] = _location("tag-unknown")
+
+    coord.push_updated(["tag-unknown"])
+
+    assert "tag-unknown" not in coord._fused_report_ids
+    assert coord._fused_report_ids["tag-known"] == ["report-2"]

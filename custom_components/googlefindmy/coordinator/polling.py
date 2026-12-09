@@ -1723,6 +1723,8 @@ class PollingOperations(_MixinBase):
                     self._last_device_list = list(filtered_devices)
                     self._last_list_poll_mono = list_check_mono
                     fresh_list_ids = {dev["id"] for dev in filtered_devices}
+                    # A listed id may be dropped and logged again later.
+                    self._dropped_push_ids.difference_update(fresh_list_ids)
 
                 # The reported actions drive the sound buttons only when the
                 # list counts for the stale-device rules as well: fresh, not
