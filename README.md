@@ -340,6 +340,56 @@ Assistant does not remove its id from them: if the same tracker comes back, its
 switch keeps its last setting. The ids are deleted together with the integration
 entry.
 
+#### Trackers that ring by themselves
+
+Trackers are built to warn people who are followed by a tracker that is not
+theirs. When you turn on automatic location polling for a tracker, the
+integration shows this notice:
+
+> Trackers are meant to help you find lost items, not to follow people
+> secretly. Google and Apple protect against this with unknown tracker alerts:
+> if a tracker moves with another person for a while without its owner, that
+> person's phone warns them, and the tracker can play a sound. To protect
+> against misuse, Google evaluates, among other things, when you request the
+> location of your items. Whether frequent automatic polls trigger such an
+> alert is not known; it cannot be ruled out, even if the item is not lost.
+> Only poll as often as you really need to, and only locate your own items.
+> You can turn automatic location polling off again at any time.
+
+It is an open hypothesis that location requests contribute to the ringing;
+the [controlled comparison](#controlled-comparison-automatic-location-polling-off-for-one-tracker-242)
+below describes how to test it with two of your own trackers.
+
+- **If a tracker rings without anyone pressing Play Sound,** turn its
+  *Automatic location polling* switch off, or leave it off. It is off by
+  default until you turn it on.
+- **If you still want a location at fixed times,** let an automation press the
+  tracker's **Locate now** button, for example once every morning. Such
+  locates count as manual locates: the switch does not stop them, and the
+  5-minute minimum between two requests for a tracker still applies. They are
+  location requests too, so keep them rare. Pick the button on the tracker's
+  device page; its entity ID depends on the device name and the language of
+  your installation.
+
+  ```yaml
+  triggers:
+    - trigger: time
+      at: "07:00:00"
+  actions:
+    - action: button.press
+      target:
+        entity_id: button.my_tracker_locate_now
+  ```
+
+- **If you use a tracker against theft:** a phone that travels with a tracker
+  that is not its owner's still gets the unknown tracker alert, and the alert
+  lets that person play a sound on the tracker to find it.
+  [This guide by Teju Nareddy](https://tejunareddy.com/blog/silent-moto-tag-2-bike-tracker)
+  shows a reversible hardware change that silences the speaker of a moto tag 2;
+  the alert on the phone stays, and locating keeps working. Opening the case
+  breaks its water seal and may void the warranty. We have not tested it. Use
+  it only on your own property, never to track a person.
+
 ### Location poll interval per tracker (`tracker_poll_intervals`)
 
 Each tracker has a configuration number **Location poll interval**, in minutes,

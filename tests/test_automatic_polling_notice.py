@@ -69,6 +69,11 @@ _INTEGRATION_ROOT = Path(__file__).resolve().parents[1] / (
     "custom_components/googlefindmy"
 )
 _README = Path(__file__).resolve().parents[1] / "README.md"
+_RINGING_HEADING = "#### Trackers that ring by themselves"
+_RINGING_LEAD_IN = (
+    "When you turn on automatic location polling for a tracker, the integration"
+    " shows this notice:"
+)
 _KEYS = (
     "automatic_polling_notice_title",
     "automatic_polling_notice_phone",
@@ -1174,3 +1179,49 @@ def test_readme_names_the_notice_automation() -> None:
     assert "Turning the switch on shows a Home Assistant notification" in section
     assert "`persistent_notification`" in section
     assert "`notify.mobile_app_<device>`" in section
+
+
+def _normalized(text: str) -> str:
+    return " ".join(text.split())
+
+
+@pytest.mark.asyncio
+async def test_readme_quotes_the_tracker_notice_after_its_lead_in(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """README: the quoted notice is the one turning the switch on shows.
+
+    The notice is rendered through the coordinator's setter for a tracker, and
+    the quotation is the block quote that directly follows its own lead-in
+    sentence under ``#### Trackers that ring by themselves`` (``AGENTS.md``,
+    section 9, quoted program output). The whole quote must equal the whole
+    message, so a shortened, extended or reworded quote fails, and so does a
+    changed tracker text in ``translations/en.json``. The lead-in is compared as
+    a whole sentence, because it names the device type the text belongs to: a
+    phone gets another text. Whitespace is not compared.
+    """
+    notices = _Notices(monkeypatch)
+    _english_texts(monkeypatch)
+    coord = _bare_coordinator()
+    await _set(coord, _TRACKER, True)
+    assert len(notices.created) == 1, notices.created
+    message = notices.created[0]["message"]
+
+    text = _README.read_text(encoding="utf-8")
+    assert text.count(_RINGING_HEADING) == 1
+    section = text.split(_RINGING_HEADING, 1)[1]
+    section = re.split(r"\n#{2,4} ", section, maxsplit=1)[0]
+    blocks = [block.strip("\n") for block in section.split("\n\n") if block.strip()]
+    lead_ins = [
+        index
+        for index, block in enumerate(blocks)
+        if _normalized(block).endswith(_RINGING_LEAD_IN)
+    ]
+    assert len(lead_ins) == 1, "lead-in sentence missing or repeated"
+    assert lead_ins[0] + 1 < len(blocks), "nothing follows the lead-in"
+    quote_lines = blocks[lead_ins[0] + 1].splitlines()
+    assert all(line.startswith(">") for line in quote_lines), (
+        "the block after the lead-in is not a block quote"
+    )
+    quote = _normalized(" ".join(line[1:] for line in quote_lines))
+    assert quote == _normalized(message)
