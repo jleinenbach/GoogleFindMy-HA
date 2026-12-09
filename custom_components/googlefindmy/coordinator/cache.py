@@ -2235,8 +2235,18 @@ class CacheOperations(_MixinBase):
         # Ensure last_updated is present
         slot.setdefault("last_updated", time.time())
 
+        # The position this report carries into the merge (fused or not).
+        stepped_point = _point_of(slot)
+
         # Merge with existing cache
         slot = self._merge_with_existing_cache_row(device_id, slot)
+
+        # FUSION-INV-20: the merge can keep the cached geometry (same stamp and a
+        # higher-ranked row, or a shift below its significance threshold). The
+        # report then never reached the row: fused or unaveraged, it moves no
+        # reference fix (the unaveraged path would otherwise store the kept row).
+        if _point_of(slot) != stepped_point:
+            reference_step = {"mode": "keep"}
 
         # Keep name cache up-to-date
         name_cache_fn = getattr(self, "_ensure_device_name_cache", None)

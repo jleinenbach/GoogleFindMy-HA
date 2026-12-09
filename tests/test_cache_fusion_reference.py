@@ -1167,3 +1167,59 @@ def test_coordinate_free_update_keeps_the_reference_fix(
     _assert_reference(coord, _place(0, 0), 10.0, T0)
     coord.update_device_cache("dev", _row((0, 600), 280.0, T0 + 750))
     assert _rejects(coord, "accuracy_gate_rejects") == 1  # 280 >= max(200, 4 * 10)
+
+
+@pytest.mark.parametrize(
+    "first_extra",
+    [{"is_own_report": True}, {}],
+    ids=["own-row", "crowd-row"],
+)
+def test_reference_stays_when_the_merge_keeps_the_row(
+    fusion_constants: tuple[float, float],
+    freezer: FrozenDateTimeFactory,
+    first_extra: dict[str, Any],
+) -> None:
+    """FUSION-INV-20: the reference only advances on a step the row adopted.
+
+    A 5 m report 30 m north with the cached stamp is fused, but the merge keeps
+    the cached geometry because the row outranks it (an own fix as in the Codex
+    review on #1531, thread 4861238048, or an earlier crowd row). The discarded
+    fix must not become the reference, or the gate #216 refuses a 200 m report
+    250 m south that overlaps the published fix.
+    """
+    _clock(freezer, T0 + 1000)
+    coord = _coordinator(None)
+    coord.update_device_cache("dev", _row((0, 0), 100.0, T0, **first_extra))
+    before = _state(coord)
+    _assert_reference(coord, _place(0, 0), 100.0, T0)
+    coord.update_device_cache("dev", _row((0, 30), 5.0, T0))
+    kept = _state(coord)
+    assert _pos(kept) == _pos(before)  # the merge kept the geometry
+    assert kept["accuracy"] == before["accuracy"]
+    _assert_reference(coord, _place(0, 0), 100.0, T0)
+    coord.update_device_cache("dev", _row((0, -250), 200.0, T0 + 300))
+    assert _rejects(coord, "accuracy_gate_rejects") == 0
+    assert _state(coord)["last_seen"] == T0 + 300
+
+
+def test_reference_stays_when_the_merge_keeps_the_row_unaveraged(
+    fusion_constants: tuple[float, float], freezer: FrozenDateTimeFactory
+) -> None:
+    """FUSION-INV-20 on the unaveraged path: a discarded report stores nothing.
+
+    Own 10 m fix, then an own report without a radius 20 m north (fused, the
+    row carries 70 m). A crowd 10 m fix 40 m north with that row's stamp is
+    taken over unaveraged, and the merge keeps the own row. Storing the kept
+    row as the measurement would swap the precise 10 m reference for 70 m.
+    """
+    _clock(freezer, T0 + 1000)
+    coord = _coordinator(None)
+    coord.update_device_cache("dev", _row((0, 0), 10.0, T0, is_own_report=True))
+    coord.update_device_cache("dev", _row((0, 20), None, T0 + 60, is_own_report=True))
+    before = _state(coord)
+    _assert_reference(coord, _place(0, 0), 10.0, T0)
+    coord.update_device_cache("dev", _row((0, 40), 10.0, T0 + 60))
+    kept = _state(coord)
+    assert _pos(kept) == _pos(before)  # the merge kept the own row
+    assert kept["accuracy"] == before["accuracy"]
+    _assert_reference(coord, _place(0, 0), 10.0, T0)
