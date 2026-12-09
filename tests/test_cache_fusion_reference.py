@@ -1130,3 +1130,39 @@ def test_one_fallback_radius_alone_does_not_skip_the_fusion(
     assert after["last_seen"] == T0 + 910
     assert after["status"] == FUSED
     assert haversine_m(_pos(after), _place(0, 0)) <= bound + 0.01
+
+
+@pytest.mark.parametrize(
+    "update",
+    [
+        {"semantic_name": "Kitchen"},
+        {"semantic_name": "Kitchen", "latitude": None, "longitude": None},
+        {"semantic_name": "Kitchen", "accuracy": 76.0, "accuracy_estimated": True},
+    ],
+    ids=["semantic-only", "explicit-none", "estimated-radius"],
+)
+def test_coordinate_free_update_keeps_the_reference_fix(
+    fusion_constants: tuple[float, float],
+    freezer: FrozenDateTimeFactory,
+    update: dict[str, Any],
+) -> None:
+    """FUSION-INV-19: an update without a position of its own is no measurement.
+
+    After a fusion the row carries the aged radius; a semantic or metadata-only
+    update keeps the row's coordinates through the merge. It must neither replace
+    the precise reference fix with that merged row nor clear it, so the coarse
+    outlier of ``test_coarse_outlier_after_a_benign_fusion_is_still_rejected``
+    is still refused afterwards (Codex review on #1531, thread 4860745003).
+    """
+    _clock(freezer, T0 + 3000)
+    coord = _coordinator(None)
+    before = _s1(coord)
+    assert before["status"] == FUSED  # reached the overlap branch
+    _assert_reference(coord, _place(0, 0), 10.0, T0)
+    coord.update_device_cache("dev", {"last_seen": T0 + 300, **update})
+    committed = _state(coord)
+    assert committed["last_seen"] == T0 + 300  # committed, not dropped
+    assert _pos(committed) == _pos(before)  # the merge kept the coordinates
+    _assert_reference(coord, _place(0, 0), 10.0, T0)
+    coord.update_device_cache("dev", _row((0, 600), 280.0, T0 + 750))
+    assert _rejects(coord, "accuracy_gate_rejects") == 1  # 280 >= max(200, 4 * 10)

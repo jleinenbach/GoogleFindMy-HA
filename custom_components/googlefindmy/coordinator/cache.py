@@ -2746,6 +2746,10 @@ class CacheOperations(_MixinBase):
         new_lat = _coerce_float_impl(new_data.get("latitude"))
         new_lon = _coerce_float_impl(new_data.get("longitude"))
         if new_lat is None or new_lon is None:
+            # No position of its own (semantic or metadata only): the merge keeps
+            # the row's coordinates, so the committed row is no new measurement
+            # and must not replace or clear the reference fix (FUSION-INV-19).
+            new_data["_reference_step"] = {"mode": "keep"}
             return True
 
         existing_lat = _coerce_float_impl(existing.get("latitude"))
