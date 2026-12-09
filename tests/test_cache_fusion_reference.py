@@ -691,6 +691,33 @@ def test_report_overlapping_the_reference_fix_is_fused_not_refused(
     assert haversine_m(_pos(after), expected.point) <= 0.05
 
 
+@pytest.mark.parametrize("corrupt", [None, "north"], ids=["none", "text"])
+def test_unreadable_reference_position_falls_back_to_the_row_distance(
+    fusion_constants: tuple[float, float],
+    freezer: FrozenDateTimeFactory,
+    corrupt: Any,
+) -> None:
+    """FUSION-INV-15: the accuracy gate fails open to the row frame.
+
+    ``_is_reference_candidate`` keeps unreadable coordinates out of the store,
+    and ``_reference_released`` keeps such a fix rather than releasing it. If
+    one got there all the same, the gate's distance to it cannot be computed;
+    it then measures from the row, as before the reference fix existed. The
+    report of the Codex case lies beyond the row frame (see above), so the
+    gate judges it against the 10 m fix and refuses it, without an error.
+    """
+    _clock(freezer, T0 + 900)
+    coord = _coordinator(None)
+    row = _moved_row(coord)
+    coord._device_reference_fix["dev"]["latitude"] = corrupt
+    south = _place(0, -150)
+    assert haversine_m(_pos(row), south) > 10.0 + 200.0
+    coord.update_device_cache("dev", _row((0, -150), 200.0, T0 + 600))
+    assert _rejects(coord, "accuracy_gate_rejects") == 1
+    assert _rejects(coord, "speed_gate_rejects") == 0
+    assert _state(coord) == row
+
+
 def test_teleport_that_overlaps_the_reference_fix_is_still_speed_gated(
     fusion_constants: tuple[float, float], freezer: FrozenDateTimeFactory
 ) -> None:
