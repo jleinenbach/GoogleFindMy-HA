@@ -356,19 +356,20 @@ integration shows this notice:
 > Only poll as often as you really need to, and only locate your own items.
 > You can turn automatic location polling off again at any time.
 
-That automatic polls make trackers ring is an open hypothesis; the
-[controlled comparison](#controlled-comparison-automatic-location-polling-off-for-one-tracker-242)
+It is an open hypothesis that location requests contribute to the ringing;
+the [controlled comparison](#controlled-comparison-automatic-location-polling-off-for-one-tracker-242)
 below describes how to test it with two of your own trackers.
 
-- **If a tracker rings without anyone pressing Play Sound,** leave its
-  *Automatic location polling* switch off. It is off by default until you turn
-  it on.
+- **If a tracker rings without anyone pressing Play Sound,** turn its
+  *Automatic location polling* switch off, or leave it off. It is off by
+  default until you turn it on.
 - **If you still want a location at fixed times,** let an automation press the
   tracker's **Locate now** button, for example once every morning. Such
   locates count as manual locates: the switch does not stop them, and the
-  5-minute minimum between two requests for a tracker still applies. Pick the
-  button on the tracker's device page; its entity ID depends on the device name
-  and the language of your installation.
+  5-minute minimum between two requests for a tracker still applies. They are
+  location requests too, so keep them rare. Pick the button on the tracker's
+  device page; its entity ID depends on the device name and the language of
+  your installation.
 
   ```yaml
   triggers:
@@ -384,7 +385,7 @@ below describes how to test it with two of your own trackers.
   that is not its owner's still gets the unknown tracker alert, and the alert
   lets that person play a sound on the tracker to find it.
   [This guide by Teju Nareddy](https://tejunareddy.com/blog/silent-moto-tag-2-bike-tracker)
-  shows a reversible hardware change that silences the speaker of a Moto Tag 2;
+  shows a reversible hardware change that silences the speaker of a moto tag 2;
   the alert on the phone stays, and locating keeps working. Opening the case
   breaks its water seal and may void the warranty. We have not tested it. Use
   it only on your own property, never to track a person.
