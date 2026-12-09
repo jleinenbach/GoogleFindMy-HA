@@ -1198,7 +1198,7 @@ async def test_readme_quotes_the_tracker_notice_after_its_lead_in(
     message, so a shortened, extended or reworded quote fails, and so does a
     changed tracker text in ``translations/en.json``. The lead-in is compared as
     a whole sentence, because it names the device type the text belongs to: a
-    phone gets another text. Line breaks are not compared.
+    phone gets another text. Whitespace is not compared.
     """
     notices = _Notices(monkeypatch)
     _english_texts(monkeypatch)
