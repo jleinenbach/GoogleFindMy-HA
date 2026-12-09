@@ -205,6 +205,25 @@ class _AgedFusion(NamedTuple):
     weight_sum: float
 
 
+def _aged_radius(existing_acc: float, dt_s: float) -> float:
+    """Return the cached radius grown by ``FUSION_AGING_SPEED_MPS`` over ``dt_s``.
+
+    A negative ``dt_s`` counts as 0: an older report does not make the row
+    younger. Shared by the fusion and by the clear-jump branch, which decides
+    with it whether a report still reaches the aged row (F-1 on #1531).
+    """
+    return existing_acc + FUSION_AGING_SPEED_MPS * max(0.0, dt_s)
+
+
+def _seen_gap_s(existing: Mapping[str, Any], new_data: Mapping[str, Any]) -> float:
+    """Seconds between the two ``last_seen`` stamps; 0.0 when either is missing."""
+    existing_seen = _normalize_epoch_seconds(existing.get("last_seen"))
+    new_seen = _normalize_epoch_seconds(new_data.get("last_seen"))
+    if existing_seen is None or new_seen is None:
+        return 0.0
+    return float(new_seen - existing_seen)
+
+
 def _aged_fusion(
     existing_acc: float, new_acc: float, dist_m: float, dt_s: float
 ) -> _AgedFusion | None:
@@ -223,7 +242,7 @@ def _aged_fusion(
     latitude and longitude. Returns None when both weights vanish (radii
     beyond float squares): the caller then passes the report unfused.
     """
-    aged = existing_acc + FUSION_AGING_SPEED_MPS * max(0.0, dt_s)
+    aged = _aged_radius(existing_acc, dt_s)
     w_old = _inverse_square_weight(aged)
     w_new = _inverse_square_weight(new_acc)
     total = w_old + w_new
@@ -3024,9 +3043,19 @@ class CacheOperations(_MixinBase):
                 ):
                     return False
                 return True
-            # Overlaps the reference fix: no jump is accepted, so the return
-            # anchor the speed gate marked for an accepted jump (F-CODEX-6) is
-            # dropped; seeding it would overwrite the anchor of a real jump.
+            # Overlaps the reference fix. The fusion below weighs against the
+            # aged row, so it only applies where the report reaches the aged
+            # row circle; beyond it an average would hold the row far from the
+            # tracker (F-1 on #1531). Such a report is taken unaveraged like
+            # any accepted jump, return anchor included.
+            if (
+                dist
+                > _aged_radius(existing_acc, _seen_gap_s(existing, new_data)) + new_acc
+            ):
+                return True
+            # Fused: no jump is accepted, so the return anchor the speed gate
+            # marked for an accepted jump (F-CODEX-6) is dropped; seeding it
+            # would overwrite the anchor of a real jump.
             new_data.pop("_round_trip_anchor_seed", None)
 
         # Never average a new fix with a position nobody confirmed: the row
@@ -3065,14 +3094,9 @@ class CacheOperations(_MixinBase):
         # valid sub-meter accuracy keeps its weight; a radius beyond float
         # squares weighs 0 (``_inverse_square_weight``), and when both do there
         # is nothing to weigh and the report passes unfused.
-        existing_seen = _normalize_epoch_seconds(existing.get("last_seen"))
-        new_seen = _normalize_epoch_seconds(new_data.get("last_seen"))
-        dt_s = (
-            float(new_seen - existing_seen)
-            if existing_seen is not None and new_seen is not None
-            else 0.0
+        aged = _aged_fusion(
+            existing_acc, new_acc, dist, _seen_gap_s(existing, new_data)
         )
-        aged = _aged_fusion(existing_acc, new_acc, dist, dt_s)
         if aged is None:
             return True
         valid_existing = _is_valid_accuracy(existing_acc_raw)

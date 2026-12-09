@@ -441,9 +441,11 @@ against the measurement behind the row (`_reference_view`): position, raw radius
 entry into the clear-jump branch takes only its raw radius (`radius_sum`), while the distance there (`dist`), the speed gate's
 time base and the reliability of the predecessor stay those of the row. The accuracy gate then measures in the frame of the fix
 alone: radius `radius_sum` against `guard_dist`, the distance to the fix position, and its log line shows that distance. A report
-that misses the row frame but overlaps the fix (a fusion moved the row away from it) is no displacement of the fix; once the speed
-gate has passed or skipped it, it takes the overlap path like any overlapping report (the fusion, or one of its unaveraged cases),
-and the return anchor the speed gate marked for an accepted jump is dropped, because no jump was accepted. The other direction (the row moved towards the report, the fix lies
+that misses the row frame but overlaps the fix (a fusion moved the row away from it) is no displacement of the fix. Once the speed
+gate has passed or skipped it, it takes the overlap path (the fusion, or one of its unaveraged cases) only if it reaches the aged
+row circle, `dist <= _aged_radius(row radius, gap) + new radius`, because the fusion weighs against exactly that circle; the return
+anchor the speed gate marked is then dropped, because no jump was accepted. A report beyond the aged row circle is taken unaveraged
+like an accepted jump, anchor included, so a fusion that moved the row cannot hold it far from the tracker (F-1 on #1531). The other direction (the row moved towards the report, the fix lies
 further away) stays an overlap of the row and is fused, because the row frame decides the entry. The fix is kept per device in `_device_reference_fix` (RAM only, set after the commit by
 `_advance_reference_fix`; a reliable unaveraged row replaces it and any other clears it, an averaged row keeps the better raw
 fix, a repeat or a pass-through without a radius leaves it alone). Without one the row judges, as before: after a restart, on the first fix, once the fix is older than

@@ -774,3 +774,73 @@ def test_fused_report_after_the_speed_gate_seeds_no_return_anchor(
     assert _rejects(coord, "speed_gate_rejects") == 0
     assert _rejects(coord, "round_trip_recoveries") == 1
     assert haversine_m(_pos(_state(coord)), _place(0, 0)) <= 0.01
+
+
+def test_report_missing_the_aged_row_is_taken_unaveraged(
+    fusion_constants: tuple[float, float], freezer: FrozenDateTimeFactory
+) -> None:
+    """FUSION-INV-15: overlapping the reference fix is no licence to fuse.
+
+    After a fusion moved the row about 100 m to 115 m north of a 20 m reference
+    fix, a 160 m report 170 m south overlaps the fix (170 m <= 20 m + 160 m) but
+    misses the aged row circle: the row radius is 100 m and ages by at most
+    2.3 m in the one second between the reports, so the reach is at most
+    262.3 m against a distance of at least 270 m. The fusion weighs against the
+    aged row, so averaging here would hold the row far from where the tracker
+    is (F-1 of the review on #1531). The report is taken unaveraged, as before
+    the reference fix judged the accuracy gate.
+    """
+    speed, _bound = fusion_constants
+    _clock(freezer, T0 + 900)
+    coord = _coordinator(None)
+    coord.update_device_cache("dev", _row((0, 0), 20.0, T0, is_own_report=True))
+    coord.update_device_cache("dev", _row((0, 115), 100.0, T0 + 300))
+    row = _state(coord)
+    assert row["status"] == FUSED
+    _assert_reference(coord, _place(0, 0), 20.0, T0)
+    south = _place(0, -170)
+    aged_reach = float(row["accuracy"]) + speed * 1.0 + 160.0
+    assert haversine_m(_place(0, 0), south) <= 20.0 + 160.0
+    assert haversine_m(_pos(row), south) > aged_reach
+    coord.update_device_cache("dev", _row((0, -170), 160.0, T0 + 301))
+    assert _rejects(coord, "accuracy_gate_rejects") == 0
+    assert _rejects(coord, "speed_gate_rejects") == 0
+    after = _state(coord)
+    assert after["last_seen"] == T0 + 301
+    assert after["status"] != FUSED
+    assert after["accuracy"] == 160.0
+    assert haversine_m(_pos(after), south) <= 0.05
+
+
+def test_report_reaching_only_the_aged_row_is_fused(
+    fusion_constants: tuple[float, float], freezer: FrozenDateTimeFactory
+) -> None:
+    """FUSION-INV-15: the reach of the row is its aged radius, not its raw one.
+
+    The same report as in the unaveraged case arrives 100 s after the row
+    instead of one second. The raw row circle still misses it (100 m + 160 m
+    against at least 270 m), but the row radius has aged by at least 33 m, so
+    the aged reach (at least 293 m) covers the at most 285 m distance. The
+    fusion weighs against exactly that aged circle, so the report is fused.
+    """
+    speed, bound = fusion_constants
+    _clock(freezer, T0 + 900)
+    coord = _coordinator(None)
+    coord.update_device_cache("dev", _row((0, 0), 20.0, T0, is_own_report=True))
+    coord.update_device_cache("dev", _row((0, 115), 100.0, T0 + 300))
+    row = _state(coord)
+    assert row["status"] == FUSED
+    south = _place(0, -170)
+    dist = haversine_m(_pos(row), south)
+    assert haversine_m(_place(0, 0), south) <= 20.0 + 160.0
+    assert dist > float(row["accuracy"]) + 160.0
+    assert dist <= float(row["accuracy"]) + speed * 100.0 + 160.0
+    coord.update_device_cache("dev", _row((0, -170), 160.0, T0 + 400))
+    assert _rejects(coord, "accuracy_gate_rejects") == 0
+    after = _state(coord)
+    assert after["last_seen"] == T0 + 400
+    assert after["status"] == FUSED
+    expected = fuse(
+        _pos(row), float(row["accuracy"]), south, 160.0, 100.0, speed=speed, bound=bound
+    )
+    assert haversine_m(_pos(after), expected.point) <= 0.05
