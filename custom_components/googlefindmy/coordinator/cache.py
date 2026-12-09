@@ -3000,8 +3000,9 @@ class CacheOperations(_MixinBase):
             # gate measures from the reference fix whose radius it compares. A
             # fusion may have moved the row away from a still-judging fix, so a
             # report can miss the row frame and still overlap the fix; it is
-            # then no displacement of the fix and goes on to the fusion below,
-            # after the speed gate has passed it.
+            # then no displacement of the fix and takes the overlap path below
+            # (the fusion, or one of its unaveraged cases) once the speed gate
+            # has passed or skipped it.
             guard_dist = dist
             if guard is not existing:
                 try:
@@ -3023,6 +3024,10 @@ class CacheOperations(_MixinBase):
                 ):
                     return False
                 return True
+            # Overlaps the reference fix: no jump is accepted, so the return
+            # anchor the speed gate marked for an accepted jump (F-CODEX-6) is
+            # dropped; seeding it would overwrite the anchor of a real jump.
+            new_data.pop("_round_trip_anchor_seed", None)
 
         # Never average a new fix with a position nobody confirmed: the row
         # was published only because its hold timed out.

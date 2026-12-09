@@ -739,3 +739,38 @@ def test_report_near_a_row_moved_towards_it_is_fused_not_refused(
     after = _state(coord)
     assert after["last_seen"] == T0 + 600
     assert after["status"] == FUSED
+
+
+def test_fused_report_after_the_speed_gate_seeds_no_return_anchor(
+    fusion_constants: tuple[float, float], freezer: FrozenDateTimeFactory
+) -> None:
+    """FUSION-INV-15: a report fused for overlapping the reference fix is no jump.
+
+    Only an accepted jump seeds a return anchor. A report that passes the speed
+    gate but then overlaps the reference fix is fused, so it must not overwrite
+    the anchor of the earlier jump: the return to the start is still recovered.
+    The 100 m report comes five minutes after the 20 m fix, so the aged fix
+    (20 m + v * 300 s) no longer outweighs it at any allowed v and the row moves
+    away from the reference fix.
+    """
+    _clock(freezer, T0 + 1000)
+    coord = _coordinator(None)
+    coord.update_device_cache("dev", _row((0, 0), 10.0, T0, is_own_report=True))
+    coord.update_device_cache("dev", _row((0, 3000), 20.0, T0 + 100))
+    anchor = dict(coord._round_trip_anchors["dev"])
+    assert haversine_m((anchor["lat"], anchor["lon"]), _place(0, 0)) <= 0.01
+    coord.update_device_cache("dev", _row((0, 3060), 100.0, T0 + 400))
+    row = _state(coord)
+    assert row["status"] == FUSED
+    _assert_reference(coord, _place(0, 3000), 20.0, T0 + 100)
+    # Misses the row frame, overlaps the reference fix: the fall-through case.
+    radius_sum = 20.0 + 200.0
+    assert haversine_m(_pos(row), _place(0, 2785)) > radius_sum
+    assert haversine_m(_place(0, 3000), _place(0, 2785)) <= radius_sum
+    coord.update_device_cache("dev", _row((0, 2785), 200.0, T0 + 410))
+    assert _state(coord)["last_seen"] == T0 + 410
+    assert coord._round_trip_anchors["dev"] == anchor
+    coord.update_device_cache("dev", _row((0, 0), 20.0, T0 + 415))
+    assert _rejects(coord, "speed_gate_rejects") == 0
+    assert _rejects(coord, "round_trip_recoveries") == 1
+    assert haversine_m(_pos(_state(coord)), _place(0, 0)) <= 0.01
