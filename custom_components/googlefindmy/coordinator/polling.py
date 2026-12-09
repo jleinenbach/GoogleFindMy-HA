@@ -45,6 +45,7 @@ from typing import Any, NamedTuple, TypeVar
 from homeassistant.config_entries import ConfigEntryAuthFailed
 from homeassistant.core import Event
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import UpdateFailed
 
@@ -58,6 +59,7 @@ from ..const import (
     ISSUE_OWNER_KEY_VERSION_VAULT_KEY,
     POLL_DEVICE_OUTER_TIMEOUT_S,
     owner_key_version_issue_id,
+    sound_buttons_removed_signal,
 )
 from ..ha_typing import callback
 from ..NovaApi.ExecuteAction.LocateTracker.decrypt_locations import (
@@ -79,6 +81,7 @@ from ..NovaApi.nova_request import (
 )
 from ..phone_identity import is_phone_id
 from ..ProtoDecoders import decoder
+from ..sound_pair import plan_sound_button_misses
 from ..SpotApi.GetEidInfoForE2eeDevices.get_eid_info_request import (
     SpotApiEmptyResponseError,
 )
@@ -109,7 +112,7 @@ from .helpers.poll_schedule import (
     next_wake_at,
     order_due_devices,
 )
-from .helpers.registry import stale_list_skip_reason
+from .helpers.registry import STALE_REMOVAL_REQUIRED_MISSES, stale_list_skip_reason
 from .helpers.stats import ApiStatus, CryptoStatus, FcmStatus, StatusSnapshot
 from .helpers.subentry import normalize_epoch_seconds as _normalize_epoch_seconds
 from .helpers.update import (
@@ -1880,6 +1883,28 @@ class PollingOperations(_MixinBase):
                         self._entry_id() or "unknown",
                         describe_exception(err),
                     )
+
+            # 2.7) Sound buttons of devices that report no sound action go
+            # after STALE_REMOVAL_REQUIRED_MISSES counting lists in a row
+            # (sound pair rule). Only a list fetched in this cycle counts.
+            sound_misses = plan_sound_button_misses(
+                self._sound_button_misses,
+                {
+                    dev["id"]: dev.get("supported_actions")
+                    for dev in filtered_devices
+                    if dev["id"] not in ignored
+                },
+                list_counts=fresh_list_ids is not None and self._sound_actions_valid,
+                required=STALE_REMOVAL_REQUIRED_MISSES,
+            )
+            self._sound_button_misses = sound_misses.misses
+            sound_entry_id = self._entry_id()
+            if sound_misses.remove and sound_entry_id:
+                async_dispatcher_send(
+                    self.hass,
+                    sound_buttons_removed_signal(sound_entry_id),
+                    sound_misses.remove,
+                )
 
             # 3) Decide whether to trigger a poll cycle (monotonic clock)
             # Build list of devices to POLL:

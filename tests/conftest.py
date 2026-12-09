@@ -2820,6 +2820,13 @@ def fixture_stub_coordinator_factory() -> Callable[..., type[Any]]:
                 self._listeners.append(listener)
                 return lambda: None
 
+            def sound_pair_state(self, device_id: str) -> str:
+                # Sound pair state per device, set by a test in
+                # ``sound_pair_states``; a device the test does not name
+                # reports a complete pair and gets Play, Stop and Locate.
+                states = getattr(self, "sound_pair_states", None) or {}
+                return states.get(device_id, "complete")
+
             def find_tracker_entity_entry(self, device_id: str) -> Any | None:
                 del device_id
                 return None

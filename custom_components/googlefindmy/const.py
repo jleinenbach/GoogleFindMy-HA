@@ -1388,6 +1388,15 @@ def automatic_polling_notice_issue_id(entry_id: str) -> str:
     return f"{ISSUE_AUTOMATIC_POLLING_DEFAULT_OFF_KEY}_{entry_id}"
 
 
+def sound_buttons_removed_signal(entry_id: str) -> str:
+    """Return the dispatcher signal that removes sound buttons of one entry.
+
+    The coordinator sends it with the device ids whose sound buttons go; the
+    button platform of the same entry listens.
+    """
+    return f"{DOMAIN}_sound_buttons_removed_{entry_id}"
+
+
 def issue_id_for(entry_id: str) -> str:
     """Return a stable Repairs issue_id for a given config entry.
 
@@ -1629,6 +1638,7 @@ __all__ = [
     "frozen_attributes_issue_id",
     "ISSUE_AUTOMATIC_POLLING_DEFAULT_OFF_KEY",
     "automatic_polling_notice_issue_id",
+    "sound_buttons_removed_signal",
     "TRANSLATION_KEY_TRACKER_ATTRIBUTES_FROZEN",
     "TRANSLATION_KEY_TRACKER_ATTRIBUTES_FROZEN_NO_AUTOMATIONS",
     "TRACKER_ATTRS_BREAKS_IN_HA_VERSION",

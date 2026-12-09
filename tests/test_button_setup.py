@@ -260,6 +260,12 @@ async def test_blank_device_name_populates_buttons(
             self._listeners.append(listener)
             return lambda: None
 
+        def sound_pair_state(self, device_id: str) -> str:
+            # Every device of this test reports a complete sound pair, so it
+            # gets Play, Stop and Locate.
+            del device_id
+            return "complete"
+
         def stable_subentry_identifier(
             self, *, key: str | None = None, feature: str | None = None
         ) -> str:
