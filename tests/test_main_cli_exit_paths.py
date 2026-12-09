@@ -697,7 +697,7 @@ class TestReauthRestore:
 # docker-login/README.md: the two restore messages, rendered not retyped
 # ---------------------------------------------------------------------------
 #
-# The root AGENTS.md rule on quoted program output says "Extend the guard
+# The root AGENTS.md rule on quoted program output ends with "Extend the guard
 # when you quote a new message there". The `--reauth` paragraph of the guide
 # quotes two of the four messages `main._restore_cleared_tokens` can print (the
 # successful and the declined restore), so those two are guarded here; the other
