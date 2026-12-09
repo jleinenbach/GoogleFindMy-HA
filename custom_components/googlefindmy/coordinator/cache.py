@@ -525,6 +525,22 @@ def _reference_view(
         return row
 
 
+def _is_reference_candidate(row: Mapping[str, Any]) -> bool:
+    """A reliable radius on a readable, finite position.
+
+    ``is_reliable_fix`` judges the radius only; a row without usable
+    coordinates must not become the measurement the checks judge against.
+    """
+    if not is_reliable_fix(row):
+        return False
+    try:
+        return math.isfinite(float(row["latitude"])) and math.isfinite(
+            float(row["longitude"])
+        )
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 def _fix_of(row: Mapping[str, Any]) -> dict[str, Any]:
     """The measurement part of ``row``: position, raw radius and stamp."""
     return {
@@ -560,7 +576,7 @@ def _advance_reference_fix(
         store.pop(device_id, None)
         return
     if step is None:
-        if is_reliable_fix(committed):
+        if _is_reference_candidate(committed):
             store[device_id] = _fix_of(committed)
         else:
             store.pop(device_id, None)
@@ -575,11 +591,11 @@ def _advance_reference_fix(
     elif (
         previous is not None
         and previous.get("location_type") != "trusted"
-        and is_reliable_fix(previous)
+        and _is_reference_candidate(previous)
         and _fresh_fix(coord, previous, now)
     ):
         candidates.append(_fix_of(previous))
-    if step.get("reliable"):
+    if step.get("reliable") and _is_reference_candidate(step):
         candidates.append(_fix_of(step))
     if not candidates:
         store.pop(device_id, None)

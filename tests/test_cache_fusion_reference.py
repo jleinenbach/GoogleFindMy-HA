@@ -575,6 +575,39 @@ async def test_purge_forgets_the_reference_fix(monkeypatch: pytest.MonkeyPatch) 
     assert _reference(coordinator, _DEVICE) is None
 
 
+@pytest.mark.parametrize(
+    "position",
+    [
+        pytest.param({}, id="semantic_only"),
+        pytest.param({"latitude": None, "longitude": None}, id="none"),
+        pytest.param({"latitude": float("nan"), "longitude": 1.0}, id="nan"),
+    ],
+)
+def test_reliable_row_without_a_position_sets_no_reference_fix(
+    freezer: FrozenDateTimeFactory, position: dict[str, Any]
+) -> None:
+    """FUSION-INV-15: a committed row with a radius but no position is no reference fix.
+
+    A semantic-only report (no coordinates) with a real radius is committed on
+    an empty cache; it must neither break the commit nor become the
+    measurement the checks judge against. The next located report still
+    becomes the reference fix.
+    """
+    _clock(freezer, T0 + 60)
+    coord = _coordinator(None)
+    report: dict[str, Any] = {
+        "accuracy": 10.0,
+        "last_seen": T0,
+        "semantic_name": "Home",
+    }
+    report.update(position)
+    coord.update_device_cache("dev", report)
+    assert "dev" in coord._device_location_data  # committed, not dropped
+    assert _reference(coord) is None
+    coord.update_device_cache("dev", _row((0, 0), 12.0, T0 + 30))
+    _assert_reference(coord, _place(0, 0), 12.0, T0 + 30)
+
+
 def test_dropped_report_leaves_the_reference_fix_alone(
     fusion_constants: tuple[float, float], freezer: FrozenDateTimeFactory
 ) -> None:

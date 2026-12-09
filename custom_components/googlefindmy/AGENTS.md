@@ -373,7 +373,7 @@ decided to hold, so a fix an order of magnitude coarser must not displace it. Th
 upstream in September 2025) froze trackers for the opposite reason - it discarded on the incoming radius alone, with no cached
 reference at all. Both refresh paths stop as soon as the device really leaves, because neither fires without an overlap; the
 anchor then ages out and the coarse fix wins.
-After an overlap fusion the gate reads the reference fix instead (FUSION-INV-15): its radius is unaged, and it stops applying
+That sentence describes a row without a reference fix. After an overlap fusion the gate reads the reference fix instead (FUSION-INV-15): its radius is unaged, and it stops applying
 once the measurement itself is older than `stale_threshold` or the row lies more than `FUSION_REFERENCE_RELEASE_K` of its radii plus `FUSION_MAX_SHIFT_M` away (FUSION-INV-17);
 it applies again once the row returns within that distance, and a chain of fusions no longer keeps an old fix alive past `stale_threshold`.
 
@@ -426,16 +426,19 @@ report with its own radius instead of the old, precise place. `FUSION_AGING_SPEE
 `FUSION_REFERENCE_RELEASE_K` are module constants read at call time, not options: a tracker can carry anything, one value has to
 fit all of them, and an aging speed of 0 would bring back the stale-average bug. Guardrails, each pinned by a test:
 `FUSION_AGING_SPEED_MPS` above about 0.32 m/s (school run: 15 minutes after a precise fix at home the shown point lies more than
-the 32 m of `zone.home` away) and at most 2.30 m/s (a 60-second-old fix still carries at least 1 % of the weight, so close reports
-of a resting tracker are still smoothed); `FUSION_MAX_SHIFT_M` in (0, 15]. The honesty bound: the published radius is never
+the 32 m of `zone.home` away) and at most 2.30 m/s (an 11 m fix a minute old still carries at least 1 % of the weight against a 15 m report, so close
+reports of a resting tracker are still smoothed; the margin is that geometry, not every pair of radii); `FUSION_MAX_SHIFT_M` in (0, 15]. The honesty bound: the published radius is never
 smaller than `min_i(sigma_i + FUSION_AGING_SPEED_MPS * (t_new - t_i))` over the reports of a sequence, in whole seconds. A side
-without a real radius is never averaged: a report without one (missing, or the error code 0.0) that dominates the aged fix passes
-unaveraged and is marked estimated downstream, and a measured report against a row that only carries the fallback radius
-(`accuracy_estimated`) passes unaveraged with `accuracy_estimated` set to `False`.
+without a real radius never takes the place of a measurement: a report without one (missing, or the error code 0.0) that
+dominates the aged fix passes unaveraged and is marked estimated downstream, and a measured report against a row marked
+`accuracy_estimated` passes unaveraged with `accuracy_estimated` set to `False`. Where the aged fix still dominates, a report
+without a radius is averaged with the fallback radius and so moves the point at most `FUSION_MAX_SHIFT_M`; a cached row with an
+invalid radius but without the flag is averaged as before this rule.
 
-The protective checks do not judge against the aged row. The outlier hold, the accuracy gate (#216) and the overlap test of the
-speed gate compare a new report against the measurement behind the row (`_reference_view`): position, raw radius and
-`last_seen` of the best raw fix, kept per device in `_device_reference_fix` (RAM only, set after the commit by
+The protective checks do not judge against the aged row. The outlier hold and the accuracy gate (#216) compare a new report
+against the measurement behind the row (`_reference_view`): position, raw radius and `last_seen` of the best raw fix; the
+overlap test of the speed gate takes only its raw radius (`radius_sum`), while the distance, the speed gate's time base and the
+reliability of the predecessor stay those of the row, and the gate's log line shows the row distance next to that radius. The fix is kept per device in `_device_reference_fix` (RAM only, set after the commit by
 `_advance_reference_fix`; a reliable unaveraged row replaces it and any other clears it, an averaged row keeps the better raw
 fix, a repeat or a pass-through without a radius leaves it alone). Without one the row judges, as before: after a restart, on the first fix, once the fix is older than
 `stale_threshold`, for a trusted row (which clears it), after `prime_device_location_cache` and after `purge_device`. Shared
@@ -460,9 +463,9 @@ in the docstring of its tests (`tests/test_fusion_invariant_contract.py` compare
 - `FUSION-INV-11`: a row published unconfirmed is never averaged with, and the outlier hold judges the fused row (`tests/test_cache_fusion_aging.py`, `tests/test_cache_fusion_reference.py`, `tests/test_cache_outlier_hold.py`).
 - `FUSION-INV-12`: an overlapping coarse fix is fused, never refused by #216 (`tests/test_cache_fusion_aging.py`, `tests/test_cache_accuracy_gate.py`).
 - `FUSION-INV-13`: a report already in the cache is fused once, aged or not (`tests/test_cache_fusion_duplicate_paths.py`).
-- `FUSION-INV-14`: edge cases: older report, missing stamp, error-code radius, trusted anchor (`tests/test_cache_fusion_aging.py`).
+- `FUSION-INV-14`: edge cases: older report, missing stamp, error-code radius, overflowing radius, trusted anchor (`tests/test_cache_fusion_aging.py`, `tests/test_cache_update_branches.py`).
 - `FUSION-INV-15`: hold, #216 and the speed gate's overlap test judge against the unaged reference fix (`tests/test_cache_fusion_reference.py`).
-- `FUSION-INV-16`: a side without a real radius is never averaged (`tests/test_cache_fusion_aging.py`, `tests/test_cache_fusion_duplicate_paths.py`, `tests/test_cache_fusion_reference.py`).
+- `FUSION-INV-16`: a dominating report without a real radius, and a measured report against an estimated row, pass unaveraged (`tests/test_cache_fusion_aging.py`, `tests/test_cache_fusion_duplicate_paths.py`, `tests/test_cache_fusion_reference.py`).
 - `FUSION-INV-17`: the reference fix does not judge while the row lies more than `FUSION_REFERENCE_RELEASE_K` raw radii plus `FUSION_MAX_SHIFT_M` from it, and judges again once the row returns (`tests/test_cache_fusion_reference.py`).
 
 **Outlier hold.** A single crowd-sourced report that every gate of the fusion has accepted can still be held instead of published:
