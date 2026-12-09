@@ -75,6 +75,21 @@ def _crowd_counts(coord: LocateStub) -> int:
     )
 
 
+def _give_tracker_pair(coord: LocateStub, device_id: str = "dev-1") -> None:
+    """Report the tracker pair (31, 32) for ``device_id`` in a list that counts.
+
+    The sound pair rule (``sound_pair``) offers Play and Stop only for a
+    complete pair from a valid list; the decoder sets ``can_ring`` and
+    ``can_stop_ring`` from the same rule.
+    """
+    coord._device_caps[device_id] = {
+        "can_ring": True,
+        "can_stop_ring": True,
+        "supported_actions": (31, 32),
+    }
+    coord._sound_actions_valid = True
+
+
 @pytest.fixture
 def coord() -> LocateStub:
     """Return a default :class:`LocateStub` bound to a synthetic config entry."""
@@ -239,19 +254,21 @@ class TestCanRequestLocation:
 
 
 class TestCanPlaySound:
-    """Exercise ``can_play_sound`` branches."""
+    """Exercise ``can_play_sound``: the pair rule first, then the push cooldown."""
 
-    def test_capability_known_true(self, coord: LocateStub) -> None:
-        coord._device_caps["dev-1"] = {"can_ring": True}
+    def test_complete_pair_can_play(self, coord: LocateStub) -> None:
+        _give_tracker_pair(coord)
         assert coord.can_play_sound("dev-1") is True
 
-    def test_capability_known_false(self, coord: LocateStub) -> None:
-        coord._device_caps["dev-1"] = {"can_ring": False}
+    def test_partial_pair_cannot_play(self, coord: LocateStub) -> None:
+        coord._device_caps["dev-1"] = {"can_ring": False, "supported_actions": (31,)}
+        coord._sound_actions_valid = True
         assert coord.can_play_sound("dev-1") is False
 
     def test_push_not_ready_with_cooldown_blocks(
         self, coord: LocateStub, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        _give_tracker_pair(coord)
         coord._api_push_ready.return_value = False
         monkeypatch.setattr(
             "custom_components.googlefindmy.coordinator.locate.time.monotonic",
@@ -260,24 +277,24 @@ class TestCanPlaySound:
         coord._push_cooldown_until = 200.0
         assert coord.can_play_sound("dev-1") is False
 
-    def test_push_not_ready_no_cooldown_falls_back_optimistic(
+    def test_push_not_ready_without_cooldown_keeps_play(
         self, coord: LocateStub, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        _give_tracker_pair(coord)
         coord._api_push_ready.return_value = False
         monkeypatch.setattr(
             "custom_components.googlefindmy.coordinator.locate.time.monotonic",
             lambda: 1000.0,
         )
-        coord._ensure_device_name_cache.return_value = {"dev-1": "Phone"}
         assert coord.can_play_sound("dev-1") is True
 
-    def test_known_device_optimistic_true(self, coord: LocateStub) -> None:
+    def test_known_device_without_reported_actions_cannot_play(
+        self, coord: LocateStub
+    ) -> None:
+        """No optimistic fallback: a known name is no sound action."""
         coord._ensure_device_name_cache.return_value = {"dev-1": "Phone"}
-        assert coord.can_play_sound("dev-1") is True
-
-    def test_unknown_device_falls_back_optimistic(self, coord: LocateStub) -> None:
-        coord._ensure_device_name_cache.return_value = {}
-        assert coord.can_play_sound("dev-1") is True
+        coord._sound_actions_valid = True
+        assert coord.can_play_sound("dev-1") is False
 
 
 class TestAsyncLocateDeviceGating:
@@ -731,14 +748,13 @@ class TestAsyncPlaySoundGating:
         ``PLAY_OUTCOME_CASES``); this branch is the whole of it, so without this
         test the member could be removed and the suite would stay green.
 
-        Note what the gate does NOT do, and what this test therefore has to
-        arrange: a cached ``can_ring: True`` is answered on the fast path and
-        never reaches the cooldown check at all. The suppressible case is the
-        one where the capability is still unknown -- which is also why the
-        cooldown is the sole source of this member rather than one of three.
+        The device reports a complete pair, so the pair rule passes and the
+        push cooldown is what declines the play: since the sound pair rule
+        there is no fast path over a cached ``can_ring`` that skips the
+        cooldown.
         """
 
-        coord._device_caps.pop("dev-1", None)
+        _give_tracker_pair(coord)
         coord._api_push_ready = MagicMock(return_value=False)
         coord._push_cooldown_until = time.monotonic() + 90
 
@@ -748,14 +764,14 @@ class TestAsyncPlaySoundGating:
         coord.api.async_play_sound.assert_not_called()
 
     async def test_success_stores_uuid(self, coord: LocateStub) -> None:
-        coord._device_caps["dev-1"] = {"can_ring": True}
+        _give_tracker_pair(coord)
         outcome = await coord.async_play_sound("dev-1")
         assert outcome is PlaySoundOutcome.ACCEPTED
         assert coord._sound_request_uuids.get("dev-1") == "uuid-stub"
         coord._async_save_sound_uuids.assert_awaited_once()
 
     async def test_failure_notes_problem(self, coord: LocateStub) -> None:
-        coord._device_caps["dev-1"] = {"can_ring": True}
+        _give_tracker_pair(coord)
         coord.api.async_play_sound.return_value = PlaySoundResult(
             SoundDispatchOutcome.TRANSPORT_FAILED
         )
@@ -777,7 +793,7 @@ class TestAsyncPlaySoundGating:
         still recorded.
         """
 
-        coord._device_caps["dev-1"] = {"can_ring": True}
+        _give_tracker_pair(coord)
         coord.api.async_play_sound.side_effect = RuntimeError("boom")
         outcome = await coord.async_play_sound("dev-1")
         assert outcome is PlaySoundOutcome.FAILED
@@ -795,7 +811,7 @@ class TestAsyncPlaySoundGating:
         this (see ``async_stop_sound``); the two paths now agree.
         """
 
-        coord._device_caps["dev-1"] = {"can_ring": True}
+        _give_tracker_pair(coord)
         coord.api.async_play_sound.return_value = PlaySoundResult(
             SoundDispatchOutcome.TRANSPORT_FAILED
         )
@@ -809,7 +825,7 @@ class TestAsyncPlaySoundGating:
     ) -> None:
         """The positive half of the rule must not be lost with the fix."""
 
-        coord._device_caps["dev-1"] = {"can_ring": True}
+        _give_tracker_pair(coord)
 
         assert await coord.async_play_sound("dev-1") is PlaySoundOutcome.ACCEPTED
 
@@ -837,7 +853,7 @@ class TestAsyncPlaySoundGating:
         default.
         """
 
-        coord._device_caps["dev-1"] = {"can_ring": True}
+        _give_tracker_pair(coord)
         coord.api.async_play_sound.return_value = PlaySoundResult(outcome)
 
         assert await coord.async_play_sound("dev-1") is expect_outcome
@@ -894,7 +910,7 @@ class TestAsyncPlaySoundGating:
         only new FAILED exit with nothing holding it there.
         """
 
-        coord._device_caps["dev-1"] = {"can_ring": True}
+        _give_tracker_pair(coord)
         coord.api.async_play_sound.side_effect = ConfigEntryAuthFailed("expired")
 
         outcome = await coord.async_play_sound("dev-1")
@@ -915,7 +931,7 @@ class TestAsyncPlaySoundGating:
         swallow could start swallowing the outcome too.
         """
 
-        coord._device_caps["dev-1"] = {"can_ring": True}
+        _give_tracker_pair(coord)
         coord.api.async_play_sound.side_effect = ConfigEntryAuthFailed("expired")
         coord.async_request_refresh.side_effect = RuntimeError("refresh is down")
 
@@ -934,7 +950,7 @@ class TestAsyncPlaySoundGating:
         FAILED instead of falling through to success.
         """
 
-        coord._device_caps["dev-1"] = {"can_ring": True}
+        _give_tracker_pair(coord)
         coord.api.async_play_sound.return_value = PlaySoundResult(
             "a-value-that-is-not-a-member"  # type: ignore[arg-type]
         )
@@ -1135,7 +1151,7 @@ class TestStopBreaksSelfInflictedCooldown:
     ) -> None:
         """The whole F2 chain, end to end: play loses the answer, stop follows."""
 
-        coord._device_caps["dev-1"] = {"can_ring": True}
+        _give_tracker_pair(coord)
 
         def _note(cooldown_s: int = 90) -> None:
             coord._push_cooldown_until = time.monotonic() + cooldown_s

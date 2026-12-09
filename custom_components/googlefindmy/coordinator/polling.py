@@ -109,6 +109,7 @@ from .helpers.poll_schedule import (
     next_wake_at,
     order_due_devices,
 )
+from .helpers.registry import stale_list_skip_reason
 from .helpers.stats import ApiStatus, CryptoStatus, FcmStatus, StatusSnapshot
 from .helpers.subentry import normalize_epoch_seconds as _normalize_epoch_seconds
 from .helpers.update import (
@@ -1616,7 +1617,10 @@ class PollingOperations(_MixinBase):
                     len(filtered_devices),
                 )
             else:
-                # 1) Fetch the lightweight FULL device list using the native async API
+                # 1) Fetch the lightweight FULL device list using the native async API.
+                # The sound actions of the stored list stop counting first: a
+                # fetch that raises leaves them unknown (sound pair rule, P18).
+                self._sound_actions_valid = False
                 payload = await self.api.async_get_basic_device_list()
 
                 # Mirror the decoder's per-poll canonicless drop tally (written by
@@ -1717,6 +1721,19 @@ class PollingOperations(_MixinBase):
                     self._last_list_poll_mono = list_check_mono
                     fresh_list_ids = {dev["id"] for dev in filtered_devices}
 
+                # The reported actions drive the sound buttons only when the
+                # list counts for the stale-device rules as well: fresh, not
+                # empty, complete.
+                self._sound_actions_valid = (
+                    stale_list_skip_reason(
+                        self._entry_id(),
+                        fresh_list_ids,
+                        dropped_candidates,
+                        int(self.stats.get("canonicless_drop_warn", 0)),
+                    )
+                    is None
+                )
+
             # Presence is fed by the device list, pushes and manual locates,
             # not by the poll cadence, so its lifetime follows the device
             # list, which refreshes every DEVICE_LIST_POLL_INTERVAL seconds in
@@ -1771,6 +1788,11 @@ class PollingOperations(_MixinBase):
                     self._device_caps.setdefault(dev_id, {})["can_stop_ring"] = bool(
                         dev.get("can_stop_ring")
                     )
+                # The reported actions, the single source of the sound pair
+                # rule (``sound_pair``); ``None`` when the row carries none.
+                self._device_caps.setdefault(dev_id, {})["supported_actions"] = dev.get(
+                    "supported_actions"
+                )
 
                 # Google's product image (``get_device_image_url``). Only an
                 # allowed address is stored, and a list without one keeps the

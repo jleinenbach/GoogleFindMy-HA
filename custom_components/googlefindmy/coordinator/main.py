@@ -901,6 +901,11 @@ class GoogleFindMyCoordinator(
         # Push readiness memoization and cooldown after transport errors
         self._push_ready_memo: bool | None = None
         self._push_cooldown_until: float = 0.0
+        # Sound pair rule: whether the stored list's reported actions count
+        # (False until a fetched list passes ``stale_list_skip_reason``), and
+        # per device the lists in a row that offered no sound action.
+        self._sound_actions_valid: bool = False
+        self._sound_button_misses: dict[str, int] = {}
 
         # Manual locate gating (UX + server protection)
         self._locate_inflight: set[str] = set()  # device_id -> in-flight flag
@@ -3256,6 +3261,10 @@ class GoogleFindMyCoordinator(
             return
 
         self._device_location_data.pop(device_id, None)
+        # A device re-added under the same id starts its sound-button count anew.
+        sound_misses = getattr(self, "_sound_button_misses", None)
+        if isinstance(sound_misses, dict):
+            sound_misses.pop(device_id, None)
         # A removed device keeps no notification about its automatic requests.
         self._dismiss_automatic_polling_notice(device_id)
         # A phone's battery level and Wi-Fi name share the lifecycle of its row.

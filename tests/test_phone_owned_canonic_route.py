@@ -501,7 +501,17 @@ async def test_the_coordinator_treats_an_owned_phone_by_the_tracker_rules(
     ring._install_wire(monkeypatch, wire)
     api = ring._api(monkeypatch, ring._Receiver())
     api._phone_targets["cid-own"] = _android_id()
-    coordinator = ring._coordinator(api, caps={})
+    # The owned phone reports the tracker pair, as one phone did in one account.
+    coordinator = ring._coordinator(
+        api,
+        caps={
+            "cid-own": {
+                "can_ring": True,
+                "can_stop_ring": True,
+                "supported_actions": (31, 32),
+            }
+        },
+    )
     c = cast(Any, coordinator)
     c._device_location_data = {"cid-own": {}}
     c._ensure_device_name_cache = lambda: {"cid-own": "Phone"}
@@ -511,8 +521,8 @@ async def test_the_coordinator_treats_an_owned_phone_by_the_tracker_rules(
 
     c._async_stop_phone_sound = _phone_stop
 
-    # Tracker rule: optimistic for a known device without cached capability; the
-    # phone rule would answer False here.
+    # The pair rule holds for every id; the stop of a canonical id never takes
+    # the phone stop path of the coordinator.
     assert coordinator.can_play_sound("cid-own") is True
     assert coordinator.can_stop_sound("cid-own") is True
     await coordinator.async_stop_sound("cid-own")

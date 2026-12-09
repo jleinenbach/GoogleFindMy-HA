@@ -40,6 +40,7 @@ from custom_components.googlefindmy.ProtoDecoders import (
     DeviceUpdate_pb2,
     LocationReportsUpload_pb2,
 )
+from custom_components.googlefindmy.sound_pair import pair_state
 from custom_components.googlefindmy.unknown_field_tree import log_unknown_fields
 
 _LOGGER = logging.getLogger(__name__)
@@ -450,6 +451,22 @@ def _guarded_action_numbers(device: Any) -> frozenset[int]:
         return frozenset()
 
 
+def _apply_sound_fields(row: dict[str, Any], device: Any) -> None:
+    """Set the reported actions and the sound readiness of ``row``.
+
+    ``supported_actions`` keeps the action numbers of the entry, sorted, as the
+    single source of the sound pair rule (``sound_pair``). Play and Stop are
+    ready only together, when one sound pair is complete: half a pair offers
+    neither. A malformed ``supportedActions`` element leaves the entry without
+    actions (``_guarded_action_numbers``), never without its row.
+    """
+    actions = _guarded_action_numbers(device)
+    row["supported_actions"] = tuple(sorted(actions))
+    ready = pair_state(actions) == "complete"
+    row["can_ring"] = ready
+    row["can_stop_ring"] = ready
+
+
 def _build_phone_row(
     device: Any, device_name: str, phone_id_for: Callable[[int], str]
 ) -> dict[str, Any] | None:
@@ -471,14 +488,12 @@ def _build_phone_row(
         return None
     if not (isinstance(phone_id, str) and phone_id.startswith(PHONE_ID_PREFIX)):
         return None
-    actions = _guarded_action_numbers(device)
     row = _build_device_stub(device_name, phone_id)
     row["image_url"] = image_url_of(device)
     row["locate_route"] = "phone"
     row["identifier_type"] = "android"
     row["manufacturer"], row["model"] = phone_manufacturer_model(device)
-    row["can_ring"] = 1 in actions
-    row["can_stop_ring"] = 5 in actions
+    _apply_sound_fields(row, device)
     return row
 
 
@@ -2125,6 +2140,7 @@ def get_devices_with_location(
                 if v is not None:
                     row[k] = v
 
+            _apply_sound_fields(row, device)
             results.append(row)
             emitted_for_device += 1
 

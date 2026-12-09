@@ -51,7 +51,7 @@ import logging
 import time
 import warnings
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from typing import Any, Final, Protocol, cast, runtime_checkable
 
 from aiohttp import ClientError, ClientSession
@@ -126,6 +126,7 @@ from .ProtoDecoders.decoder import (
     owned_phone_target,
     parse_device_list_protobuf,
 )
+from .sound_pair import TRACKER_PAIR, SoundRoute, sound_route
 from .SpotApi.spot_request import SpotAuthPermanentError
 
 _LOGGER = logging.getLogger(__name__)
@@ -399,6 +400,29 @@ def unregister_fcm_receiver_provider() -> None:
 
 
 # ----------------------------- Small helpers --------------------------------
+def _sound_actions_by_id(
+    rows: Iterable[Mapping[str, Any]],
+) -> dict[str, frozenset[int]]:
+    """Map each row id to the action numbers its row reported.
+
+    A row without ``supported_actions`` maps to no action; a value that is not
+    an ``int`` is skipped. Read once per list, so the next press follows the
+    latest list.
+    """
+    table: dict[str, frozenset[int]] = {}
+    for row in rows or ():
+        row_id = row.get("id")
+        if not isinstance(row_id, str) or not row_id:
+            continue
+        raw = row.get("supported_actions") or ()
+        table[row_id] = frozenset(
+            value
+            for value in raw
+            if isinstance(value, int) and not isinstance(value, bool)
+        )
+    return table
+
+
 def _infer_can_ring_slot(device: dict[str, Any]) -> bool | None:
     """Normalize a 'can ring' capability from various shapes; return None if unknown.
 
@@ -652,6 +676,10 @@ class GoogleFindMyAPI:
         self._phone_id_key: bytes | None = None
         self._phone_id_key_lock = asyncio.Lock()
         self._phone_targets: dict[str, int] = {}
+        # Reported sound actions per row id of the latest list, the single
+        # source of the sound route (``sound_pair``). ``None`` until a list
+        # was processed: the former route by id class then stays.
+        self._sound_actions: dict[str, frozenset[int]] | None = None
         # Open locate requests of those phones with their per-request keys,
         # and the coordinator's counter hook for the measurement channel.
         self._phone_requests = PhoneRequestRegistry()
@@ -893,6 +921,7 @@ class GoogleFindMyAPI:
                     owned[target[0]] = target[1]
         phone_targets.update(owned)
         self._phone_targets = phone_targets
+        self._sound_actions = _sound_actions_by_id(device_rows)
         if device_rows:
             for device in device_rows:
                 canonical_id = device.get("id")
@@ -1115,6 +1144,27 @@ class GoogleFindMyAPI:
             action_observer=self._phone_action_observer,
             status_sink=self._phone_status_sink,
         )
+
+    def _sound_path(self, device_id: str) -> SoundRoute | None:
+        """Return the route of a sound request for ``device_id``, or ``None``.
+
+        Without a processed list the former route by id class stays: a phone
+        listed without a canonical ID takes the phone actions, every other id
+        the tracker actions. With a list, the reported actions decide
+        (``sound_pair.sound_route``): the phone pair only with a target in
+        ``_phone_targets``, the tracker pair only for ids that are not
+        ``aphone-`` rows. ``None`` means nothing is sent.
+        """
+        if self._sound_actions is None:
+            return "phone" if is_phone_id(device_id) else "tracker"
+        actions = self._sound_actions.get(device_id, frozenset())
+        route = sound_route(actions)
+        if route == "phone" and device_id in self._phone_targets:
+            return "phone"
+        if not is_phone_id(device_id) and TRACKER_PAIR <= actions:
+            return "tracker"
+        _LOGGER.debug("Sound not sent: no path for the reported actions")
+        return None
 
     async def _async_phone_sound_target(
         self, device_id: str, action: PhoneAction
@@ -2267,7 +2317,11 @@ class GoogleFindMyAPI:
         # Android ID, after the readiness gate. Everything after
         # the submit call -- classification, cancel key -- is shared.
         phone_target: tuple[int, str, str] | None = None
-        if is_phone_id(device_id):
+        path = self._sound_path(device_id)
+        if path is None:
+            # PRE-dispatch: the reported actions offer no route for this id.
+            return PlaySoundResult(SoundDispatchOutcome.NOT_SENT)
+        if path == "phone":
             phone_target = await self._async_phone_sound_target(
                 device_id, PhoneAction.RING
             )
@@ -2548,7 +2602,10 @@ class GoogleFindMyAPI:
         # stop. It carries a fresh request UUID and no cancel key, so the
         # key passed in is not used; readiness gate first.
         phone_target: tuple[int, str, str] | None = None
-        if is_phone_id(device_id):
+        path = self._sound_path(device_id)
+        if path is None:
+            return SoundDispatchOutcome.NOT_SENT
+        if path == "phone":
             phone_target = await self._async_phone_sound_target(
                 device_id, PhoneAction.STOP_RING
             )
