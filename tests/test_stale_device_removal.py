@@ -212,7 +212,11 @@ class _World:
     async def fresh(self, devices: list[Any]) -> Any:
         """Run one update cycle that fetches the device list."""
         self.api.async_get_basic_device_list = AsyncMock(return_value=devices)
-        self.coord._last_list_poll_mono = 0.0
+        # Flag rather than a backdated baseline: `_last_list_poll_mono = 0.0`
+        # only reads as "long ago" while `time.monotonic()` already exceeds
+        # DEVICE_LIST_POLL_INTERVAL, which is false on a CI runner booted less
+        # than five minutes before this file runs (seen under pytest-xdist).
+        self.coord._force_device_list_refresh = True
         result = await self.coord._async_update_data()
         await self.hass.async_block_till_done()
         return result
