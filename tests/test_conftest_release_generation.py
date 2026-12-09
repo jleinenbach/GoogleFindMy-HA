@@ -1,3 +1,4 @@
+# tests/test_conftest_release_generation.py
 """Pin what ``_release_generation`` clears when a real HA generation is dropped.
 
 ``use_real_homeassistant_modules`` imports a fresh generation of the real
