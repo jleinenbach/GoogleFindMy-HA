@@ -22,6 +22,11 @@ from typing import Any
 # tally marker, the substituted-radius marker.
 TRANSIENT_KEY_PREFIX = "_"
 
+# Set where an entry path copies the cached row's position into an answer that
+# named only a place (``carry_reused_accuracy``), consumed by the fusion: the copy
+# is no measurement, so the reference fix behind the row stays (FUSION-INV-21).
+POSITION_REUSED_KEY = "_position_reused"
+
 
 def strip_transient_keys(row: dict[str, Any]) -> None:
     """Remove every transient marker from a row about to be cached.

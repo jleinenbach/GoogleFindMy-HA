@@ -43,6 +43,7 @@ from ..const import (
     ROUND_TRIP_ANCHOR_RADIUS_M,
     ROUND_TRIP_TTL_S,
 )
+from ..location_row_markers import POSITION_REUSED_KEY
 from ..proto3_defaults import drop_proto3_defaults, is_proto3_default
 from ._mixin_typing import _MixinBase
 from .helpers.cache import (
@@ -690,6 +691,46 @@ def _fix_of(row: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+# Stamp of a committed row that carries older geometry forward (FUSION-INV-21),
+# noted on the reference entry so that row never stands in for a measurement.
+_COPIED_ROW_SEEN = "copied_row_seen"
+_COPIED_STEP: dict[str, str] = {"mode": "copied"}
+
+
+def _is_copied_step(step: Mapping[str, Any] | None) -> bool:
+    return step is not None and step.get("mode") == "copied"
+
+
+def _note_copied_row(
+    store: dict[str, dict[str, Any]],
+    device_id: str,
+    committed: Mapping[str, Any],
+    previous: Mapping[str, Any] | None,
+) -> None:
+    """The committed row is older geometry under a new stamp: no measurement.
+
+    A place-only answer whose entry path copied the cached position in, or an
+    update without a position of its own, leaves the row's geometry and renews
+    its ``last_seen``. The reference fix stays; without one (restart, primed
+    row) the previous row, the geometry actually measured, takes its place.
+    The entry notes the committed stamp so ``_advance_reference_fix`` never
+    lets the copied row stand in once the fix has expired: its fresh stamp
+    would otherwise renew the reference with geometry nobody measured then.
+    A merge that kept the row moved no stamp, and nothing was copied.
+    """
+    seen = committed.get("last_seen")
+    if previous is None or seen == previous.get("last_seen"):
+        return
+    current = store.get(device_id)
+    if current is None:
+        if previous.get("location_type") == "trusted" or not _is_reference_candidate(
+            previous
+        ):
+            return
+        current = _fix_of(previous)
+    store[device_id] = {**current, _COPIED_ROW_SEEN: seen}
+
+
 def _advance_reference_fix(
     coord: Any,
     device_id: str,
@@ -706,7 +747,9 @@ def _advance_reference_fix(
     without a fresh reference does the previous row stand in.
     A repeat, an accuracy-less pass-through, or a report whose geometry the
     merge discarded (``update_device_cache`` passes ``keep``, FUSION-INV-20)
-    changes nothing; a trusted row clears it.
+    changes nothing; a trusted row clears it. A row that carries older
+    geometry under a new stamp (``copied``, FUSION-INV-21) changes nothing
+    either and never stands in later (``_note_copied_row``).
     """
     store = getattr(coord, "_device_reference_fix", None)
     if store is None:
@@ -723,16 +766,24 @@ def _advance_reference_fix(
         return
     if step.get("mode") == "keep":
         return
+    if _is_copied_step(step):
+        _note_copied_row(store, device_id, committed, previous)
+        return
     now = time.time()
     candidates: list[dict[str, Any]] = []
     current = store.get(device_id)
     if current is not None and _fresh_fix(coord, current, now):
-        candidates.append(current)
+        # ``_fix_of`` drops the copy note: the row is about to change.
+        candidates.append(_fix_of(current))
     elif (
         previous is not None
         and previous.get("location_type") != "trusted"
         and _is_reference_candidate(previous)
         and _fresh_fix(coord, previous, now)
+        and (
+            current is None
+            or previous.get("last_seen") != current.get(_COPIED_ROW_SEEN)
+        )
     ):
         candidates.append(_fix_of(previous))
     if step.get("reliable") and _is_reference_candidate(step):
@@ -2252,8 +2303,11 @@ class CacheOperations(_MixinBase):
         # or unaveraged, it moves no reference fix (the unaveraged path would
         # otherwise store the kept row). The radius tells a kept row apart from a
         # report at the very same point.
-        if _point_of(slot) != stepped_point or (
-            stepped_has_accuracy and slot.get("accuracy") != stepped_accuracy
+        # A ``copied`` step names no geometry of its own (FUSION-INV-21) and
+        # checks the stamp instead.
+        if not _is_copied_step(reference_step) and (
+            _point_of(slot) != stepped_point
+            or (stepped_has_accuracy and slot.get("accuracy") != stepped_accuracy)
         ):
             reference_step = {"mode": "keep"}
 
@@ -2724,6 +2778,9 @@ class CacheOperations(_MixinBase):
 
         Returns True when the caller should continue processing the payload.
         """
+        # Taken off first: the marker is no part of the report (its identity, the
+        # raw copy) and must never reach the cached row.
+        position_reused = bool(new_data.pop(POSITION_REUSED_KEY, False))
         raw = dict(new_data)
         existing = self._device_location_data.get(device_id)
         # Called through the class, not ``self``: the fusion suites pass a
@@ -2731,6 +2788,12 @@ class CacheOperations(_MixinBase):
         # would be a truthy Mock instead of the fusion.
         if not CacheOperations._fuse_and_gate(self, device_id, new_data):
             return False
+        if position_reused:
+            # The entry path copied the cached row's position into an answer that
+            # named only a place; the copy measures nothing, so the reference fix
+            # stays (FUSION-INV-21). Set after the fusion, whose last step would
+            # otherwise record the copy as a fused measurement.
+            new_data["_reference_step"] = dict(_COPIED_STEP)
         try:
             held = _outlier_hold_intercepts(
                 self,
@@ -2767,8 +2830,9 @@ class CacheOperations(_MixinBase):
         if new_lat is None or new_lon is None:
             # No complete finite position of its own (semantic or metadata only):
             # the committed row is no new measurement and must not replace or
-            # clear the reference fix (FUSION-INV-19).
-            new_data["_reference_step"] = {"mode": "keep"}
+            # clear the reference fix (FUSION-INV-19); the merge carries the
+            # row's geometry forward under the new stamp (FUSION-INV-21).
+            new_data["_reference_step"] = dict(_COPIED_STEP)
             return True
 
         existing_lat = _coerce_float_impl(existing.get("latitude"))

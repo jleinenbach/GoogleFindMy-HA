@@ -36,7 +36,11 @@ from typing import Any
 # Re-exported for the coordinator-side callers that have always imported them
 # from here; the definitions live outside this package so ``Auth`` can use them
 # without dragging the coordinator package into its import graph.
-from ...location_row_markers import strip_transient_keys, substitute_zone_accuracy
+from ...location_row_markers import (
+    POSITION_REUSED_KEY,
+    strip_transient_keys,
+    substitute_zone_accuracy,
+)
 from .geo import haversine_distance, safe_accuracy
 from .subentry import format_epoch_utc, normalize_epoch_seconds
 
@@ -399,6 +403,12 @@ def carry_reused_accuracy(
     with the value so the reclassification cannot happen, centralizing the rule in
     one place instead of repeating it at every preserve-site.
 
+    The same sites copy the row's coordinates, so this helper also marks the
+    target with ``POSITION_REUSED_KEY``: the copy is no measurement, and the
+    fusion keeps the reference fix for it (FUSION-INV-21). Without the marker the
+    filled-in report is indistinguishable from a fresh fix at the old place. The
+    marker is set in both modes, because either one copies a position.
+
     Two modes mirror the two call shapes at the sites:
 
     - Assignment (default): unconditionally set ``target["accuracy"]`` from
@@ -413,6 +423,7 @@ def carry_reused_accuracy(
         source: Previously cached location row to reuse the accuracy from.
         setdefault: When True, preserve existing values instead of overwriting.
     """
+    target[POSITION_REUSED_KEY] = True
     if setdefault:
         if "accuracy" in target:
             # Target already declares an accuracy (the ``dict.setdefault`` no-op
