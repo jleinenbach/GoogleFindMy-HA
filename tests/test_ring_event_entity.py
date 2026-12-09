@@ -1296,7 +1296,7 @@ async def test_device_with_only_blank_fields_gets_an_entity_without_a_name(
     }
     assert set(by_serial) == {"dev-a", "   "}
     assert vars(by_serial["dev-a"].device_info)["name"] == "Keys"
-    assert vars(by_serial["   "].device_info)["name"] is None
+    assert "name" not in vars(by_serial["   "].device_info)
 
 
 @pytest.mark.asyncio

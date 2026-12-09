@@ -1287,5 +1287,5 @@ async def test_device_with_only_blank_fields_gets_a_switch_without_a_name(
     }
     assert set(by_serial) == {"dev-a", "   "}
     assert vars(by_serial["dev-a"].device_info)["name"] == "Keys"
-    assert vars(by_serial["   "].device_info)["name"] is None
+    assert "name" not in vars(by_serial["   "].device_info)
     assert by_serial["   "].device_label() == "Google Find My Device"

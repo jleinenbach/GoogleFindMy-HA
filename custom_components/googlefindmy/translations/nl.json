@@ -2,6 +2,84 @@
   "device": {
     "google_find_hub_service": {
       "name": "Google Find Hub-service"
+    },
+    "fmdn_device_beacon": {
+      "name": "Tracker"
+    },
+    "fmdn_device_headphones": {
+      "name": "Koptelefoon"
+    },
+    "fmdn_device_keys": {
+      "name": "Sleutels"
+    },
+    "fmdn_device_watch": {
+      "name": "Horloge"
+    },
+    "fmdn_device_wallet": {
+      "name": "Portemonnee"
+    },
+    "fmdn_device_bag": {
+      "name": "Tas"
+    },
+    "fmdn_device_laptop": {
+      "name": "Laptop"
+    },
+    "fmdn_device_car": {
+      "name": "Auto"
+    },
+    "fmdn_device_remote_control": {
+      "name": "Afstandsbediening"
+    },
+    "fmdn_device_badge": {
+      "name": "Pasje"
+    },
+    "fmdn_device_bike": {
+      "name": "Fiets"
+    },
+    "fmdn_device_camera": {
+      "name": "Camera"
+    },
+    "fmdn_device_cat": {
+      "name": "Kat"
+    },
+    "fmdn_device_charger": {
+      "name": "Oplader"
+    },
+    "fmdn_device_clothing": {
+      "name": "Kleding"
+    },
+    "fmdn_device_dog": {
+      "name": "Hond"
+    },
+    "fmdn_device_notebook": {
+      "name": "Notitieboek"
+    },
+    "fmdn_device_passport": {
+      "name": "Paspoort"
+    },
+    "fmdn_device_phone": {
+      "name": "Telefoon"
+    },
+    "fmdn_device_speaker": {
+      "name": "Luidspreker"
+    },
+    "fmdn_device_tablet": {
+      "name": "Tablet"
+    },
+    "fmdn_device_toy": {
+      "name": "Speelgoed"
+    },
+    "fmdn_device_umbrella": {
+      "name": "Paraplu"
+    },
+    "fmdn_device_stylus": {
+      "name": "Stylus"
+    },
+    "fmdn_device_earbuds": {
+      "name": "Oordopjes"
+    },
+    "fmdn_device_generic": {
+      "name": "Find Hub-apparaat"
     }
   },
   "config": {

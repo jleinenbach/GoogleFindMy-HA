@@ -2093,6 +2093,10 @@ def get_devices_with_location(
                 )
             anchor_union["time_anchors_debug"] = dbg
 
+        # A name source for a new device without a name of its own: the model of
+        # the list or the Fast Pair record, taken before the phone record joins
+        # in, because a phone model is never a device name.
+        name_from_model = model
         # Only rows per canonical ID take these values here; a phone without one
         # reads its record in ``_build_phone_row``, so it is parsed once.
         if canonic_ids:
@@ -2114,6 +2118,7 @@ def get_devices_with_location(
             row["fast_pair_model_id"] = fast_pair_model_id
             row["manufacturer"] = manufacturer
             row["model"] = model
+            row["name_from_model"] = name_from_model
             row["trackable_components"] = trackable_components
             row["image_url"] = image_url
             row["pair_date"] = pair_date

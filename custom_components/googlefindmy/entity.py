@@ -528,18 +528,8 @@ class GoogleFindMyDeviceEntity(GoogleFindMyEntity):
             if stripped:
                 return stripped
 
-        fallback = self._device.get("device_id")
-        if isinstance(fallback, str):
-            stripped = fallback.strip()
-            if stripped:
-                return stripped
-
-        raw_id = self._device.get("id")
-        if isinstance(raw_id, str):
-            stripped = raw_id.strip()
-            if stripped:
-                return stripped
-
+        # The device id is never a label: ``device_info`` would send it to the
+        # registry as the device name.
         return self._DEFAULT_DEVICE_LABEL
 
     def _resolve_absolute_base_url(self) -> str | None:
@@ -684,8 +674,12 @@ class GoogleFindMyDeviceEntity(GoogleFindMyEntity):
         info: dict[str, Any] = {
             "identifiers": self._device_identifiers(),
             "serial_number": self.device_id,
-            "name": name,
         }
+        # Without a name the key stays out: Home Assistant keeps the name the
+        # registry sync wrote (from Google, the model or the type's translation),
+        # where ``None`` would clear it.
+        if name:
+            info["name"] = name
         config_entry = getattr(self.coordinator, "config_entry", None)
         if _is_map_view_enabled_for_entry(config_entry):
             info["configuration_url"] = self.device_configuration_url(absolute=True)

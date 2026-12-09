@@ -1622,7 +1622,7 @@ class PollingOperations(_MixinBase):
             else:
                 # 1) Fetch the lightweight FULL device list using the native async API.
                 # The sound actions of the stored list stop counting first: a
-                # fetch that raises leaves them unknown (sound pair rule, P18).
+                # fetch that raises leaves them unknown (sound pair rule).
                 self._sound_actions_valid = False
                 payload = await self.api.async_get_basic_device_list()
 
@@ -1777,10 +1777,11 @@ class PollingOperations(_MixinBase):
             for dev in filtered_devices:
                 dev_id = dev["id"]
                 raw_name = dev.get("name")
+                # A device listed without a name keeps what the cache holds,
+                # for example the name of a locate answer; its id never
+                # becomes a name.
                 if isinstance(raw_name, str) and raw_name.strip():
                     name_cache[dev_id] = raw_name
-                elif dev_id not in name_cache:
-                    name_cache[dev_id] = dev_id
 
                 # Normalize and cache the "can ring" capability
                 if "can_ring" in dev:

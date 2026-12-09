@@ -1397,6 +1397,55 @@ def sound_buttons_removed_signal(entry_id: str) -> str:
     return f"{DOMAIN}_sound_buttons_removed_{entry_id}"
 
 
+# Device types of Google's ``SpotDeviceType`` enum (``DeviceUpdate.proto``) by
+# value, without the ``DEVICE_TYPE_`` prefix. Value 0 (unknown) has no entry.
+_SPOT_DEVICE_TYPE_NAMES: Final[dict[int, str]] = {
+    1: "beacon",
+    2: "headphones",
+    3: "keys",
+    4: "watch",
+    5: "wallet",
+    7: "bag",
+    8: "laptop",
+    9: "car",
+    10: "remote_control",
+    11: "badge",
+    12: "bike",
+    13: "camera",
+    14: "cat",
+    15: "charger",
+    16: "clothing",
+    17: "dog",
+    18: "notebook",
+    19: "passport",
+    20: "phone",
+    21: "speaker",
+    22: "tablet",
+    23: "toy",
+    24: "umbrella",
+    25: "stylus",
+    26: "earbuds",
+}
+DEVICE_TYPE_GENERIC_TRANSLATION_KEY: Final = "fmdn_device_generic"
+
+
+def device_type_translation_key(device_type: int | None) -> str:
+    """Return the device translation key that names a device of ``device_type``.
+
+    A new device without any name from Google is registered with this key, and
+    Home Assistant names it from the integration's translations in its own
+    language. An unknown, missing or unlisted type gets the generic key.
+    """
+    name = (
+        _SPOT_DEVICE_TYPE_NAMES.get(device_type)
+        if isinstance(device_type, int)
+        else None
+    )
+    if name is None:
+        return DEVICE_TYPE_GENERIC_TRANSLATION_KEY
+    return f"fmdn_device_{name}"
+
+
 def issue_id_for(entry_id: str) -> str:
     """Return a stable Repairs issue_id for a given config entry.
 
@@ -1639,6 +1688,8 @@ __all__ = [
     "ISSUE_AUTOMATIC_POLLING_DEFAULT_OFF_KEY",
     "automatic_polling_notice_issue_id",
     "sound_buttons_removed_signal",
+    "device_type_translation_key",
+    "DEVICE_TYPE_GENERIC_TRANSLATION_KEY",
     "TRANSLATION_KEY_TRACKER_ATTRIBUTES_FROZEN",
     "TRANSLATION_KEY_TRACKER_ATTRIBUTES_FROZEN_NO_AUTOMATIONS",
     "TRACKER_ATTRS_BREAKS_IN_HA_VERSION",

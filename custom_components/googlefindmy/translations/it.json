@@ -2,6 +2,84 @@
   "device": {
     "google_find_hub_service": {
       "name": "Servizio hub Google Find"
+    },
+    "fmdn_device_beacon": {
+      "name": "Localizzatore"
+    },
+    "fmdn_device_headphones": {
+      "name": "Cuffie"
+    },
+    "fmdn_device_keys": {
+      "name": "Chiavi"
+    },
+    "fmdn_device_watch": {
+      "name": "Orologio"
+    },
+    "fmdn_device_wallet": {
+      "name": "Portafoglio"
+    },
+    "fmdn_device_bag": {
+      "name": "Borsa"
+    },
+    "fmdn_device_laptop": {
+      "name": "Portatile"
+    },
+    "fmdn_device_car": {
+      "name": "Auto"
+    },
+    "fmdn_device_remote_control": {
+      "name": "Telecomando"
+    },
+    "fmdn_device_badge": {
+      "name": "Tesserino"
+    },
+    "fmdn_device_bike": {
+      "name": "Bicicletta"
+    },
+    "fmdn_device_camera": {
+      "name": "Fotocamera"
+    },
+    "fmdn_device_cat": {
+      "name": "Gatto"
+    },
+    "fmdn_device_charger": {
+      "name": "Caricatore"
+    },
+    "fmdn_device_clothing": {
+      "name": "Abbigliamento"
+    },
+    "fmdn_device_dog": {
+      "name": "Cane"
+    },
+    "fmdn_device_notebook": {
+      "name": "Quaderno"
+    },
+    "fmdn_device_passport": {
+      "name": "Passaporto"
+    },
+    "fmdn_device_phone": {
+      "name": "Telefono"
+    },
+    "fmdn_device_speaker": {
+      "name": "Altoparlante"
+    },
+    "fmdn_device_tablet": {
+      "name": "Tablet"
+    },
+    "fmdn_device_toy": {
+      "name": "Giocattolo"
+    },
+    "fmdn_device_umbrella": {
+      "name": "Ombrello"
+    },
+    "fmdn_device_stylus": {
+      "name": "Pennino"
+    },
+    "fmdn_device_earbuds": {
+      "name": "Auricolari"
+    },
+    "fmdn_device_generic": {
+      "name": "Dispositivo Find Hub"
     }
   },
   "config": {

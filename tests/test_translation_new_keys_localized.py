@@ -63,6 +63,32 @@ NEW_KEYS: tuple[str, ...] = (
     "entity.number.location_poll_interval.state_attributes.last_automatic_interval_s.name",
     "config.step.device_selection.data_description.location_poll_interval",
     "options.step.settings.data_description.location_poll_interval",
+    "device.fmdn_device_beacon.name",
+    "device.fmdn_device_headphones.name",
+    "device.fmdn_device_keys.name",
+    "device.fmdn_device_watch.name",
+    "device.fmdn_device_wallet.name",
+    "device.fmdn_device_bag.name",
+    "device.fmdn_device_laptop.name",
+    "device.fmdn_device_car.name",
+    "device.fmdn_device_remote_control.name",
+    "device.fmdn_device_badge.name",
+    "device.fmdn_device_bike.name",
+    "device.fmdn_device_camera.name",
+    "device.fmdn_device_cat.name",
+    "device.fmdn_device_charger.name",
+    "device.fmdn_device_clothing.name",
+    "device.fmdn_device_dog.name",
+    "device.fmdn_device_notebook.name",
+    "device.fmdn_device_passport.name",
+    "device.fmdn_device_phone.name",
+    "device.fmdn_device_speaker.name",
+    "device.fmdn_device_tablet.name",
+    "device.fmdn_device_toy.name",
+    "device.fmdn_device_umbrella.name",
+    "device.fmdn_device_stylus.name",
+    "device.fmdn_device_earbuds.name",
+    "device.fmdn_device_generic.name",
 )
 
 # Keys whose English text changed with a feature. The same predicate applies:
@@ -89,6 +115,8 @@ TOLERANCE_NUMBERS: tuple[str, ...] = (
 # The discovery card title is the account address alone; there is no word to
 # translate.
 _PLACEHOLDER_ONLY = "placeholder only, no translatable text"
+# A device-type name that the language uses as it is.
+_LOANWORD = "the English word is the usual name of the device in this language"
 
 # (language file name, key) -> reason why the English value is correct there.
 ALLOWED_IDENTICAL: Mapping[tuple[str, str], str] = {
@@ -101,6 +129,20 @@ ALLOWED_IDENTICAL: Mapping[tuple[str, str], str] = {
     ("pl.json", "config.flow_title"): _PLACEHOLDER_ONLY,
     ("pt-BR.json", "config.flow_title"): _PLACEHOLDER_ONLY,
     ("pt.json", "config.flow_title"): _PLACEHOLDER_ONLY,
+    ("de.json", "device.fmdn_device_beacon.name"): _LOANWORD,
+    ("de.json", "device.fmdn_device_laptop.name"): _LOANWORD,
+    ("de.json", "device.fmdn_device_tablet.name"): _LOANWORD,
+    ("fr.json", "device.fmdn_device_badge.name"): _LOANWORD,
+    ("it.json", "device.fmdn_device_tablet.name"): _LOANWORD,
+    ("nl.json", "device.fmdn_device_beacon.name"): _LOANWORD,
+    ("nl.json", "device.fmdn_device_camera.name"): _LOANWORD,
+    ("nl.json", "device.fmdn_device_laptop.name"): _LOANWORD,
+    ("nl.json", "device.fmdn_device_stylus.name"): _LOANWORD,
+    ("nl.json", "device.fmdn_device_tablet.name"): _LOANWORD,
+    ("pl.json", "device.fmdn_device_laptop.name"): _LOANWORD,
+    ("pl.json", "device.fmdn_device_tablet.name"): _LOANWORD,
+    ("pt-BR.json", "device.fmdn_device_tablet.name"): _LOANWORD,
+    ("pt.json", "device.fmdn_device_tablet.name"): _LOANWORD,
 }
 
 _MISSING = object()
