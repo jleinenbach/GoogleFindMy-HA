@@ -451,8 +451,9 @@ because no jump was accepted: the return anchor the speed gate marked and the su
 otherwise clear the anchor of the earlier jump (F-2 on #1531). Any other such report displaces the row: like an accepted jump it
 first meets the accuracy gate against the reference fix (row distance in the log line) and, if it passes, is taken unaveraged,
 both marks included, so a fusion that moved the row cannot hold it far from the tracker (F-1 on #1531) and a coarse report cannot
-replace the reference fix unchecked, not past an estimated or unconfirmed row either. A report without a radius of its own leaves
-the reference fix alone on every path of the clear-jump branch, as in the fusion (FUSION-INV-16). The other direction (the row moved towards the report, the fix lies
+replace the reference fix unchecked, not past an estimated or unconfirmed row either. Such a report without a radius of its own
+leaves the reference fix alone, as the fusion would (FUSION-INV-16); a radiusless jump that misses the reference fix as well clears
+it, as before. The other direction (the row moved towards the report, the fix lies
 further away) stays an overlap of the row and is fused, because the row frame decides the entry. The fix is kept per device in `_device_reference_fix` (RAM only, set after the commit by
 `_advance_reference_fix`; a reliable unaveraged row replaces it and any other clears it, an averaged row keeps the better raw
 fix, a repeat or a pass-through without a radius leaves it alone). Without one the row judges, as before: after a restart, on the first fix, once the fix is older than
@@ -480,7 +481,7 @@ in the docstring of its tests (`tests/test_fusion_invariant_contract.py` compare
 - `FUSION-INV-13`: a report already in the cache is fused once, aged or not (`tests/test_cache_fusion_duplicate_paths.py`).
 - `FUSION-INV-14`: edge cases: older report, missing stamp, error-code radius, overflowing radius, trusted anchor (`tests/test_cache_fusion_aging.py`, `tests/test_cache_update_branches.py`).
 - `FUSION-INV-15`: hold, #216 and the speed gate's overlap test judge against the unaged reference fix; apart from the deliberately mixed entry into the clear-jump branch, each check measures in one frame; a report that misses the row frame and overlaps the reference fix is fused only where the fusion averages it, and is otherwise a displacement (accuracy gate, both jump marks) (`tests/test_cache_fusion_reference.py`).
-- `FUSION-INV-16`: a dominating report without a real radius, and a measured report against an estimated row, pass unaveraged; a report without a radius of its own leaves the reference fix alone, in the fusion and on the clear-jump path (`tests/test_cache_fusion_aging.py`, `tests/test_cache_fusion_duplicate_paths.py`, `tests/test_cache_fusion_reference.py`).
+- `FUSION-INV-16`: a dominating report without a real radius, and a measured report against an estimated row, pass unaveraged; a report without a radius of its own leaves the reference fix alone, in the fusion and where it overlaps the reference fix but takes the clear-jump path (`tests/test_cache_fusion_aging.py`, `tests/test_cache_fusion_duplicate_paths.py`, `tests/test_cache_fusion_reference.py`).
 - `FUSION-INV-17`: the reference fix does not judge while the row lies more than `FUSION_REFERENCE_RELEASE_K` raw radii plus `FUSION_MAX_SHIFT_M` from it, and judges again once the row returns (`tests/test_cache_fusion_reference.py`).
 
 **Outlier hold.** A single crowd-sourced report that every gate of the fusion has accepted can still be held instead of published:

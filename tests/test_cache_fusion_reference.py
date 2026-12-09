@@ -988,24 +988,3 @@ def test_radiusless_report_beyond_the_row_frame_keeps_the_reference_fix(
     assert haversine_m(_pos(after), south) <= 0.05
     assert after["accuracy_estimated"] is True
     _assert_reference(coord, _place(0, 0), 10.0, T0)
-
-
-def test_radiusless_clear_jump_keeps_the_reference_fix(
-    fusion_constants: tuple[float, float], freezer: FrozenDateTimeFactory
-) -> None:
-    """FUSION-INV-16: a far report without a radius measures nothing either.
-
-    A report without a radius 500 m north of a 10 m fix misses both frames
-    (500 m > 10 m + 200 m). It passes unaveraged, the gates cannot judge an
-    unmeasured radius, and like any pass-through without a radius it leaves the
-    reference fix alone: the row moved away from it, so it rests instead of
-    being replaced by nothing.
-    """
-    _clock(freezer, T0 + 1000)
-    coord = _coordinator(None)
-    coord.update_device_cache("dev", _row((0, 0), 10.0, T0, is_own_report=True))
-    coord.update_device_cache("dev", _row((0, 500), None, T0 + 600))
-    after = _state(coord)
-    assert haversine_m(_pos(after), _place(0, 500)) <= 0.05
-    assert after["accuracy_estimated"] is True
-    _assert_reference(coord, _place(0, 0), 10.0, T0)

@@ -266,8 +266,10 @@ def _keep_reference_without_radius(
 ) -> None:
     """A report without a radius of its own leaves the reference fix alone.
 
-    FUSION-INV-16 for the jump path: a pass-through without a radius measures
-    nothing, whether the fusion or the clear-jump branch passes it on.
+    FUSION-INV-16 where a report that overlaps the reference fix takes the
+    clear-jump path instead of the fusion: the fusion would keep the fix for a
+    pass-through without a radius, and so does that path. A radiusless jump
+    that misses the reference fix as well clears it, as before #1531.
     """
     if not _fusion_accuracy_valid(new_acc_raw):
         new_data["_reference_step"] = {"mode": "keep"}
@@ -3105,7 +3107,8 @@ class CacheOperations(_MixinBase):
             # asks whether the incoming fix is good enough to displace what we
             # already have. It runs on every report this branch passes on
             # unaveraged - here and, since the trusted-anchor branch above,
-            # there as well - because only a report that replaces the row is a
+            # there as well - except the round-trip recovery above (its
+            # DECLARED LIMIT), because only a report that replaces the row is a
             # real displacement: where the fusion averages, it decides. That is
             # a report missing the reference fix, and one that overlaps the
             # reference fix but would not be averaged (see below). Against a
@@ -3148,7 +3151,6 @@ class CacheOperations(_MixinBase):
                     _GateMetrics(new_acc, new_acc_raw, guard_acc, guard_dist),
                 ):
                     return False
-                _keep_reference_without_radius(new_data, new_acc_raw)
                 return True
             # Overlaps the reference fix. It is fused only where the fusion
             # below really averages it: the report reaches the aged row circle
