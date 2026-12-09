@@ -1225,3 +1225,22 @@ async def test_readme_quotes_the_tracker_notice_after_its_lead_in(
     )
     quote = _normalized(" ".join(line[1:] for line in quote_lines))
     assert quote == _normalized(message)
+
+
+@pytest.mark.asyncio
+async def test_switch_on_fast_pair_device_keeps_the_tracker_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A Fast Pair device (earbuds, type 26) gets the tracker text, once."""
+    fast_pair_id = "fp-0000-test-0001"
+    notices = _Notices(monkeypatch)
+    _english_texts(monkeypatch)
+    coord = _bare_coordinator(rows={fast_pair_id: {"device_type": 26}})
+    coord.get_device_display_name = {fast_pair_id: "Example Buds"}.get  # type: ignore[method-assign]
+
+    assert coord._automatic_polling_notice_kind(fast_pair_id) == "tracker"
+    await _set(coord, fast_pair_id, True)
+
+    assert [c["message"] for c in notices.created] == [
+        _EN["automatic_polling_notice_tracker"]
+    ]
