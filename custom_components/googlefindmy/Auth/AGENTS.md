@@ -52,7 +52,9 @@ same classifier through `describe_lost_session`. Tests:
   `NoSuchWindowException` or `InvalidSessionIdException`. Without the type check
   running first, the navigation, the poll and the cookie read can each sell a
   stalled driver to the user as a cancellation they never made. (The e-mail
-  extraction cannot: it swallows its own failures and returns `None`.) The check
+  extraction cannot: it swallows its own failures and returns `None`. Nor can
+  the page wait right before it: its failures are suppressed, because the token
+  is already there and must not be lost to a slow page or a closed window.) The check
   uses `isinstance`, so a future selenium subclass of `TimeoutException` is
   covered; no test pins that, because no such subclass exists today.
 * **The wait's own deadline and a driver timeout raised by the predicate share

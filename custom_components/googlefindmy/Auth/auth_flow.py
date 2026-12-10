@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import re
 import sys
@@ -26,7 +27,13 @@ try:
 except ImportError as _err:  # pragma: no cover - needs a selenium-less environment
     raise missing_browser_dependency(_err) from _err
 
-from custom_components.googlefindmy.chrome_driver import create_driver, safe_quit_driver
+from custom_components.googlefindmy.chrome_driver import (
+    PAGE_LOAD_WAIT_S,
+    LoginLoadReport,
+    create_driver,
+    safe_quit_driver,
+    wait_for_page_load,
+)
 
 if TYPE_CHECKING:  # pragma: no cover - import-time typing block
     from collections.abc import Callable
@@ -38,7 +45,9 @@ _ENV_ASSUME_INTERACTIVE = "GOOGLEFINDMY_ASSUME_INTERACTIVE"
 
 # How long the flow waits for the login to produce the ``oauth_token`` cookie.
 # Named so the timeout message can quote it without the two drifting apart.
-_LOGIN_WAIT_SECONDS = 300
+# Five minutes for the user, plus the time the page may need to load: the
+# navigation returns at once, so loading runs inside this wait.
+_LOGIN_WAIT_SECONDS = 300 + PAGE_LOAD_WAIT_S
 
 # True while ``restart_on_closed_window`` runs a step again after its window was
 # closed. The desktop gate reads it: the user already confirmed this sign-in
@@ -156,7 +165,7 @@ def container_sign_in_notice(
     One text for both sign-ins, so the viewer address and its password stand
     directly above every wait, not only above the first one: a sign-in 2 of 2
     that resumes from an incomplete file has no sign-in 1 of 2 before it, and
-    otherwise prints nothing while it waits up to five minutes (host run
+    otherwise prints nothing while it waits up to seven minutes (host run
     2026-11-27, F-H4), and even after sign-in 1 of 2 the password line had
     scrolled 22 to 94 lines up by then (F-H5).
     """
@@ -389,11 +398,13 @@ def request_oauth_account_token_flow(
     if not headless:
         print("[AuthFlow] Installing ChromeDriver...")
 
+    load = LoginLoadReport.begin("sign-in 1 of 2", quiet=headless)
     driver: WebDriver = create_driver(
         chrome_path=chrome_path, chrome_version=chrome_version, headless=headless
     )
 
     try:
+        load.report("browser started")
         # Open the browser and navigate to the URL
         driver.get("https://accounts.google.com/EmbeddedSetup")
 
@@ -453,7 +464,7 @@ def request_oauth_account_token_flow(
             raise RuntimeError(msg)
 
         # Try to extract the logged-in email from the page before closing.
-        email: str | None = _extract_email_from_session(driver)
+        email: str | None = _email_from_finished_page(driver, quiet=headless)
 
         # Print the value of the "oauth_token" cookie
         if not headless:
@@ -474,7 +485,8 @@ def request_oauth_account_token_flow(
     except WebDriverException as err:
         # Closing the window kills the session, and every command issued after
         # that point reports it -- the navigation, the wait, the cookie read.
-        # (Not the e-mail extraction: that one swallows its own failures.)
+        # (Not the page wait and the e-mail extraction after the cookie: those
+        # failures are swallowed, the token is already here.)
         # Catching it around the whole interaction rather
         # than around the wait alone means the user gets the same one-line
         # verdict wherever they happened to close it.
@@ -490,6 +502,7 @@ def request_oauth_account_token_flow(
         raise LoginWindowClosed(msg) from err
 
     finally:
+        load.report("at the end")
         # Close the browser (safe_quit handles WinError 6 on Windows)
         safe_quit_driver(driver)
 
@@ -559,6 +572,18 @@ def masked_account_pair(
         else ""
     )
     return file_mask, signed_in_mask, note
+
+
+def _email_from_finished_page(driver: WebDriver, *, quiet: bool) -> str | None:
+    """Let the page finish loading, then read the account address from it.
+
+    Never raises: the token is already here when this runs, so nothing that goes
+    wrong in the wait (a window closed by then included) may cost it, like the
+    failures the extraction swallows itself.
+    """
+    with contextlib.suppress(Exception):
+        wait_for_page_load(driver, quiet=quiet)
+    return _extract_email_from_session(driver)
 
 
 def _extract_email_from_session(driver: WebDriver) -> str | None:

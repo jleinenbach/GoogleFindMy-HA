@@ -11,6 +11,7 @@ import math
 import os
 import pathlib
 import platform
+import re
 import shutil
 import signal
 import subprocess
@@ -44,6 +45,12 @@ sys.modules.setdefault(
 )
 
 chrome_driver = importlib.import_module("custom_components.googlefindmy.chrome_driver")
+
+# After the bootstrap above: the helpers import the same module.
+from tests.helpers.shared_key_flow_doubles import (  # noqa: E402
+    fake_page_clock,
+    fixed_load_lines,
+)
 
 
 class FakeChromeOptions:
@@ -2930,3 +2937,315 @@ def test_a_real_language_starting_with_c_still_gets_through(
     monkeypatch.setenv(chrome_driver.ENV_LOGIN_LOCALE, raw)
 
     assert chrome_driver._login_locale(os.environ) == raw
+
+
+# ---------------------------------------------------------------------------
+# Page load strategy and wait_for_page_load (BSkando/GoogleFindMy-HA#258)
+# ---------------------------------------------------------------------------
+
+_BROWSER_STARTS = {
+    "default": lambda: chrome_driver._try_strategy_default(
+        resolved_path=None, version_main=149, headless=False
+    ),
+    "explicit-path": lambda: chrome_driver._try_strategy_explicit_path(
+        resolved_path="/opt/chrome", version_main=149, headless=False
+    ),
+    "no-version": lambda: chrome_driver._try_strategy_no_version(
+        resolved_path=None, headless=False
+    ),
+    "headless": lambda: chrome_driver._try_strategy_headless(
+        resolved_path=None, version_main=149
+    ),
+    "get-driver": lambda: chrome_driver.get_driver("/opt/chrome", chrome_version=149),
+}
+
+
+@pytest.mark.parametrize("start", list(_BROWSER_STARTS))
+def test_page_load_strategy_reaches_every_browser_start(
+    monkeypatch: pytest.MonkeyPatch, start: str
+) -> None:
+    """No start may block in the navigation until a hanging resource ends."""
+    strategies: list[object] = []
+
+    def _chrome(*, options: object, **_kwargs: object) -> object:
+        strategies.append(getattr(options, "page_load_strategy", None))
+        return object()
+
+    uc_module = chrome_driver._get_uc_module()
+    monkeypatch.setattr(uc_module, "ChromeOptions", FakeChromeOptions)
+    monkeypatch.setattr(uc_module, "Chrome", _chrome)
+
+    _BROWSER_STARTS[start]()
+
+    assert strategies == ["none"]
+
+
+def test_page_load_strategy_reaches_the_webdriver_manager_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The fifth start builds its own options and must not forget it."""
+    options = _fallback_options_with_env(monkeypatch, None)
+
+    assert getattr(options, "page_load_strategy", None) == "none"
+
+
+class _PageDriver:
+    """Answers ``document.readyState`` with ``answers`` in turn, then the last."""
+
+    def __init__(self, *answers: str | BaseException) -> None:
+        self._answers = list(answers)
+        self.questions: list[str] = []
+
+    def execute_script(self, script: str) -> str:
+        self.questions.append(script)
+        answer = self._answers.pop(0) if len(self._answers) > 1 else self._answers[0]
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
+
+
+def test_wait_for_page_load_returns_at_once_on_a_finished_page(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """One question, no pause, no notice."""
+    clock = fake_page_clock(monkeypatch)
+    driver = _PageDriver("complete")
+
+    assert chrome_driver.wait_for_page_load(driver) is True
+    assert driver.questions == ["return document.readyState"]
+    assert clock.now == 0
+    assert capsys.readouterr().out == ""
+
+
+def test_wait_for_page_load_prints_its_notice_once_on_a_slow_page(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The notice comes after five seconds and is not repeated."""
+    clock = fake_page_clock(monkeypatch)
+    driver = _PageDriver(*["loading"] * 10, "complete")
+    assert chrome_driver.wait_for_page_load(driver) is True
+    assert clock.now == 5
+    assert capsys.readouterr().out == ""
+
+    driver = _PageDriver(*["loading"] * 11, *["interactive"] * 20, "complete")
+    assert chrome_driver.wait_for_page_load(driver) is True
+    assert capsys.readouterr().out.splitlines() == [
+        chrome_driver.PAGE_STILL_LOADING_MESSAGE,
+        chrome_driver.PAGE_WAIT_OVER_MESSAGE,
+    ]
+
+
+def test_wait_for_page_load_prints_nothing_when_quiet(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The automated path has an empty terminal."""
+    fake_page_clock(monkeypatch)
+
+    assert chrome_driver.wait_for_page_load(_PageDriver("loading"), quiet=True) is False
+    assert capsys.readouterr().out == ""
+
+
+def test_wait_for_page_load_gives_up_at_its_limit(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``interactive`` is not finished; the limit is 120 s, or the caller's."""
+    clock = fake_page_clock(monkeypatch)
+
+    assert chrome_driver.wait_for_page_load(_PageDriver("interactive")) is False
+    assert clock.now == 120
+    # The all-clear comes here too: the window was blocked until now.
+    assert capsys.readouterr().out.splitlines() == [
+        chrome_driver.PAGE_STILL_LOADING_MESSAGE,
+        chrome_driver.PAGE_WAIT_OVER_MESSAGE,
+    ]
+
+    clock.now = 0
+    assert chrome_driver.wait_for_page_load(_PageDriver("interactive"), 3) is False
+    assert clock.now == 3
+
+
+def test_wait_for_page_load_asks_again_after_a_command_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Chromedriver's 30 s script limit means "not yet", not "failed"."""
+    from selenium.common.exceptions import TimeoutException  # noqa: PLC0415
+
+    fake_page_clock(monkeypatch)
+
+    late = _PageDriver(TimeoutException("script timeout"), "complete")
+    assert chrome_driver.wait_for_page_load(late) is True
+    never = _PageDriver(TimeoutException("script timeout"))
+    assert chrome_driver.wait_for_page_load(never) is False
+
+
+def test_wait_for_page_load_passes_a_closed_window_through(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only the timeout type is absorbed."""
+    from selenium.common.exceptions import NoSuchWindowException  # noqa: PLC0415
+
+    fake_page_clock(monkeypatch)
+    error = NoSuchWindowException("no such window")
+
+    with pytest.raises(NoSuchWindowException) as excinfo:
+        chrome_driver.wait_for_page_load(_PageDriver("loading", error))
+
+    assert excinfo.value is error
+
+
+class _ClosedStdout:
+    """A terminal that is gone, like a pipe whose reader ended first."""
+
+    def __init__(self, error: BaseException) -> None:
+        self._error = error
+
+    def write(self, _text: str) -> int:
+        raise self._error
+
+    def flush(self) -> None:
+        raise self._error
+
+
+@pytest.mark.parametrize("error", [BrokenPipeError(), ValueError("closed file")])
+def test_page_load_notice_and_load_report_survive_a_closed_terminal(
+    monkeypatch: pytest.MonkeyPatch, error: BaseException
+) -> None:
+    """Status lines: their failure must not replace the outcome of a login."""
+    fake_page_clock(monkeypatch)
+    fixed_load_lines(monkeypatch)
+    monkeypatch.setattr(sys, "stdout", _ClosedStdout(error))
+
+    assert chrome_driver.wait_for_page_load(_PageDriver("loading")) is False
+    chrome_driver.LoginLoadReport.begin("s")
+
+
+# ---------------------------------------------------------------------------
+# LoginLoadReport
+# ---------------------------------------------------------------------------
+
+# user nice system idle iowait irq softirq steal guest guest_nice
+_STAT_BEFORE = "cpu  100 0 50 800 50 0 0 0 99 0\ncpu0 1 2\ncpu1 1 2\nctxt 5\n"
+# 600 ticks later: 100 idle, 100 iowait, 400 busy.
+_STAT_AFTER = "cpu  400 0 120 900 150 10 10 10 999 0\ncpu0 1 2\ncpu1 1 2\nctxt 5\n"
+_MEMINFO = "MemTotal: 4096000 kB\nMemFree: 1 kB\nMemAvailable: 1024000 kB\n"
+_MEMORY_TEXT = "memory 1000 of 4000 MiB available"
+
+
+def _proc(
+    path: pathlib.Path, stat: str | None = None, meminfo: str | None = None
+) -> None:
+    for name, text in (("stat", stat), ("meminfo", meminfo)):
+        (path / name).unlink(missing_ok=True)
+        if text is not None:
+            (path / name).write_text(text, encoding="ascii")
+
+
+def test_load_report_prints_the_average_since_the_previous_moment(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """400/600 busy, 100/600 iowait; guest columns and core lines do not count."""
+    _proc(tmp_path, _STAT_BEFORE, _MEMINFO)
+    load = chrome_driver.LoginLoadReport("sign-in 1 of 2", proc=tmp_path)
+    load.report("first")
+    _proc(tmp_path, _STAT_AFTER, _MEMINFO)
+    load.report("second")
+
+    prefix = "[AuthFlow] System load, sign-in 1 of 2"
+    assert capsys.readouterr().out.splitlines() == [
+        f"{prefix}, first: {_MEMORY_TEXT}.",
+        f"{prefix}, second: CPU 67% busy, 17% waiting for disk (2 cores), "
+        f"{_MEMORY_TEXT}.",
+    ]
+
+
+def test_load_report_never_goes_below_zero(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The kernel documents that iowait may decrease."""
+    _proc(tmp_path, "cpu 100 0 0 800 50 0 0 0\n")
+    load = chrome_driver.LoginLoadReport("s", proc=tmp_path)
+    load.report("first")
+    # 95 ticks in total: 5 busy, 100 idle, iowait 10 lower.
+    _proc(tmp_path, "cpu 105 0 0 900 40 0 0 0\n")
+    load.report("second")
+
+    assert capsys.readouterr().out.splitlines() == [
+        "[AuthFlow] System load, s, second: CPU 0% busy, 0% waiting for disk (0 cores)."
+    ]
+
+
+@pytest.mark.parametrize(
+    ("stat", "meminfo", "expected"),
+    [
+        pytest.param(None, None, None, id="missing"),
+        pytest.param("", "", None, id="empty"),
+        pytest.param("cpu 1 2\n", "MemTotal:\n", None, id="cut-off"),
+        pytest.param("cpu a b c d e\n", "MemTotal: x kB\n", None, id="no-numbers"),
+        pytest.param(_STAT_BEFORE, "MemTotal: 5 kB\n", None, id="no-available"),
+        pytest.param(_STAT_BEFORE, _MEMINFO, _MEMORY_TEXT, id="same-reading-twice"),
+        pytest.param(None, _MEMINFO, _MEMORY_TEXT, id="memory-only"),
+    ],
+)
+def test_load_report_skips_what_it_cannot_read(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    stat: str | None,
+    meminfo: str | None,
+    expected: str | None,
+) -> None:
+    """No error and no empty line, whatever ``/proc`` looks like."""
+    _proc(tmp_path, stat, meminfo)
+    load = chrome_driver.LoginLoadReport("s", proc=tmp_path)
+    load.report("m")
+    load.report("m")
+
+    line = f"[AuthFlow] System load, s, m: {expected}."
+    assert capsys.readouterr().out.splitlines() == ([line] * 2 if expected else [])
+
+
+def test_load_report_reads_the_system_by_default(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Against the real ``/proc`` of the machine, where there is one."""
+    if not pathlib.Path("/proc/meminfo").exists():
+        pytest.skip("no /proc on this system")
+
+    chrome_driver.LoginLoadReport.begin("s")
+
+    assert re.fullmatch(
+        r"\[AuthFlow\] System load, s, before the browser start: "
+        r"memory \d+ of \d+ MiB available\.\n",
+        capsys.readouterr().out,
+    )
+
+
+# ---------------------------------------------------------------------------
+# The headless line belongs to the headless attempt
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("visible_start_works", [True, False])
+def test_headless_message_only_when_headless_is_tried(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    visible_start_works: bool,
+) -> None:
+    """A login whose first start works must not claim a headless attempt."""
+    caplog.set_level(logging.INFO, logger=chrome_driver.LOGGER.name)
+
+    def _chrome(*, options: FakeChromeOptions, **_kwargs: object) -> object:
+        if "--headless" in options.arguments or visible_start_works:
+            return object()
+        raise SentinelError("no display")
+
+    uc_module = chrome_driver._get_uc_module()
+    monkeypatch.setattr(uc_module, "ChromeOptions", FakeChromeOptions)
+    monkeypatch.setattr(uc_module, "Chrome", _chrome)
+    monkeypatch.setattr(chrome_driver, "_kill_existing_chrome_processes", lambda: None)
+    monkeypatch.setattr(chrome_driver, "find_chrome", lambda: None)
+    monkeypatch.setattr(chrome_driver, "get_chrome_version", lambda _p, **_k: 149)
+
+    chrome_driver._create_driver_inner(headless=False)
+
+    expected = 0 if visible_start_works else 1
+    assert caplog.messages.count("Trying headless mode...") == expected
