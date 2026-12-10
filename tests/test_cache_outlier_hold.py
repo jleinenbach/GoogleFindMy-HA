@@ -2155,7 +2155,7 @@ def test_restart_starts_without_hold() -> None:
 # today every alias goes to a reading helper only.
 _HOLD_STORE_INVENTORY = {
     ("coordinator/main.py", "__init__"),
-    ("coordinator/main.py", "purge_device"),
+    ("coordinator/main.py", "_forget_device_positions"),
     ("coordinator/cache.py", "_is_unconfirmed_row"),
     ("coordinator/cache.py", "_settle_outlier_hold"),
     ("coordinator/cache.py", "_mirror_unconfirmed_note"),

@@ -2,6 +2,84 @@
   "device": {
     "google_find_hub_service": {
       "name": "Google Find Hub Service"
+    },
+    "fmdn_device_beacon": {
+      "name": "Tracker"
+    },
+    "fmdn_device_headphones": {
+      "name": "Headphones"
+    },
+    "fmdn_device_keys": {
+      "name": "Keys"
+    },
+    "fmdn_device_watch": {
+      "name": "Watch"
+    },
+    "fmdn_device_wallet": {
+      "name": "Wallet"
+    },
+    "fmdn_device_bag": {
+      "name": "Bag"
+    },
+    "fmdn_device_laptop": {
+      "name": "Laptop"
+    },
+    "fmdn_device_car": {
+      "name": "Car"
+    },
+    "fmdn_device_remote_control": {
+      "name": "Remote control"
+    },
+    "fmdn_device_badge": {
+      "name": "Badge"
+    },
+    "fmdn_device_bike": {
+      "name": "Bike"
+    },
+    "fmdn_device_camera": {
+      "name": "Camera"
+    },
+    "fmdn_device_cat": {
+      "name": "Cat"
+    },
+    "fmdn_device_charger": {
+      "name": "Charger"
+    },
+    "fmdn_device_clothing": {
+      "name": "Clothing"
+    },
+    "fmdn_device_dog": {
+      "name": "Dog"
+    },
+    "fmdn_device_notebook": {
+      "name": "Notebook"
+    },
+    "fmdn_device_passport": {
+      "name": "Passport"
+    },
+    "fmdn_device_phone": {
+      "name": "Phone"
+    },
+    "fmdn_device_speaker": {
+      "name": "Speaker"
+    },
+    "fmdn_device_tablet": {
+      "name": "Tablet"
+    },
+    "fmdn_device_toy": {
+      "name": "Toy"
+    },
+    "fmdn_device_umbrella": {
+      "name": "Umbrella"
+    },
+    "fmdn_device_stylus": {
+      "name": "Stylus"
+    },
+    "fmdn_device_earbuds": {
+      "name": "Earbuds"
+    },
+    "fmdn_device_generic": {
+      "name": "Find Hub device"
     }
   },
   "config": {

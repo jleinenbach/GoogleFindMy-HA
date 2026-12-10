@@ -1586,6 +1586,20 @@ def any_real_location_record(records: list[dict[str, Any]] | None) -> bool:
 
 
 # ----------------------------- Main decryptor ---------------------------------
+def _with_device_name(
+    records: list[dict[str, Any]], device_name: str
+) -> list[dict[str, Any]]:
+    """Give every record the user's device name from the answer, if it has one.
+
+    The coordinator's cache takes it into the name cache, so a device the list
+    names with nothing gets this name at the next registry sync.
+    """
+    if device_name:
+        for record in records:
+            record["name"] = device_name
+    return records
+
+
 async def async_decrypt_location_response_locations(  # noqa: PLR0912, PLR0915
     device_update_protobuf: DeviceUpdateProto,
     *,
@@ -1631,6 +1645,13 @@ async def async_decrypt_location_response_locations(  # noqa: PLR0912, PLR0915
     except Exception as exc:
         _LOGGER.error("Device registration metadata missing or invalid: %s", exc)
         raise
+
+    raw_device_name = getattr(
+        getattr(device_update_protobuf, "deviceMetadata", None),
+        "userDefinedDeviceName",
+        "",
+    )
+    device_name = raw_device_name.strip() if isinstance(raw_device_name, str) else ""
 
     # Extract canonical device ID for AAD envelope unwrap (matches eid_resolver)
     canonic_id = _extract_canonic_id(device_update_protobuf)
@@ -2651,10 +2672,10 @@ async def async_decrypt_location_response_locations(  # noqa: PLR0912, PLR0915
             if metadata_update:
                 metadata_only.update(metadata_update)
             metadata_only["metadata_only"] = True
-            return [metadata_only]
+            return _with_device_name([metadata_only], device_name)
         return []
 
-    return structured
+    return _with_device_name(structured, device_name)
 
 
 def decrypt_location_response_locations(

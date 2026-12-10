@@ -2,6 +2,84 @@
   "device": {
     "google_find_hub_service": {
       "name": "שירות רכזת Google Find"
+    },
+    "fmdn_device_beacon": {
+      "name": "מאתר"
+    },
+    "fmdn_device_headphones": {
+      "name": "אוזניות"
+    },
+    "fmdn_device_keys": {
+      "name": "מפתחות"
+    },
+    "fmdn_device_watch": {
+      "name": "שעון"
+    },
+    "fmdn_device_wallet": {
+      "name": "ארנק"
+    },
+    "fmdn_device_bag": {
+      "name": "תיק"
+    },
+    "fmdn_device_laptop": {
+      "name": "מחשב נייד"
+    },
+    "fmdn_device_car": {
+      "name": "רכב"
+    },
+    "fmdn_device_remote_control": {
+      "name": "שלט רחוק"
+    },
+    "fmdn_device_badge": {
+      "name": "תג"
+    },
+    "fmdn_device_bike": {
+      "name": "אופניים"
+    },
+    "fmdn_device_camera": {
+      "name": "מצלמה"
+    },
+    "fmdn_device_cat": {
+      "name": "חתול"
+    },
+    "fmdn_device_charger": {
+      "name": "מטען"
+    },
+    "fmdn_device_clothing": {
+      "name": "ביגוד"
+    },
+    "fmdn_device_dog": {
+      "name": "כלב"
+    },
+    "fmdn_device_notebook": {
+      "name": "מחברת"
+    },
+    "fmdn_device_passport": {
+      "name": "דרכון"
+    },
+    "fmdn_device_phone": {
+      "name": "טלפון"
+    },
+    "fmdn_device_speaker": {
+      "name": "רמקול"
+    },
+    "fmdn_device_tablet": {
+      "name": "טאבלט"
+    },
+    "fmdn_device_toy": {
+      "name": "צעצוע"
+    },
+    "fmdn_device_umbrella": {
+      "name": "מטרייה"
+    },
+    "fmdn_device_stylus": {
+      "name": "עט מגע"
+    },
+    "fmdn_device_earbuds": {
+      "name": "אוזניות תוך-אוזן"
+    },
+    "fmdn_device_generic": {
+      "name": "מכשיר Find Hub"
     }
   },
   "config": {
