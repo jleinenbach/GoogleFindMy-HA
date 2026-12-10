@@ -747,11 +747,29 @@ async def test_uniform_rejection(
         assert err.entity_id is None  # type: ignore[attr-defined]
         assert TRACKER_NAME not in str(err)
     assert str(reference) == str(other)
-    assert world.canon1.device_id not in caplog.text
-    assert TRACKER_NAME not in caplog.text
-    assert hass_read_only_user.id not in caplog.text
+    # Only the integration's own records are checked. Under `pytest -v` the
+    # plugin sets the root logger to DEBUG, and Home Assistant's event bus then
+    # logs the raw service data (`homeassistant.core`, "Bus:Handling ...");
+    # that line is outside the integration's control.
+    own = [
+        record
+        for record in caplog.records
+        if record.name == PACKAGE or record.name.startswith(f"{PACKAGE}.")
+    ]
+    # Positive control: both rejections are logged by the integration, so the
+    # filter cannot pass by matching nothing.
+    rejections = [
+        record
+        for record in own
+        if "caller lacks control permission" in record.getMessage()
+    ]
+    assert len(rejections) == 2
+    own_text = "\n".join(caplog.handler.format(record) for record in own)
+    assert world.canon1.device_id not in own_text
+    assert TRACKER_NAME not in own_text
+    assert hass_read_only_user.id not in own_text
     for entity_id in world.canon1.enabled_entities:
-        assert entity_id not in caplog.text
+        assert entity_id not in own_text
     assert _awaits(world.coordinator, service) == 0
 
 

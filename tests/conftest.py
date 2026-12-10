@@ -3057,6 +3057,41 @@ setattr(components_pkg, "googlefindmy", gf_pkg)
 _NETWORK_SESSION_PATCHES: tuple[str, ...] = ("mock_get_source_ip",)
 
 
+def _release_generation(modules: Iterable[object]) -> None:
+    """Empty the module-level caches of a real generation that is being dropped.
+
+    Every test under :func:`use_real_homeassistant_modules` imports its own
+    generation of the real ``homeassistant*`` modules and drops it on teardown.
+    A dropped generation stays reachable for a while (the module-scoped mock of
+    ``evict_faked_translations`` in pytest-homeassistant-custom-component records
+    every ``hass`` it sees, and cache keys of the standard library hold module
+    globals), and its ``lru_cache`` helpers such as ``entity_registry.async_get``
+    hold the last ``hass`` with all its registries.  Measured on Python 3.14:
+    without this, every such test kept one ``HomeAssistant`` alive (40 after 48
+    tests) and the 28 files that use the fixture grew one process from 0.2 GB to
+    9.5 GB; under coverage the CI runner ran out of memory near the end of the
+    suite (job timeout, or ``runner has received a shutdown signal``).
+
+    Only caches of Home Assistant functions in modules of the dropped generation
+    are cleared.  Clearing drops memoized results and nothing else; a module that
+    still holds a function of this generation (an integration module imported
+    during the test) recomputes on its next call.
+    """
+    for module in modules:
+        # Tests may park other objects under a ``homeassistant*`` name.
+        if not isinstance(module, ModuleType):
+            continue
+        for value in list(vars(module).values()):
+            if isinstance(value, type):
+                continue
+            owner = getattr(value, "__module__", None)
+            if not (isinstance(owner, str) and owner.startswith("homeassistant")):
+                continue
+            cache_clear = getattr(value, "cache_clear", None)
+            if callable(cache_clear):
+                cache_clear()
+
+
 @pytest.fixture
 def use_real_homeassistant_modules(
     request: pytest.FixtureRequest,
@@ -3125,10 +3160,17 @@ def use_real_homeassistant_modules(
     finally:
         for patcher in reversed(reapplied):
             patcher.stop()
+        # Module objects from before the setup (stubs, the plugin's own copy)
+        # are shared with other tests; only this test's generation is released.
+        outside = {id(module) for module in saved_modules.values()}
+        dropped: list[object] = []
         for name in list(sys.modules):
             if name.startswith("homeassistant"):
-                del sys.modules[name]
+                module = sys.modules.pop(name)
+                if id(module) not in outside:
+                    dropped.append(module)
         sys.modules.update(saved_modules)
+        _release_generation(dropped)
 
 
 @pytest.fixture(autouse=True)
