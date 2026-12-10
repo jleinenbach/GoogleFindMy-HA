@@ -1309,6 +1309,16 @@ class LocateOperations(_MixinBase):
         cast("asyncio.Task[StopSoundOutcome]", asyncio.current_task()).uncancel()
         return True
 
+    def _stop_takes_phone_route(self, device_id: str) -> bool:
+        """Return whether the API sends the stop of ``device_id`` as phone action 5.
+
+        Asked of the API, which picks the route from the reported actions; the
+        kind of id does not tell, because a phone with a canonical ID can take
+        either route. Test doubles of the API may lack the method.
+        """
+        check = getattr(self.api, "sound_takes_phone_route", None)
+        return callable(check) and check(device_id) is True
+
     async def _async_hold_stop_until_ring_started(self, device_id: str) -> WaitResult:
         """Hold a stop for our own play back until its ring has started.
 
@@ -1820,7 +1830,10 @@ class LocateOperations(_MixinBase):
         Runs as the shared stop task of ``async_stop_sound`` after its
         readiness gate. ``used_own_fresh_key`` is the answer of
         ``_stop_would_be_correlated``: an own fresh play exists, so the stop
-        is held until its ring has started.
+        is held until its ring has started. A stop on the phone route is never
+        held: the hold protects a tracker from a stop during its ring start,
+        and nothing shows that a phone confirms a ring start, so the phone
+        would ring on for the whole upper bound of the wait.
 
         The stop UUID is generated right before the send and registered with
         ``RingSessions`` first (AE-6), so a push 3 for it that arrives before
@@ -1828,7 +1841,7 @@ class LocateOperations(_MixinBase):
         a stop; it stays cached (IRR-CA-STOP-KEEPS-CANCEL-KEY) to pair the
         pushes of the play.
         """
-        if used_own_fresh_key:
+        if used_own_fresh_key and not self._stop_takes_phone_route(device_id):
             try:
                 hold = await self._async_hold_stop_until_ring_started(device_id)
             except asyncio.CancelledError:

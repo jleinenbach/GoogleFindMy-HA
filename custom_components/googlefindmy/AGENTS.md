@@ -959,7 +959,9 @@ these rules:
   carries no `locate_route` mark, so the phone floor does not apply to it and it follows the account interval.
   A new send site may stamp `"manual"` only when a person or an automation built by the user triggers it. The table
   carries the targets of the phone action for the button, the services and the sensors.
-  Ring and stop of such a phone take the tracker path when the list reports 31 and 32 without 1 and 5. The switch, the open-request lock and the rule that an
+  Ring and stop of such a phone take the tracker path when the list reports 31 and 32 without 1 and 5.
+  The ring-start hold asks the route (`api.sound_takes_phone_route`), not the kind of ID: a stop sent as action 5 is never held.
+  The switch, the open-request lock and the rule that an
   older fix never replaces a newer one apply unchanged. A list without action 4 puts the phone back on the tracker path for every request. Its battery
   and Wi-Fi sensors are created through `coordinator.is_on_phone_route`, so they follow the table, not a stored fix;
   they get values only from a manual request, and after a restart they come back only once the list offers action 4

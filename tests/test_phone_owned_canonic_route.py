@@ -24,6 +24,8 @@ import pytest
 
 from custom_components.googlefindmy import api as api_module
 from custom_components.googlefindmy.api import GoogleFindMyAPI
+from custom_components.googlefindmy.const import PlaySoundOutcome, StopSoundOutcome
+from custom_components.googlefindmy.coordinator.ring_sessions import WaitResult
 from custom_components.googlefindmy.NovaApi import nova_request
 from custom_components.googlefindmy.ProtoDecoders import DeviceUpdate_pb2, decoder
 
@@ -530,6 +532,62 @@ async def test_the_coordinator_treats_an_owned_phone_by_the_tracker_rules(
         ring._raw_fields(ring._decode(p).action.SerializeToString())
         for p in wire.payloads
     ] == [[32]]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("actions", "sent", "held"),
+    [
+        pytest.param((1, 4, 5), [[1], [5]], [], id="phone_route"),
+        pytest.param((1, 4, 5, 31, 32), [[1], [5]], [], id="both_pairs"),
+        pytest.param((4, 31, 32), [[31], [32]], ["cid-own"], id="tracker_route"),
+    ],
+)
+async def test_only_a_stop_on_the_tracker_route_waits_for_the_ring_start(
+    monkeypatch: pytest.MonkeyPatch,
+    actions: tuple[int, ...],
+    sent: list[list[int]],
+    held: list[str],
+) -> None:
+    """The ring-start hold follows the route of the stop, not the kind of id.
+
+    Action 5 needs no confirmed ring start, and nothing shows that a phone
+    confirms one: held back, the stop of an owned phone would let it ring for
+    the whole upper bound of the wait.
+    """
+    from tests import test_phone_ring_paths as ring
+
+    wire = ring._Wire()
+    ring._install_wire(monkeypatch, wire)
+    api = ring._api(monkeypatch, ring._Receiver())
+    api._phone_targets["cid-own"] = _android_id()
+    api._sound_actions = {"cid-own": frozenset(actions)}
+    coordinator = ring._coordinator(
+        api,
+        caps={
+            "cid-own": {
+                "can_ring": True,
+                "can_stop_ring": True,
+                "supported_actions": actions,
+            }
+        },
+    )
+    asked: list[str] = []
+
+    async def _hold(device_id: str) -> WaitResult:
+        asked.append(device_id)
+        return WaitResult.TIMEOUT
+
+    monkeypatch.setattr(coordinator, "_async_hold_stop_until_ring_started", _hold)
+
+    assert await coordinator.async_play_sound("cid-own") is PlaySoundOutcome.ACCEPTED
+    assert await coordinator.async_stop_sound("cid-own") is StopSoundOutcome.CANCELLED
+
+    assert [
+        ring._raw_fields(ring._decode(p).action.SerializeToString())
+        for p in wire.payloads
+    ] == sent
+    assert asked == held
 
 
 # --- Cycle, switch, open request and age rule for an owned phone -------------------

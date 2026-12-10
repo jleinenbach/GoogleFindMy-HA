@@ -706,6 +706,14 @@ class GoogleFindMyAPI:
         """
         return device_id in self._phone_targets
 
+    def sound_takes_phone_route(self, device_id: str) -> bool:
+        """Return whether a sound request for ``device_id`` sends the phone actions.
+
+        The answer of ``_sound_path``, so it is the route the next ring or stop
+        takes, whatever kind of id the row has.
+        """
+        return self._sound_path(device_id) == "phone"
+
     async def close(self) -> None:
         """Cleanup local references."""
 

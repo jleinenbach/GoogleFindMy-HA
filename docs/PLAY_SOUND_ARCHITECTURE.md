@@ -695,8 +695,9 @@ and action 5 was observed to stop the ring. A phone with a canonical ID takes
 these actions too when its entry reports both of them and the list gives it a
 phone target (that needs action 4, locate, in the same entry); otherwise it takes
 31/32 like a tracker. Such a phone uses the phone column below, except that the
-coordinator still treats its row like a tracker's: it has a Ring entity, and the
-ring-start hold applies to its stop.
+coordinator still treats its row like a tracker's and it has a Ring entity. The
+ring-start hold follows the route of the stop (`api.sound_takes_phone_route`),
+not the kind of ID: it applies to action 32 and never to action 5.
 
 | Aspect | Tracker actions (31/32) | Phone without canonical ID (1/5) |
 |--------|-------------------------|----------------------------------|
