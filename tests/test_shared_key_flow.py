@@ -31,6 +31,7 @@ from tests.helpers.shared_key_flow_doubles import (
     fixed_load_lines,
     load_lines,
     vault_answer,
+    window_list_clock,
 )
 from tests.helpers.shared_key_flow_doubles import FakeDriver as _FakeDriver
 from tests.helpers.shared_key_flow_doubles import StopFlow as _StopFlow
@@ -39,6 +40,11 @@ from tests.helpers.shared_key_flow_doubles import patch_flow as _patch_flow
 # ---------------------------------------------------------------------------
 # _parse_cli_args
 # ---------------------------------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def _no_wait_for_the_window_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    window_list_clock(monkeypatch)
 
 
 def test_parse_cli_args_defaults() -> None:
@@ -942,6 +948,7 @@ def test_step_two_names_viewer_and_password_right_before_its_wait(
         in notice
     )
     assert "screen lock PIN" in notice
+    assert "Your device list may show in between" in notice
     assert "stays quiet while the sign-in waits, for up to 7 minutes" in notice
 
 
@@ -1292,7 +1299,10 @@ class _LateAccountDriver(_AccountDriver):
 def test_page_load_comes_before_every_next_step(
     monkeypatch: pytest.MonkeyPatch, world: VaultWorld
 ) -> None:
-    """Account page and vault page finish first; the unlock page need not."""
+    """Account page and vault page finish first; the unlock page need not.
+
+    The vault page here has no data before it is complete (the ``script``).
+    """
     fake_page_clock(monkeypatch)
     driver = _FakeDriver([_SET_KEYS], async_answer=vault_answer(world))
     driver.page_states = ["loading", "complete"]
@@ -1307,7 +1317,9 @@ def test_page_load_comes_before_every_next_step(
         f"get {_ACCOUNTS_URL}",
         *loaded,
         f"get {FIND_MY_DEVICE_URL}",
-        *loaded,
+        "page loading",
+        "script",
+        "page complete",
         "fetch",
         _REGISTER,
         "get https://sec",
@@ -1330,7 +1342,9 @@ def test_page_load_comes_before_the_vault_only_navigation(
         f"get {_ACCOUNTS_URL}",
         *loaded,
         f"get {FIND_MY_DEVICE_URL}",
-        *loaded,
+        "page loading",
+        "script",
+        "page complete",
         "fetch",
     ]
 
@@ -1654,3 +1668,165 @@ def test_the_readme_names_the_limit_of_the_unlock_page() -> None:
     assert f"the unlock page waits up to {minutes} minutes" in readme.read_text(
         encoding="utf-8"
     )
+
+
+# ---------------------------------------------------------------------------
+# The device page between sign-in and PIN (live test 2026-12-10)
+#
+# The user saw the own device list, took it for the end of the login and closed
+# the window. So the page is left as soon as its data is there, and announced.
+# ---------------------------------------------------------------------------
+
+
+def _device_page(
+    monkeypatch: pytest.MonkeyPatch, driver: _FakeDriver, *, spent: float = 0.0
+) -> tuple[VaultFetchResult, Any]:
+    """Run the fetch on one clock; each request costs ``spent`` seconds."""
+    clock = fake_page_clock(monkeypatch)
+    monkeypatch.setattr(shared_key_flow, "_monotonic", clock)
+    monkeypatch.setattr(shared_key_flow, "WebDriverWait", FlowWait)
+    run = driver.execute_async_script
+
+    def _request(script: str) -> object:
+        clock.now += spent
+        return run(script)
+
+    driver.execute_async_script = _request  # type: ignore[method-assign]
+    return shared_key_flow.fetch_vault_entries(driver), clock  # type: ignore[arg-type]
+
+
+def test_device_page_is_left_once_its_data_is_there(
+    monkeypatch: pytest.MonkeyPatch, world: VaultWorld
+) -> None:
+    """A hanging picture no longer keeps the device list open for two minutes."""
+    driver = _FakeDriver(async_answer=vault_answer(world))
+    driver.page_states = ["interactive"]
+    driver.page_data = True
+
+    result, clock = _device_page(monkeypatch, driver)
+
+    assert result.cause is None
+    assert clock.now == 0
+    assert driver.events.count("fetch") == 1
+
+
+class _SecondAnswerDriver(_FakeDriver):
+    """The first request fails, the next one is answered."""
+
+    def __init__(self, first: object, second: object) -> None:
+        super().__init__(async_answer=first)
+        self._second = second
+
+    def execute_async_script(self, script: str) -> object:
+        try:
+            return super().execute_async_script(script)
+        finally:
+            self.async_answer = self._second
+
+
+def test_device_page_is_asked_again_when_the_early_request_failed(
+    monkeypatch: pytest.MonkeyPatch, world: VaultWorld
+) -> None:
+    """The page moved on during the early request: wait for it, ask once more."""
+    from selenium.common.exceptions import JavascriptException  # noqa: PLC0415
+
+    driver = _SecondAnswerDriver(
+        JavascriptException("document unloaded"), vault_answer(world)
+    )
+    driver.page_states = ["interactive", "loading", "complete"]
+    driver.page_data = True
+
+    result, _clock = _device_page(monkeypatch, driver)
+
+    assert result.cause is None
+    assert driver.events[1:] == [
+        "page interactive",
+        "script",
+        "fetch",
+        "page loading",
+        "page complete",
+        "fetch",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("states", "data", "spent", "fetches", "seconds"),
+    [
+        pytest.param(["complete"], True, 0.0, 1, 0, id="finished_page"),
+        pytest.param(["interactive"], False, 0.0, 1, 120, id="no_data_in_time"),
+        pytest.param(["interactive"], True, 120.0, 1, 120, id="limit_used_up"),
+        pytest.param(["interactive"], True, 20.0, 2, 140, id="one_shared_limit"),
+    ],
+)
+def test_device_page_second_request_stays_within_the_load_limit(
+    monkeypatch: pytest.MonkeyPatch,
+    states: list[str | BaseException],
+    data: bool,
+    spent: float,
+    fetches: int,
+    seconds: float,
+) -> None:
+    """Never a third request, and no second one where it could not help."""
+    from selenium.common.exceptions import JavascriptException  # noqa: PLC0415
+
+    driver = _FakeDriver(async_answer=JavascriptException("no answer"))
+    driver.page_states = states
+    driver.page_data = data
+
+    result, clock = _device_page(monkeypatch, driver, spent=spent)
+
+    assert result.cause is VaultCause.HTTP_STATUS
+    assert driver.events.count("fetch") == fetches
+    assert clock.now == seconds
+
+
+@pytest.mark.parametrize(
+    ("answer", "cause"),
+    [
+        ({"ok": True, "status": 200, "text": "<html>"}, VaultCause.NO_FRAME),
+        ({"ok": False, "status": 403, "text": "denied"}, VaultCause.HTTP_STATUS),
+    ],
+)
+def test_device_page_an_answer_is_final(
+    monkeypatch: pytest.MonkeyPatch, answer: object, cause: VaultCause
+) -> None:
+    """A refusal would be the same on the finished page; do not wait for it."""
+    driver = _FakeDriver(async_answer=answer)
+    driver.page_states = ["interactive"]
+    driver.page_data = True
+
+    result, clock = _device_page(monkeypatch, driver)
+
+    assert result.cause is cause
+    assert driver.events.count("fetch") == 1
+    assert clock.now == 0
+
+
+def test_device_page_is_announced_before_it_opens(
+    monkeypatch: pytest.MonkeyPatch, world: VaultWorld
+) -> None:
+    driver = _FakeDriver([_SET_KEYS], async_answer=vault_answer(world))
+    _patch_flow(monkeypatch, driver, shared_key=world.shared_key)
+    _quitting(monkeypatch)
+    monkeypatch.setattr(
+        "builtins.print", lambda *a, **_k: driver.events.append(str(a[0]))
+    )
+
+    shared_key_flow.request_shared_key_flow(vault_sink=lambda _result: None)
+
+    said = driver.events.index(shared_key_flow.DEVICE_PAGE_MESSAGE)
+    assert said == driver.events.index(f"get {FIND_MY_DEVICE_URL}") - 1
+
+
+def test_device_page_is_not_announced_without_a_vault_fetch(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    world: VaultWorld,
+) -> None:
+    driver = _FakeDriver([_SET_KEYS])
+    _patch_flow(monkeypatch, driver, shared_key=world.shared_key)
+    _quitting(monkeypatch)
+
+    shared_key_flow.request_shared_key_flow()
+
+    assert "your device list" not in capsys.readouterr().out

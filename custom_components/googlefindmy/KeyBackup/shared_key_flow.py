@@ -37,6 +37,7 @@ from custom_components.googlefindmy.Auth.auth_flow import (
     container_sign_in_notice,
     describe_lost_session,
     in_container_login,
+    lost_session_reason,
     masked_account_pair,
     restart_on_closed_window,
     same_account,
@@ -81,7 +82,7 @@ ALERT_DEADLINE_S: Final = 300 + PAGE_LOAD_WAIT_S
 # The same time for the user, plus the time the page may need to load: the
 # navigation returns at once, so loading runs inside this wait.
 SIGN_IN_TIMEOUT_S: Final = 300 + PAGE_LOAD_WAIT_S
-# Upper bound for loading the Find My Device page and for the in-page fetch.
+# Upper bound for the Find My Device page's data and for the in-page fetch.
 VAULT_FETCH_TIMEOUT_S: Final = 30
 # Seam for the clock, so tests can drive the deadline without sleeping.
 _monotonic = time.monotonic
@@ -132,6 +133,13 @@ ACCOUNT_UNCONFIRMED_MESSAGE: Final = (
     "[AuthFlow] Sign-in 2 of 2 stopped: the Google page did not finish loading, "
     "so the signed-in account could not be checked. The result of sign-in 1 of 2 "
     "is kept; run the login again to finish sign-in 2 of 2."
+)
+# The page in between looks like the end of the login to anyone who uses Find My
+# Device: a user closed the window there, before the PIN was asked for.
+DEVICE_PAGE_MESSAGE: Final = (
+    "[AuthFlow] Signed in to Google, but not finished yet: the window may show "
+    "your device list for a moment. Leave it open; the page that asks for the "
+    "PIN comes next, and the window closes by itself at the end."
 )
 CANCELLED_ON_PAGE_MESSAGE: Final = (
     "[AuthFlow] Sign-in 2 of 2 was cancelled on the Google page before it sent "
@@ -185,12 +193,62 @@ def _result_from_answer(answer: object) -> VaultFetchResult:
     return parse_batchexecute(text)
 
 
+def _page_data_ready(page: WebDriver) -> bool:
+    """Return whether the page already exposes its batchexecute parameters."""
+
+    return bool(page.execute_script(_WIZ_READY_SCRIPT))
+
+
+class _WaitExpired(Exception):
+    """A wait of this module ran out of time; nothing is known about the window."""
+
+
+def _wait_until(
+    driver: WebDriver, timeout: float, condition: Callable[[WebDriver], bool]
+) -> None:
+    """Wait for *condition*; raise `_WaitExpired` when the time is up.
+
+    An expiring wait and a driver command that times out inside the condition
+    raise the same type; only the first is the deadline. `until` re-raises a
+    condition's exception unchanged and builds a new one when the time is up, so
+    identity tells them apart (as in sign-in 1 of 2, `Auth/auth_flow.py`).
+    """
+    poll_failure: list[TimeoutException] = []
+
+    def _recording(page: WebDriver) -> bool:
+        try:
+            return condition(page)
+        except TimeoutException as exc:
+            poll_failure.append(exc)
+            raise
+
+    try:
+        WebDriverWait(driver, timeout).until(_recording)
+    except TimeoutException as err:
+        if poll_failure and err is poll_failure[-1]:
+            raise
+        raise _WaitExpired(f"not finished within {timeout:.0f} s") from err
+
+
+def _ask_vault(driver: WebDriver) -> VaultFetchResult:
+    """Run `FETCH_SCRIPT` once in the current page."""
+
+    driver.set_script_timeout(VAULT_FETCH_TIMEOUT_S)
+    _wait_until(driver, VAULT_FETCH_TIMEOUT_S, _page_data_ready)
+    return _result_from_answer(driver.execute_async_script(FETCH_SCRIPT))
+
+
 def fetch_vault_entries(driver: WebDriver) -> VaultFetchResult:
     """Fetch every vault entry of the signed-in account; never raises.
 
     Navigates the already signed-in session to `FIND_MY_DEVICE_URL`, waits until
     the page exposes its batchexecute parameters and runs `FETCH_SCRIPT` there,
     because the request needs the cookies and `WIZ_global_data` of that session.
+    It does not wait for the map and the pictures: one that hangs kept the
+    device list open for the whole load limit, and the user took it for the end
+    of the login. If that early request gets no answer, for example because the
+    page moved on, one more follows on the finished page, within the same load
+    limit; an answer, also a refusal, is final.
     A navigation, wait or script failure becomes `http_status`, unless it says
     the window was closed: that is `window_closed`, so the caller can open the
     step again instead of reporting a failed request. The parser assigns every
@@ -199,17 +257,19 @@ def fetch_vault_entries(driver: WebDriver) -> VaultFetchResult:
 
     try:
         driver.get(FIND_MY_DEVICE_URL)
-        # Loading has its own budget; the limit below starts after it.
-        wait_for_page_load(driver)
-        driver.set_script_timeout(VAULT_FETCH_TIMEOUT_S)
-        WebDriverWait(driver, VAULT_FETCH_TIMEOUT_S).until(
-            lambda page: page.execute_script(_WIZ_READY_SCRIPT)
-        )
-        answer = driver.execute_async_script(FETCH_SCRIPT)
+        # Loading has its own budget; the limits in `_ask_vault` start after it.
+        deadline = _monotonic() + PAGE_LOAD_WAIT_S
+        loaded = wait_for_page_load(driver, enough=_page_data_ready)
+        try:
+            result = _ask_vault(driver)
+        except Exception:  # a closed window raises again below
+            left = deadline - _monotonic()
+            if loaded or left <= 0:
+                raise
+            wait_for_page_load(driver, left)
+            result = _ask_vault(driver)
     except Exception as exc:  # every driver failure maps to one cause
-        result = VaultFetchResult((), _failure_cause(exc))
-    else:
-        result = _result_from_answer(answer)
+        result = VaultFetchResult((), _failure_cause(exc, driver))
     LOGGER.debug("Vault fetch: %s entries, cause=%s", len(result.entries), result.cause)
     return result
 
@@ -284,10 +344,10 @@ def _announce_sign_in_wait(*, heading: str, last_step: str) -> None:
     )
 
 
-def _failure_cause(exc: BaseException) -> VaultCause:
+def _failure_cause(exc: BaseException, driver: WebDriver) -> VaultCause:
     """Return `window_closed` for a window the user closed, else `http_status`."""
 
-    if isinstance(exc, WebDriverException) and describe_lost_session(exc):
+    if isinstance(exc, WebDriverException) and lost_session_reason(exc, driver):
         return VaultCause.WINDOW_CLOSED
     return VaultCause.HTTP_STATUS
 
@@ -406,7 +466,8 @@ def _shared_key_flow_once(  # noqa: PLR0911, PLR0912, PLR0915 - one protocol
     _announce_sign_in_wait(
         heading="Sign-in 2 of 2 needs you in the browser view:",
         last_step="Sign in to Google there, then enter the screen lock PIN of "
-        "one of your Android devices when Google asks for it.",
+        "one of your Android devices when Google asks for it. Your device list "
+        "may show in between; leave the window open until it closes by itself.",
     )
     load = LoginLoadReport.begin("sign-in 2 of 2")
     driver: WebDriver | None = None
@@ -426,25 +487,9 @@ def _shared_key_flow_once(  # noqa: PLR0911, PLR0912, PLR0915 - one protocol
         load.report("browser started")
         driver.get("https://accounts.google.com/")
 
-        # An expiring wait and a driver command that times out inside the
-        # predicate raise the same type; only the first is the user's deadline.
-        # `until` re-raises a predicate's exception unchanged and builds a new
-        # one when the time is up, so identity tells them apart (as in
-        # sign-in 1 of 2, `Auth/auth_flow.py`).
-        poll_failure: list[TimeoutException] = []
-
-        def _signed_in(d: WebDriver) -> bool:
-            try:
-                return _signed_in_or_window_gone(d)
-            except TimeoutException as exc:
-                poll_failure.append(exc)
-                raise
-
         try:
-            WebDriverWait(driver, SIGN_IN_TIMEOUT_S).until(_signed_in)
-        except TimeoutException as err:
-            if poll_failure and err is poll_failure[-1]:
-                raise
+            _wait_until(driver, SIGN_IN_TIMEOUT_S, _signed_in_or_window_gone)
+        except _WaitExpired:
             print(SIGN_IN_EXPIRED_MESSAGE, flush=True)
             return None
         LOGGER.info("Signed in successfully during shared key flow")
@@ -459,6 +504,7 @@ def _shared_key_flow_once(  # noqa: PLR0911, PLR0912, PLR0915 - one protocol
             return None
 
         if vault_sink is not None:
+            print(DEVICE_PAGE_MESSAGE, flush=True)
             vault = fetch_vault_entries(driver)
             if vault.cause is VaultCause.WINDOW_CLOSED:
                 raise LoginWindowClosed(WINDOW_CLOSED_MESSAGE)
@@ -537,7 +583,7 @@ def _shared_key_flow_once(  # noqa: PLR0911, PLR0912, PLR0915 - one protocol
         # it: the sign-in wait, the navigation to the unlock page, the alert
         # wait. A crash arrives through the same types; the classifier keeps it
         # on the old path.
-        if describe_lost_session(err) is None:
+        if lost_session_reason(err, driver) is None:
             LOGGER.exception("Shared key flow terminated unexpectedly")
             return None
         raise LoginWindowClosed(WINDOW_CLOSED_MESSAGE) from err
@@ -622,17 +668,17 @@ def _vault_entries_flow_once(
     try:
         load.report("browser started")
         driver.get("https://accounts.google.com/")
-        WebDriverWait(driver, SIGN_IN_TIMEOUT_S).until(_signed_in_or_window_gone)
+        _wait_until(driver, SIGN_IN_TIMEOUT_S, _signed_in_or_window_gone)
         LOGGER.info("Signed in successfully during vault entries flow")
         # The account page finishes before the next navigation replaces it.
         wait_for_page_load(driver)
         return fetch_vault_entries(driver)
     except Exception as exc:
-        # `TimeoutException` when the sign-in does not finish; only the type is
+        # `_WaitExpired` when the sign-in does not finish; only the type is
         # logged, the message of a driver error can carry page content. A
         # window the user closed is `window_closed`, so the caller can open it
         # again.
-        cause = _failure_cause(exc)
+        cause = _failure_cause(exc, driver)
         LOGGER.warning(
             "Vault entries flow ended: cause=%s (%s)", cause, type(exc).__name__
         )

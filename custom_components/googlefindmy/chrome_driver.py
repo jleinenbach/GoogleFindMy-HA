@@ -953,9 +953,16 @@ def _print_status(text: str) -> None:
 
 
 def wait_for_page_load(
-    driver: RemoteWebDriver, timeout: float = PAGE_LOAD_WAIT_S, *, quiet: bool = False
+    driver: RemoteWebDriver,
+    timeout: float = PAGE_LOAD_WAIT_S,
+    *,
+    quiet: bool = False,
+    enough: Callable[[RemoteWebDriver], bool] | None = None,
 ) -> bool:
     """Wait until the current page finished loading; False when time ran out.
+
+    With ``enough`` the wait also ends, with False, as soon as that check on the
+    unfinished page is true: the caller then has what it needs.
 
     Needed because navigation itself no longer waits (``PAGE_LOAD_STRATEGY``).
     A page that never finishes is not an error: the caller decides what it can
@@ -969,11 +976,13 @@ def wait_for_page_load(
     start = _monotonic()
     notice_due = not quiet
     loaded = False
+    satisfied = False
     while True:
         with contextlib.suppress(TimeoutException):
             loaded = driver.execute_script("return document.readyState") == "complete"
+            satisfied = not loaded and enough is not None and enough(driver)
         elapsed = _monotonic() - start
-        if loaded or elapsed >= timeout:
+        if loaded or satisfied or elapsed >= timeout:
             LOGGER.debug("Page finished loading: %s, after %.0f s", loaded, elapsed)
             if not quiet and not notice_due:
                 _print_status(PAGE_WAIT_OVER_MESSAGE)
