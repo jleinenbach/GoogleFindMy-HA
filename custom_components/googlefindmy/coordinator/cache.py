@@ -60,6 +60,9 @@ from .helpers.cache import (
     sanitize_decoder_row as _sanitize_decoder_row,
 )
 from .helpers.cache import (
+    settle_location_type as _settle_location_type_impl,
+)
+from .helpers.cache import (
     should_clear_metadata_only_flag as _should_clear_metadata_only_flag_impl,
 )
 from .helpers.geo import (
@@ -1871,6 +1874,7 @@ class CacheOperations(_MixinBase):
         if existing:
             merged = dict(existing)
             merged.update(data)
+            _settle_location_type_impl(existing, data, merged)
             self._device_location_data[device_id] = merged
         else:
             self._device_location_data[device_id] = dict(data)
