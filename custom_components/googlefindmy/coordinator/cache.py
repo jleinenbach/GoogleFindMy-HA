@@ -258,15 +258,13 @@ def _drop_incomplete_position(slot: dict[str, Any]) -> bool:
     return True
 
 
-def _geometry_age(row: Mapping[str, Any] | None, now: float) -> float | None:
+def _geometry_age(row: Mapping[str, Any], now: float) -> float | None:
     """Age of the measurement behind ``row``'s geometry, as ``location_age_seconds``.
 
     The protective checks judge the geometry, so they read its own stamp
     (``geometry_seen``), not ``last_seen``: a place-only answer renews the
     latter and leaves the geometry as old as it was (FUSION-INV-21).
     """
-    if not row:
-        return None
     return location_age_seconds({"last_seen": geometry_seen(row)}, now)
 
 
@@ -638,7 +636,7 @@ def _accuracy_gate_rejects(
     return True
 
 
-def _fresh_fix(coord: Any, fix: Mapping[str, Any] | None, now: float) -> bool:
+def _fresh_fix(coord: Any, fix: Mapping[str, Any], now: float) -> bool:
     """Whether ``fix`` counts as fresh, judged as the accuracy gate judges a row."""
     age = _geometry_age(fix, now)
     return age is not None and 0 <= age <= resolve_stale_threshold(coord)

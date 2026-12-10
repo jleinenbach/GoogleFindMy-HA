@@ -624,6 +624,55 @@ def test_sibling_adopts_the_reference_fix_with_the_row(
     _assert_reference(coord, _place(0, 33), 50.0, T0 + 300, device_id="b")
 
 
+def test_sibling_drops_its_reference_fix_when_the_source_has_none(
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """FUSION-INV-15: a sibling that adopts a row without a reference fix keeps none.
+
+    A trusted row clears the reference fix of its device. The sibling takes the
+    same row over, so the fix of its own old position, 1 km away, must go too.
+    """
+    _clock(freezer, T0 + 900)
+    coord = _coordinator(None)
+    key = bytes(range(32))
+    coord._identity_key_to_devices = {key: {"a", "b"}}
+    for device_id in ("a", "b"):
+        coord.update_device_cache(
+            device_id,
+            _row((0, 0), 50.0, T0, is_own_report=True, identity_key=key.hex()),
+        )
+    _assert_reference(coord, _place(0, 0), 50.0, T0, device_id="b")
+    trusted = _row(
+        (0, 1000), 20.0, T0 + 300, location_type="trusted", identity_key=key.hex()
+    )
+    coord.update_device_cache("a", trusted)
+    assert haversine_m(_pos(_state(coord, "b")), _place(0, 1000)) <= 0.01
+    assert _reference(coord, "a") is None
+    assert _reference(coord, "b") is None
+
+
+def test_late_report_behind_an_expired_fix_leaves_no_reference_fix(
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """FUSION-INV-15: an expired fix goes even if the fused report cannot replace it.
+
+    The second report is stamped ten seconds after the first but arrives more
+    than stale_threshold late. It has no radius of its own, so it is fused with
+    the fallback and measures nothing, and the row it meets is as old as the
+    fix. Nothing is left to judge by, so no fix may stay behind.
+    """
+    coord = _coordinator(None)
+    _clock(freezer, T0 + 60)
+    coord.update_device_cache("dev", _row((0, 0), 10.0, T0, is_own_report=True))
+    _assert_reference(coord, _place(0, 0), 10.0, T0)
+    _clock(freezer, T0 + 3950)
+    coord.update_device_cache("dev", _row((0, 20), None, T0 + 10))
+    after = _state(coord)
+    assert after["last_seen"] == T0 + 10
+    assert after["status"] == FUSED  # reached the overlap branch
+    assert _reference(coord) is None
+
+
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("automatic_polling_on")
 async def test_purge_forgets_the_reference_fix(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -778,6 +827,30 @@ def test_unreadable_reference_position_falls_back_to_the_row_distance(
     assert _rejects(coord, "accuracy_gate_rejects") == 1
     assert _rejects(coord, "speed_gate_rejects") == 0
     assert _state(coord) == row
+
+
+@pytest.mark.parametrize("corrupt", [None, "wide"], ids=["none", "text"])
+def test_unreadable_reference_radius_falls_back_to_the_row(
+    freezer: FrozenDateTimeFactory, corrupt: Any
+) -> None:
+    """FUSION-INV-15: a reference fix without a readable radius judges nothing.
+
+    ``_is_reference_candidate`` keeps such a fix out of the store. If one got
+    there all the same, the row judges, as after a restart: the 280 m report is
+    less than 4 times coarser than the fused row and is published. Against the
+    10 m fix it would be refused (``test_missing_reference_falls_back_to_the_row``,
+    variant ``keep``); an error here would lose the report.
+    """
+    _clock(freezer, T0 + 3000)
+    coord = _coordinator(None)
+    coord.update_device_cache("dev", _row((0, 0), 10.0, T0, is_own_report=True))
+    coord.update_device_cache("dev", _row((0, 5), 76.0, T0 + 300))
+    assert 4 * _state(coord)["accuracy"] > 280.0
+    coord._device_reference_fix["dev"]["accuracy"] = corrupt
+    coord.update_device_cache("dev", _row((0, 600), 280.0, T0 + 750))
+    assert _rejects(coord, "accuracy_gate_rejects") == 0
+    assert haversine_m(_pos(_state(coord)), _place(0, 600)) <= 0.01
+    _assert_reference(coord, _place(0, 600), 280.0, T0 + 750)
 
 
 def test_teleport_that_overlaps_the_reference_fix_is_still_speed_gated(
