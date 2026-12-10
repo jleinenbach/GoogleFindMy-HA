@@ -11,8 +11,9 @@ import contextlib
 import os
 import re
 import sys
+import time
 from contextvars import ContextVar
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Final, cast
 
 from custom_components.googlefindmy.browser_deps import missing_browser_dependency
 
@@ -205,10 +206,10 @@ def _describe_lost_session(err: WebDriverException) -> str | None:
     -- see the first branch.
     """
     if isinstance(err, TimeoutException):
-        # A timeout says a command got no answer in time. It never says the
-        # window is gone: chromedriver reports that with its own error codes
-        # ("no such window", "invalid session id"), which arrive as their own
-        # types. Reading a stray window phrase out of a *timeout* message would
+        # A timeout alone proves nothing about the window. Chromedriver also
+        # reports a window closed during a navigation this way, but a crashed
+        # tab gives the same message; `lost_session_reason` asks the browser.
+        # Reading a stray window phrase out of a *timeout* message would
         # turn a stalled driver into a "you cancelled" line and exit 130 --
         # at the navigation, at the poll and at the cookie read alike, not just
         # at the wait. (The e-mail extraction is not on that list: it swallows
@@ -227,6 +228,48 @@ def _describe_lost_session(err: WebDriverException) -> str | None:
 # Sign-in 2 of 2 (`KeyBackup/shared_key_flow.py`) asks the same question about
 # its own window; one classifier keeps a crash on the traceback path there too.
 describe_lost_session = _describe_lost_session
+
+
+# Chromedriver still lists a closed window for a moment: up to 0.7 s in 40
+# closes, measured 2026-12-10. The margin is for a slow host; a timed-out command
+# with the window still open waits this long before it counts as a failure.
+_WINDOW_LIST_SETTLE_S: Final = 2.0
+_WINDOW_LIST_POLL_S: Final = 0.1
+# Seams for the clock, so tests run without waiting.
+_monotonic = time.monotonic
+_sleep = time.sleep
+
+
+def lost_session_reason(err: WebDriverException, driver: WebDriver) -> str | None:
+    """Return an abort reason like ``describe_lost_session``, timeouts included.
+
+    A window closed while a page navigates mostly arrives as a
+    ``TimeoutException`` ("aborted by navigation", "target frame detached"),
+    and a crashed tab sends the same text. The open windows tell them apart:
+    none left, or a session that is gone, means closed; a crashed tab and a
+    stalled page stay listed. The list can lag behind the close, so it is asked
+    for up to ``_WINDOW_LIST_SETTLE_S``. Any other answer proves nothing, so
+    the timeout stays a driver failure.
+
+    Pass only a command that timed out, never an expired wait: the user may
+    close the window right after the deadline, and that is no reason to reopen
+    it. Limits: a crashed tab that is closed while this asks, and a browser
+    process killed as a whole, count as closed.
+    """
+    reason = _describe_lost_session(err)
+    if reason is not None or not isinstance(err, TimeoutException):
+        return reason
+    deadline = _monotonic() + _WINDOW_LIST_SETTLE_S
+    try:
+        while driver.window_handles:
+            if _monotonic() >= deadline:
+                return None
+            _sleep(_WINDOW_LIST_POLL_S)
+    except WebDriverException as probe:
+        return _describe_lost_session(probe)
+    except Exception:  # noqa: BLE001 - e.g. urllib3, when the driver is gone
+        return None
+    return "the browser window was closed"
 
 
 def _parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -490,7 +533,7 @@ def request_oauth_account_token_flow(
         # Catching it around the whole interaction rather
         # than around the wait alone means the user gets the same one-line
         # verdict wherever they happened to close it.
-        reason = _describe_lost_session(err)
+        reason = lost_session_reason(err, driver)
         if reason is None:
             # Not an abort. Let the real failure keep its own type and message
             # rather than dressing a driver defect up as a cancellation.

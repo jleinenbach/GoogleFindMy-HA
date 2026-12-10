@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 
 from custom_components.googlefindmy import chrome_driver
+from custom_components.googlefindmy.Auth import auth_flow
 from custom_components.googlefindmy.KeyBackup import shared_key_flow
 from tests.helpers.owner_key_vault_fixtures import VAULT_DOMAIN, VaultWorld
 
@@ -56,6 +57,9 @@ class FakeDriver:
     ``page_states`` is what ``document.readyState`` reports after each ``get``,
     one entry per question with the last one repeated; an exception instance is
     raised instead. ``events`` records every driver command of the flow in order.
+    ``cdp_error`` makes the browser refuse DevTools commands; ``cdp_calls`` keeps
+    the accepted ones. ``page_data`` says whether an unfinished page already
+    exposes its batchexecute parameters. ``window_handles`` lists ``windows``.
     """
 
     def __init__(
@@ -74,8 +78,18 @@ class FakeDriver:
         self.page_states: list[str | BaseException] = ["complete"]
         self.page_state: str | BaseException = "complete"
         self.events: list[str] = []
+        self.cdp_error: BaseException | None = None
+        self.cdp_calls: list[tuple[str, dict[str, Any]]] = []
         self._pending_states: list[str | BaseException] = []
+        self.page_data: bool = False
+        self.windows: list[str] | BaseException = ["w1"]
         self.switch_to = FakeSwitchTo(self)
+
+    @property
+    def window_handles(self) -> list[str]:
+        if isinstance(self.windows, BaseException):
+            raise self.windows
+        return self.windows
 
     def get(self, url: str) -> None:
         self.calls.append(("get", url))
@@ -95,7 +109,14 @@ class FakeDriver:
             return self.page_state
         self.events.append("script window.mm" if "window.mm" in script else "script")
         self.scripts.append(script)
-        return None
+        return self.page_data if "WIZ_global_data" in script else None
+
+    def execute_cdp_cmd(self, cmd: str, cmd_args: dict[str, Any]) -> dict[str, Any]:
+        self.events.append(f"cdp {cmd}")
+        if self.cdp_error is not None:
+            raise self.cdp_error
+        self.cdp_calls.append((cmd, cmd_args))
+        return {"identifier": "1"}
 
     def set_script_timeout(self, seconds: float) -> None:
         self.calls.append(("set_script_timeout", seconds))
@@ -164,6 +185,19 @@ def fake_page_clock(monkeypatch: pytest.MonkeyPatch) -> FakeClock:
 
     monkeypatch.setattr(chrome_driver, "_monotonic", clock)
     monkeypatch.setattr(chrome_driver, "_sleep", _sleep)
+    return clock
+
+
+def window_list_clock(monkeypatch: pytest.MonkeyPatch) -> FakeClock:
+    """Drive ``auth_flow.lost_session_reason`` without sleeping."""
+
+    clock = FakeClock()
+
+    def _sleep(seconds: float) -> None:
+        clock.now += seconds
+
+    monkeypatch.setattr(auth_flow, "_monotonic", clock)
+    monkeypatch.setattr(auth_flow, "_sleep", _sleep)
     return clock
 
 

@@ -263,7 +263,10 @@ read it as your host user. Docker Desktop (Windows/macOS) maps ownership for you
    The second one prints its own instruction block with the same URL and
    password (`[AuthFlow] Sign-in 2 of 2 needs you in the browser view:`) and two
    lines about the system load, then the terminal stays quiet for up to seven
-   minutes while it waits for you in noVNC. Its lines are also the first `[AuthFlow]` lines a login prints when
+   minutes while it waits for you in noVNC. After you signed in, that window
+   may show your device list for a moment. This is not the end: leave it open,
+   the page that asks for the PIN comes next, and the window closes by itself.
+   The lines of sign-in 2 of 2 are also the first `[AuthFlow]` lines a login prints when
    it resumes from an incomplete `secrets.json`, which skips sign-in 1 of 2.
    Shorter flickers on top of those two are possible as well: when a browser
    cannot be started the usual way, the driver retries with a different strategy
@@ -544,6 +547,17 @@ quoted under [Cancelling a login](#cancelling-a-login) and exit status `130`.
 Only a window you closed is opened again. A crashed browser, a wait that ran out
 and a cancel on the Google unlock page end the run as before.
 
+Sign-in 2 of 2 shows your device list between the Google sign-in and the PIN,
+because the owner-key versions are read there. The login is not finished at that
+point. To cancel, press `Ctrl+C` in the terminal; otherwise leave the window open,
+as the terminal says before the list appears:
+
+```
+[AuthFlow] Signed in to Google, but not finished yet: the window may show your
+device list for a moment. Leave it open; the page that asks for the PIN comes
+next, and the window closes by itself at the end.
+```
+
 The program closes each window itself once its sign-in is done, and says so
 first, so a window that vanishes is not taken for a failure. Leave it to the
 program at that point. When sign-in 1 of 2 is done:
@@ -697,7 +711,7 @@ Some trackers are encrypted with a newer owner-key version than the one Google's
 
 A login run writes this field when both conditions hold:
 
-- The vault was read in the same browser session. A full login (Google sign-in plus the unlock page) reads it together with the shared key; the unlock page waits up to 5 minutes for your PIN or pattern, then the run ends with a timeout. If the shared key is already cached but the field is missing, a normal run signs in to Google once more, without the unlock page, and reads only the vault.
+- The vault was read in the same browser session. A full login (Google sign-in plus the unlock page) reads it together with the shared key; the unlock page waits up to 7 minutes, loading included, for your PIN or pattern, then the run ends with a timeout. If the shared key is already cached but the field is missing, a normal run signs in to Google once more, without the unlock page, and reads only the vault.
 - A self-test passes: the vault entry of the version Spot serves right now must decrypt to the owner key Spot returns. If Spot's version is not in the vault, or the entry does not match, the field is not written and the run prints `Note: owner-key versions were not saved (cause=..., entries=...)`. The `secrets.json` stays usable either way.
 
 When a tracker needs a version that neither Spot nor the field can supply, Home Assistant raises a Repairs issue for that tracker instead of asking you to re-authenticate the whole account. Its text names one of two remedies:

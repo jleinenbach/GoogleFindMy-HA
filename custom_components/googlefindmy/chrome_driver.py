@@ -67,8 +67,9 @@ PAGE_LOAD_STRATEGY: Final = "none"
 PAGE_LOAD_WAIT_S: Final = 120
 _PAGE_LOAD_NOTICE_S: Final = 5
 _PAGE_LOAD_POLL_S: Final = 0.5
-# "enter nothing": on the unlock page the login can take the key only after this
-# wait, so a PIN entered before that would be lost.
+# "enter nothing": the login reads this page or leaves it next. On the unlock
+# page it waits only if the browser refused to take the key receiver in advance;
+# there a PIN entered during the wait would be lost.
 PAGE_STILL_LOADING_MESSAGE: Final = (
     "[AuthFlow] The Google page is still loading. Please keep the browser window "
     "open and enter nothing there yet; the login goes on when the page is ready, "
@@ -952,9 +953,16 @@ def _print_status(text: str) -> None:
 
 
 def wait_for_page_load(
-    driver: RemoteWebDriver, timeout: float = PAGE_LOAD_WAIT_S, *, quiet: bool = False
+    driver: RemoteWebDriver,
+    timeout: float = PAGE_LOAD_WAIT_S,
+    *,
+    quiet: bool = False,
+    enough: Callable[[RemoteWebDriver], bool] | None = None,
 ) -> bool:
     """Wait until the current page finished loading; False when time ran out.
+
+    With ``enough`` the wait also ends, with False, as soon as that check on the
+    unfinished page is true: the caller then has what it needs.
 
     Needed because navigation itself no longer waits (``PAGE_LOAD_STRATEGY``).
     A page that never finishes is not an error: the caller decides what it can
@@ -968,11 +976,13 @@ def wait_for_page_load(
     start = _monotonic()
     notice_due = not quiet
     loaded = False
+    satisfied = False
     while True:
         with contextlib.suppress(TimeoutException):
             loaded = driver.execute_script("return document.readyState") == "complete"
+            satisfied = not loaded and enough is not None and enough(driver)
         elapsed = _monotonic() - start
-        if loaded or elapsed >= timeout:
+        if loaded or satisfied or elapsed >= timeout:
             LOGGER.debug("Page finished loading: %s, after %.0f s", loaded, elapsed)
             if not quiet and not notice_due:
                 _print_status(PAGE_WAIT_OVER_MESSAGE)
