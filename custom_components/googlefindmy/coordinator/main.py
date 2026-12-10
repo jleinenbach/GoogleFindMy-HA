@@ -70,6 +70,7 @@ from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from .._reauth_reason import ReauthReason, ReauthReasonCode
 from ..Auth.log_safety import describe_exception
+from ..location_row_markers import POSITION_SEEN_KEY
 
 # Operations classes - currently empty mixins for future method extraction
 from .cache import CacheOperations
@@ -493,6 +494,13 @@ def _as_ha_attributes(row: dict[str, Any] | None) -> dict[str, Any] | None:
     estimated = r.get("accuracy_estimated")
     if estimated is not None:
         out["accuracy_estimated"] = bool(estimated)
+    # The stamp of the measurement behind the position, present only while the
+    # row carries older geometry under a newer ``last_seen`` (a place-only
+    # answer). Recorded so a restart restores the geometry with its real age
+    # (FUSION-INV-21); same ISO form as ``last_seen``.
+    position_seen = format_epoch_utc(r.get(POSITION_SEEN_KEY))
+    if position_seen is not None:
+        out[POSITION_SEEN_KEY] = position_seen
     return {k: v for k, v in out.items() if v is not None}
 
 
@@ -828,6 +836,9 @@ class GoogleFindMyCoordinator(
         # that the published row was released unconfirmed. RAM-only on purpose:
         # a restart drops a held report without publishing it.
         self._device_outlier_hold: dict[str, dict[str, Any]] = {}
+        # Measurement behind the published row that the protective checks judge
+        # against (``_reference_view``); RAM-only, a restart judges the row.
+        self._device_reference_fix: dict[str, dict[str, Any]] = {}
         self._device_names: dict[str, str] = {}  # device_id -> human name
         self._device_caps: dict[
             str, dict[str, Any]
@@ -3264,6 +3275,9 @@ class GoogleFindMyCoordinator(
         hold_store = getattr(self, "_device_outlier_hold", None)
         if hold_store is not None:
             hold_store.pop(device_id, None)
+        ref_store = getattr(self, "_device_reference_fix", None)
+        if ref_store is not None:
+            ref_store.pop(device_id, None)
         # The identities of fused reports belong to the cached row they describe: a
         # device re-added under the same id must fuse its first report, not refuse it
         # as a repeat. Read defensively because the store is created lazily.

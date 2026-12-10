@@ -89,6 +89,7 @@ from .entity import (
 )
 from .entry_reload_gate import entry_reload_is_hopeless
 from .ha_typing import RestoreEntity, TrackerEntity, callback
+from .location_row_markers import POSITION_SEEN_KEY
 from .ProtoDecoders.decoder import is_allowed_image_url
 
 _LOGGER = logging.getLogger(__name__)
@@ -1334,6 +1335,14 @@ class GoogleFindMyDeviceTracker(GoogleFindMyDeviceEntity, TrackerEntity, Restore
             )
         if last_seen is not None:
             restored["last_seen"] = last_seen
+        # The geometry's own stamp, published only while the row carried older
+        # geometry under a newer ``last_seen``: without it the restored copy would
+        # be judged as a measurement taken at ``last_seen`` (FUSION-INV-21).
+        position_seen = parse_last_seen_timestamp(
+            last_state.attributes.get(POSITION_SEEN_KEY)
+        )
+        if position_seen is not None and "latitude" in restored:
+            restored[POSITION_SEEN_KEY] = position_seen
 
         # Same retention gate as the operational path and the coordinator
         # prime below (is_reliable_fix + bootstrap): a restored estimated

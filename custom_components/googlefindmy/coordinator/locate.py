@@ -36,6 +36,7 @@ from ..const import (
     SoundDispatchOutcome,
     StopSoundOutcome,
 )
+from ..location_row_markers import POSITION_REUSED_KEY
 from ..NovaApi.ExecuteAction.LocateTracker.decrypt_locations import (
     DecryptionError,
     OwnerKeyLookupTransientError,
@@ -704,12 +705,12 @@ class LocateOperations(_MixinBase):
                     ) and location_data.get("semantic_name"):
                         prev = self._device_location_data.get(device_id, {})
                         if prev:
-                            location_data.setdefault("latitude", prev.get("latitude"))
-                            location_data.setdefault("longitude", prev.get("longitude"))
-                            # Carry the producer flag with the reused accuracy under
-                            # setdefault semantics so a preserved estimated fallback
-                            # keeps its flag without clobbering a value already present.
-                            carry_reused_accuracy(location_data, prev, setdefault=True)
+                            # Assigned as a whole, like the poll path: the decoder
+                            # sends both keys as None, and a single coordinate or
+                            # a place's radius must not mix with the cached fix.
+                            location_data["latitude"] = prev.get("latitude")
+                            location_data["longitude"] = prev.get("longitude")
+                            carry_reused_accuracy(location_data, prev)
                             location_data["status"] = (
                                 "Semantic location; preserving previous coordinates"
                             )
@@ -759,7 +760,12 @@ class LocateOperations(_MixinBase):
                     self._present_last_seen[device_id] = time.monotonic()
 
                     self.push_updated([device_id], reset_baseline=False)
-                    return location_data or {}
+                    # The caller gets the report without the mark of a copied
+                    # position, which only the fusion reads. The mark of a
+                    # substituted zone radius stays: it qualifies the number.
+                    result = dict(location_data or {})
+                    result.pop(POSITION_REUSED_KEY, None)
+                    return result
                 except SpotAuthPermanentError as auth_err:
                     self._set_auth_state(
                         failed=True,
