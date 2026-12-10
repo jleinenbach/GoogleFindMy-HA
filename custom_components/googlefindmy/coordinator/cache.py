@@ -1106,9 +1106,10 @@ def _outlier_hold_intercepts(
     if hass is None:
         return False
     # Coordinates of the raw report first: a report without its own
-    # coordinates, or one that only carries the predecessor's coordinates on
-    # (semantic poll, should_preserve_previous_coordinates), neither resolves
-    # nor ends a hold and is never held.
+    # coordinates, or one at the very coordinates of the predecessor, neither
+    # resolves nor ends a hold and is never held. A position copied from the
+    # cached row never gets here: the caller returns on its marker, because
+    # ``existing`` may be the reference fix and not the row it was copied from.
     n_lat = _coerce_float_impl(raw.get("latitude"))
     n_lon = _coerce_float_impl(raw.get("longitude"))
     e_lat = _coerce_float_impl(existing.get("latitude"))
@@ -2812,6 +2813,11 @@ class CacheOperations(_MixinBase):
             # stays (FUSION-INV-21). Set after the fusion, whose last step would
             # otherwise record the copy as a fused measurement.
             new_data["_reference_step"] = dict(_COPIED_STEP)
+            # Nor is it a report the outlier hold may judge: it is neither held
+            # nor does it resolve a pending hold. The hold compares with the
+            # reference fix (FUSION-INV-15), so a copy of a row that has moved
+            # off that fix would look like a position of its own there.
+            return True
         try:
             held = _outlier_hold_intercepts(
                 self,

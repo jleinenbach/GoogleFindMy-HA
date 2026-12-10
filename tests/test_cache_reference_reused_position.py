@@ -458,3 +458,57 @@ async def test_reference_view_does_not_carry_the_rows_geometry_stamp(
     assert view["accuracy"] == pytest.approx(10.0)
     assert POSITION_SEEN_KEY not in view
     assert geometry_seen(view) == now - 600.0
+
+
+_HOLD_SITES = [(s, e) for s, e in _COPY_SITES if e != "push"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("site", "entry"), _HOLD_SITES, ids=[f"{s}-{e}" for s, e in _HOLD_SITES]
+)
+async def test_copied_position_leaves_a_pending_hold_alone(
+    monkeypatch: pytest.MonkeyPatch, site: str, entry: str
+) -> None:
+    """FUSION-INV-21: a place-only answer resolves no pending outlier hold.
+
+    10 m fix at t0, a 60 m fix 8 m north at t0 + 300 that moves the published
+    row off the reference fix, a 116 m report 175 m north at t0 + 600 that is
+    held, then a place-only answer at t0 + 900. The copied position equals the
+    published row, not the reference fix the hold is judged against
+    (FUSION-INV-15), so comparing coordinates cannot recognise the copy; only
+    the marker can (Codex review on #1531, thread 4865835041). The measured
+    report at t0 + 1200 is the control: it does resolve the hold.
+    """
+
+    from custom_components.googlefindmy.coordinator import cache as cache_mod
+
+    def _verdict(_hass: Any, lat: float, _lon: float, _radius: float) -> str:
+        return "home" if abs(lat - _LAT) < 50.0 / 111_195.0 else "away"
+
+    monkeypatch.setattr(cache_mod, "_zone_verdict", _verdict)
+    now = float(int(time.time()))  # the cache keeps whole seconds
+    t0 = now - 1500.0
+    coordinator, counts = _coordinator(monkeypatch, {})
+    coordinator.update_device_cache(_DEVICE, _fix(t0, 10.0))
+    coordinator.update_device_cache(_DEVICE, _fix(t0 + 300.0, 60.0, 8.0 / 111_195.0))
+    reference = _reference(coordinator)
+    assert reference is not None and reference["last_seen"] == t0
+    row = dict(coordinator._device_location_data[_DEVICE])
+    assert row["latitude"] != reference["latitude"]  # the row has moved off it
+    coordinator.update_device_cache(_DEVICE, _fix(t0 + 600.0, 116.0, 175.0 / 111_195.0))
+    held = dict(coordinator._device_outlier_hold[_DEVICE])
+    assert held["state"] == "held"
+
+    await _place_only_answer(coordinator, site, entry, t0 + 900.0)
+
+    after = coordinator._device_location_data[_DEVICE]
+    assert after["last_seen"] == t0 + 900.0  # the answer was committed
+    assert after["latitude"] == pytest.approx(row["latitude"], abs=1e-9)
+    assert coordinator._device_outlier_hold.get(_DEVICE) == held
+    assert _rejects(counts, "outlier_hold_discards") == 0
+    assert _rejects(counts, "outlier_hold_confirms") == 0
+
+    coordinator.update_device_cache(_DEVICE, _fix(t0 + 1200.0, 20.0, _NORTH_5_M))
+    assert _DEVICE not in coordinator._device_outlier_hold
+    assert _rejects(counts, "outlier_hold_discards") == 1
