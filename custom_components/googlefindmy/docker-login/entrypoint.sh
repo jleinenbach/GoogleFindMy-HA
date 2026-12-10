@@ -11,7 +11,8 @@
 # no browser step. Exception: a secrets.json without the owner-key version
 # field makes each attended run sign in once more to read the key vault. Pass extra flags via the GFMY_ARGS environment variable,
 # e.g. GFMY_ARGS="--reauth" to force a fresh login, or "--debug" for verbose
-# bootstrap/FCM logging.
+# bootstrap/FCM logging. A run that signed in ends by itself after the device
+# list; a run that found a complete secrets.json waits at the tracker menu.
 set -e
 
 # --- Direct-Compose LAN-hardening fallback (AP-7/AP-8 verdict derivation) -----

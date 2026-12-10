@@ -256,7 +256,9 @@ read it as your host user. Docker Desktop (Windows/macOS) maps ownership for you
 
 6. When the terminal prints `[AuthFlow] Retrieved Account Token successfully.`
    the CLI continues and lists your Find My Device / Find Hub trackers. Your
-   tokens are now cached to `data/secrets.json` on the host.
+   tokens are now cached to `data/secrets.json` on the host. After a sign-in the
+   run then says `Goodbye!` and ends by itself; see
+   [After the login](#after-the-login-the-menu-q-and-the-wrap-up).
 
    Chrome may close and reopen once or twice along the way. That is expected:
    the sign-in and the encryption-key retrieval are separate browser sessions.
@@ -338,9 +340,11 @@ dropped without a warning, and only the remainder has to look like a language
 tag. To see which tag actually reached Chrome, add `--debug` to `GFMY_ARGS`
 (`GFMY_ARGS=--debug bash login.sh`, or `set GFMY_ARGS=--debug` before
 `login.cmd`): the login then logs the language it applied, and, if your value
-was shortened, what it was shortened from. Note that `--debug` makes the whole
-run verbose in the launcher terminal and in `docker logs`, your account address
-included, so it is a diagnostic setting rather than an everyday one.
+was shortened, what it was shortened from. `--debug` shows the detailed messages
+of GoogleFindMy only; the libraries it uses stay at their normal level, because
+their detailed messages contain the Google access token and would push the
+sign-in instructions out of view. Your account address, tracker names and
+tracker IDs can still appear, so black them out before you share a log.
 
 ### Typing "@" and other AltGr characters
 
@@ -589,16 +593,42 @@ This is non-fatal: the generated secrets.json is ready to use.
 
 ## After the login (the menu, `q`, and the wrap-up)
 
-The tracker list is not the end of the run. The CLI stays in a small loop and
-asks:
+**A run in which you signed in ends by itself.** It prints the tracker list,
+then:
+
+```
+The login is complete; this run ends now.
+To locate a tracker or to register a new one, start the login again without --reauth:
+with a complete credential file the tracker menu opens.
+Goodbye!
+```
+
+There is nothing to type; the container does its wrap-up (below) and stops.
+
+If the push registration did not finish in time, the text says so instead and
+asks you to start the login again without `--reauth`. That run needs no new
+sign-in as long as the rest of the file is complete.
+
+With the clear-text handoff (`GFMY_CLEARTEXT=1`) the text asks you to copy the
+printed block instead. That handoff removes the file, so every start signs in
+again and the menu below does not open; use the file handoff if you want to
+locate or register from here.
+
+**A run that finds a complete `data/secrets.json` needs no sign-in and opens the
+tracker menu instead.** It stays in a small loop and asks:
 
 ```
 Type the number of a tracker to locate it, 'r' to register a new tracker, or 'q' to quit:
 ```
 
 Pick a number to locate that tracker, `r` to register a new one, or `q` to
-finish. `q` prints `Goodbye!` and ends the CLI. **Quitting is the normal way to
-end the run** — it is what lets the container do its wrap-up, in this order:
+finish. `q` prints `Goodbye!` and ends the CLI. Use it to leave the menu.
+
+The menu also opens after a sign-in that only looked up the owner-key versions
+and could not save them: that lookup is tried again on every start, and ending
+there would keep the menu out of reach.
+
+After `Goodbye!` the container does its wrap-up, in this order:
 
 1. **The handoff runs** (only if you asked for one, and only after a successful
    login): the clear-text block, described under
@@ -612,8 +642,8 @@ end the run** — it is what lets the container do its wrap-up, in this order:
    and the run exits with the CLI's status.
 
 Steps 2 and 3 also run when you stop the container with Ctrl-C or `docker stop`
-instead of `q`. What you lose by not quitting is step 1 in the middle: a handoff
-cut short that way leaves `data/secrets.json` on disk unless it had already been
+before `Goodbye!`. What you lose that way is step 1: a handoff
+cut short like this leaves `data/secrets.json` on disk unless it had already been
 consumed. That is the safe direction — no login has to be repeated — but the
 bundle is then still sitting there for you to import or delete.
 
@@ -857,8 +887,9 @@ local account can — the file is never made world-readable. Treat
 
 **If you started it with the launcher** (`login.sh` / `login.cmd`) or with
 `docker compose run --rm`, there is nothing to stop: that is a one-shot
-container which removes itself when the run ends. Quit the CLI with `q` (see
-[After the login](#after-the-login-the-menu-q-and-the-wrap-up)) and it is gone.
+container which removes itself when the run ends. After a sign-in it ends by
+itself; at the tracker menu, quit with `q` (see
+[After the login](#after-the-login-the-menu-q-and-the-wrap-up)).
 Ctrl-C ends it too and still hands `data/` back, but it cuts a handoff short if
 one is waiting, so prefer `q`.
 
