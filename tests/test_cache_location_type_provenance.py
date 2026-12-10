@@ -15,7 +15,6 @@ carries. The tests drive ``update_device_cache`` and
 from __future__ import annotations
 
 import time
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -24,6 +23,7 @@ from custom_components.googlefindmy.coordinator import GoogleFindMyCoordinator
 from custom_components.googlefindmy.coordinator.helpers.cache import (
     carry_reused_accuracy,
 )
+from tests.helpers.config_entries_stub import make_config_entry
 from tests.test_cache_outlier_hold import _coordinator
 
 pytestmark = pytest.mark.usefixtures("use_real_homeassistant_modules")
@@ -58,8 +58,8 @@ def _with_place(hass: Any) -> GoogleFindMyCoordinator:
     coordinator = _coordinator(hass)
     coordinator._identity_key_to_devices = {}
     place = {"latitude": _lat(_PLACE_M), "longitude": _LON, "accuracy": _PLACE_RADIUS}
-    coordinator.config_entry = SimpleNamespace(
-        options={"semantic_locations": {_PLACE: place}}, data={}
+    coordinator.config_entry = make_config_entry(
+        options={"semantic_locations": {_PLACE: place}}
     )
     return coordinator
 
