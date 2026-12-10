@@ -402,13 +402,15 @@ async def test_copied_row_standing_in_after_a_restart_keeps_the_measurement_stam
 
 
 @pytest.mark.asyncio
-async def test_manual_locate_returns_no_transient_marker(
+async def test_manual_locate_does_not_return_the_copy_marker(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The locate result carries the report, not the markers of its way in.
+    """The locate result does not carry the mark of a copied position.
 
     The semantic-only site marks the answer ``_position_reused``; the fusion
-    pops it from its own copy, so the returned mapping kept it (review F5).
+    pops it from its own copy, so the returned mapping kept it (review F5). Only
+    that mark goes: ``_accuracy_substituted`` says what the returned radius is
+    (``test_manual_locate_marks_a_substituted_zone_radius``).
     """
 
     from tests.test_cache_fusion_duplicate_paths import _clear_floor
@@ -427,7 +429,7 @@ async def test_manual_locate_returns_no_transient_marker(
     result = await coordinator.async_locate_device(_DEVICE)
 
     assert result
-    assert [key for key in result if key.startswith("_")] == []
+    assert "_position_reused" not in result
 
 
 @pytest.mark.asyncio
