@@ -1106,10 +1106,10 @@ def _outlier_hold_intercepts(
     if hass is None:
         return False
     # Coordinates of the raw report first: a report without its own
-    # coordinates, or one at the very coordinates of the predecessor, neither
-    # resolves nor ends a hold and is never held. A position copied from the
-    # cached row never gets here: the caller returns on its marker, because
-    # ``existing`` may be the reference fix and not the row it was copied from.
+    # coordinates neither resolves nor ends a hold and is never held. Nor does
+    # a position copied from the cached row, but that one never gets here: the
+    # caller returns on its marker. Coordinates cannot tell the two apart; a
+    # measurement at the predecessor's very point is a further report.
     n_lat = _coerce_float_impl(raw.get("latitude"))
     n_lon = _coerce_float_impl(raw.get("longitude"))
     e_lat = _coerce_float_impl(existing.get("latitude"))
@@ -1126,8 +1126,6 @@ def _outlier_hold_intercepts(
         or p_lat is None
         or p_lon is None
     ):
-        return False
-    if (n_lat, n_lon) == (e_lat, e_lon):
         return False
     published = (p_lat, p_lon)
     # Reports that are never held: a substituted radius, a trusted row (a

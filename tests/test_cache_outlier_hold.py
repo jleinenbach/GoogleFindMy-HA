@@ -28,6 +28,7 @@ from homeassistant.core import HomeAssistant
 from custom_components.googlefindmy.coordinator import GoogleFindMyCoordinator
 from custom_components.googlefindmy.coordinator import cache as cache_mod
 from custom_components.googlefindmy.coordinator.helpers.geo import ACCURACY_BUCKET_STATS
+from custom_components.googlefindmy.location_row_markers import POSITION_REUSED_KEY
 from tests.helpers.config_entries_stub import make_config_entry
 from tests.helpers.fusion_oracle import fuse
 
@@ -1436,13 +1437,15 @@ async def test_preserved_coordinates_resolve_nothing(
 ) -> None:
     """A poll that carries the published coordinates of A on is no further report.
 
+    Marked the way ``carry_reused_accuracy`` marks every copied position.
     A's position is in the zone, so a resolution would discard B2: the hold
     staying ``held`` shows the report never reached the resolution.
     """
     coord, _after = await _a_then(hass, freezer, _b2())
     held = _hold_store(coord)
 
-    _push(coord, freezer, T0 + 1300, _foreign(A_26, 13.53, T0 + 1290))
+    copied = {**_foreign(A_26, 13.53, T0 + 1290), POSITION_REUSED_KEY: True}
+    _push(coord, freezer, T0 + 1300, copied)
 
     assert _hold_store(coord) == held
     assert _resolution_counts(coord) == (1, 0, 0)
@@ -1745,7 +1748,8 @@ async def test_release_rejected_by_significance_counts_discard(
     release is decided before the update is called at all.
     """
     coord, _after = await _a_then(hass, freezer, _b2())
-    _push(coord, freezer, T0 + 1300, _foreign(A_26, 13.53, T0 + 1290))
+    copied = {**_foreign(A_26, 13.53, T0 + 1290), POSITION_REUSED_KEY: True}
+    _push(coord, freezer, T0 + 1300, copied)
     assert coord.get_outlier_hold_state("dev") == "held"
     calls: list[str] = []
     real_update = coord.update_device_cache
@@ -1872,7 +1876,8 @@ async def test_superseded_release_keeps_the_unconfirmed_note(
     _push(coord, freezer, T0 + 172, _foreign(A_26, 13.53, T0))
     coord._device_outlier_hold = {"dev": {"state": "unconfirmed", "last_seen": T0}}
     _push(coord, freezer, HELD_AT, _b2())
-    _push(coord, freezer, T0 + 1300, _foreign(A_26, 13.53, T0 + 1290))
+    copied = {**_foreign(A_26, 13.53, T0 + 1290), POSITION_REUSED_KEY: True}
+    _push(coord, freezer, T0 + 1300, copied)
     assert _hold_store(coord)["dev"]["unconfirmed_last_seen"] == T0 + 1290
 
     _tick(coord, freezer, HELD_AT + TIMEOUT_S)
