@@ -20,8 +20,12 @@ target, because a call for another mapping marks nothing.
 
 Outside what the guard sees, by construction: a row reached any other way (a
 parameter, an attribute chain), a coordinate passed through an intermediate
-variable, and a copy written by ``.update(...)`` or a dict literal. None of
-these occurs in the tree today; a new one needs the helper all the same.
+variable or a loop, and a copy written by ``.update(...)`` or a dict literal.
+Some of these occur in the tree today and copy no place-only answer: the
+fusion snaps an overlapping report back to a trusted anchor's coordinates,
+and a duplicate report keeps the cached geometry keys in a loop;
+``merge_cache_row`` dates its own copy through ``_carry_position_seen``.
+A new copy of a place-only answer needs the helper all the same.
 """
 
 from __future__ import annotations

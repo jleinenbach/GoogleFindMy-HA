@@ -681,6 +681,9 @@ def _reference_view(
         view["accuracy"] = ref["accuracy"]
         view["last_seen"] = ref["last_seen"]
         view["accuracy_estimated"] = False
+        # The view carries the reference fix's geometry under its own stamp;
+        # the row's ``position_seen`` belongs to the row (FUSION-INV-21).
+        view.pop(POSITION_SEEN_KEY, None)
         return view
     except Exception:  # noqa: BLE001 - fail-open: judge against the row
         return row
@@ -2318,8 +2321,8 @@ class CacheOperations(_MixinBase):
         # or unaveraged, it moves no reference fix (the unaveraged path would
         # otherwise store the kept row). The radius tells a kept row apart from a
         # report at the very same point.
-        # A ``copied`` step names no geometry of its own (FUSION-INV-21) and
-        # checks the stamp instead.
+        # A ``copied`` step names no geometry of its own (FUSION-INV-21): it
+        # needs no point to match, ``_note_copied_row`` stores nothing new.
         if not _is_copied_step(reference_step) and (
             _point_of(slot) != stepped_point
             or (stepped_has_accuracy and slot.get("accuracy") != stepped_accuracy)

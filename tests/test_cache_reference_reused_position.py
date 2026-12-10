@@ -428,3 +428,33 @@ async def test_manual_locate_returns_no_transient_marker(
 
     assert result
     assert [key for key in result if key.startswith("_")] == []
+
+
+@pytest.mark.asyncio
+async def test_reference_view_does_not_carry_the_rows_geometry_stamp(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The view dates the reference fix's geometry by the fix alone.
+
+    The row carries ``position_seen`` from a copy; the view replaces the row's
+    geometry with the reference fix and its stamp, so the row's geometry stamp
+    must not come along (FUSION-INV-21).
+    """
+    from custom_components.googlefindmy.coordinator import cache as cache_mod
+    from custom_components.googlefindmy.location_row_markers import (
+        POSITION_SEEN_KEY,
+        geometry_seen,
+    )
+
+    now = float(int(time.time()))
+    coordinator, _ = _coordinator(monkeypatch, {})
+    ref = _fix(now - 600.0, 10.0)
+    coordinator._device_reference_fix = {_DEVICE: dict(ref)}
+    row = {**_fix(now - 60.0, 40.0, _NORTH_5_M), POSITION_SEEN_KEY: now - 300.0}
+
+    view = cache_mod._reference_view(coordinator, _DEVICE, row)
+
+    assert view is not row  # the reference fix judges
+    assert view["accuracy"] == pytest.approx(10.0)
+    assert POSITION_SEEN_KEY not in view
+    assert geometry_seen(view) == now - 600.0

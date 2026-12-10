@@ -2542,3 +2542,55 @@ async def test_nested_zones_hold_on_a_change_of_the_active_zone_only(
     active, members = _zones_of(hass, row)
     assert active == NEST_SMALL_ID
     assert NEST_HOME_ID in members  # still in the large zone, state changed anyway
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("copy", [False, True], ids=["measured", "copied"])
+async def test_copied_row_does_not_keep_the_predecessor_fresh_for_a_hold(
+    hass: HomeAssistant,
+    use_real_homeassistant_modules: None,
+    freezer: FrozenDateTimeFactory,
+    copy: bool,
+) -> None:
+    """FUSION-INV-21: the hold judges the predecessor by the age of its geometry.
+
+    A (13.53 m, in the zone) at T0; ``copied``: a place-only push at T0 + 3800
+    carries A's position on under the answer's stamp (the merge fills in the
+    coordinates, ``position_seen`` keeps T0). B2 (116 m, out of the zone)
+    arrives at T0 + 4100, when A is past the default ``stale_threshold``
+    (3900 s): nothing fresh to protect, so B2 is published, not held. Judged by
+    the copy's ``last_seen`` instead, A looked 300 s old and B2 was held.
+    ``measured`` is the control: A measured again at T0 + 3800 is fresh and
+    holds B2, so the scene reaches the hold at all.
+    """
+    from custom_components.googlefindmy.location_row_markers import (
+        POSITION_SEEN_KEY,
+    )
+
+    await _setup_zone(hass)
+    coord = _coordinator(hass)
+    _push(coord, freezer, T0 + 172, _foreign(A_26, 13.53, T0))
+    if copy:
+        answer = {
+            "semantic_name": "Kitchen speaker",
+            "last_seen": T0 + 3800,
+            "accuracy": 13.53,
+            "status": "semantic",
+        }
+        after_answer = _push(coord, freezer, T0 + 3810, answer)
+        assert after_answer.get(POSITION_SEEN_KEY) == T0  # the copy was committed
+    else:
+        after_answer = _push(
+            coord, freezer, T0 + 3810, _foreign(A_26, 13.53, T0 + 3800)
+        )
+    assert after_answer["last_seen"] == T0 + 3800
+    assert after_answer["latitude"] == pytest.approx(_place(*A_26)[0])
+
+    after_b2 = _push(coord, freezer, T0 + 4110, _foreign(B2_26, 116.0, T0 + 4100))
+
+    if copy:
+        assert after_b2["last_seen"] == T0 + 4100, "B2 was held against a stale fix"
+        assert coord.stat_counts["outlier_holds"] == 0
+    else:
+        assert after_b2["last_seen"] == T0 + 3800
+        assert _hold_store(coord)["dev"]["state"] == "held"
