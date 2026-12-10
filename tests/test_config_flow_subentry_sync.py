@@ -378,7 +378,7 @@ async def test_device_selection_creates_feature_groups_with_flags() -> None:
     assert service_record["subentry_type"] == SUBENTRY_TYPE_SERVICE
     assert tracker_record["subentry_type"] == SUBENTRY_TYPE_TRACKER
     assert service_record["unique_id"] == f"{entry.entry_id}-{SERVICE_SUBENTRY_KEY}"
-    assert service_record["translation_key"] == SERVICE_SUBENTRY_KEY
+    assert service_record["translation_key"] == SUBENTRY_TYPE_SERVICE
 
     assert service_payload["features"] == sorted(SERVICE_FEATURE_PLATFORMS)
     assert "visible_device_ids" not in service_payload
@@ -393,7 +393,7 @@ async def test_device_selection_creates_feature_groups_with_flags() -> None:
     assert flags[OPT_MAP_VIEW_TOKEN_EXPIRATION] is False
     assert flags[OPT_GOOGLE_HOME_FILTER_ENABLED] is False
     assert flags[OPT_ENABLE_STATS_ENTITIES] is True
-    assert tracker_record["translation_key"] == TRACKER_SUBENTRY_KEY
+    assert tracker_record["translation_key"] == SUBENTRY_TYPE_TRACKER
 
 
 @pytest.mark.asyncio
@@ -490,7 +490,7 @@ def test_subentry_manager_normalizes_group_keys_by_type() -> None:
         title="Service",
         unique_id="service-uid",
         subentry_id=_stable_subentry_id(entry.entry_id, "service-stale"),
-        translation_key=SERVICE_SUBENTRY_KEY,
+        translation_key=SUBENTRY_TYPE_SERVICE,
     )
     tracker_subentry = ConfigSubentry(
         data=MappingProxyType(
@@ -503,7 +503,7 @@ def test_subentry_manager_normalizes_group_keys_by_type() -> None:
         title="Trackers",
         unique_id="tracker-uid",
         subentry_id=_stable_subentry_id(entry.entry_id, "tracker-stale"),
-        translation_key=TRACKER_SUBENTRY_KEY,
+        translation_key=SUBENTRY_TYPE_TRACKER,
     )
     entry.subentries = {
         service_subentry.subentry_id: service_subentry,
@@ -542,7 +542,7 @@ def test_reconfigure_context_prefers_canonical_subentry_keys() -> None:
         title="Service",
         unique_id="service-uid",
         subentry_id=_stable_subentry_id(entry.entry_id, "service-stale"),
-        translation_key=SERVICE_SUBENTRY_KEY,
+        translation_key=SUBENTRY_TYPE_SERVICE,
     )
     tracker_subentry = ConfigSubentry(
         data=MappingProxyType(
@@ -555,7 +555,7 @@ def test_reconfigure_context_prefers_canonical_subentry_keys() -> None:
         title="Trackers",
         unique_id="tracker-uid",
         subentry_id=_stable_subentry_id(entry.entry_id, "tracker-stale"),
-        translation_key=TRACKER_SUBENTRY_KEY,
+        translation_key=SUBENTRY_TYPE_TRACKER,
     )
     entry.subentries = {
         service_subentry.subentry_id: service_subentry,
@@ -620,7 +620,7 @@ async def test_device_selection_updates_existing_feature_group() -> None:
     )
     assert created_service["data"]["group_key"] == SERVICE_SUBENTRY_KEY
     assert created_service["unique_id"] == f"{entry.entry_id}-{SERVICE_SUBENTRY_KEY}"
-    assert created_service["translation_key"] == SERVICE_SUBENTRY_KEY
+    assert created_service["translation_key"] == SUBENTRY_TYPE_SERVICE
 
     assert manager.updated, "tracker subentry should be updated"
     payload = manager.updated[-1]["data"]
@@ -630,7 +630,7 @@ async def test_device_selection_updates_existing_feature_group() -> None:
     assert flags[OPT_MAP_VIEW_TOKEN_EXPIRATION] is True
     assert flags[OPT_GOOGLE_HOME_FILTER_ENABLED] is True
     assert flags[OPT_ENABLE_STATS_ENTITIES] is False
-    assert manager.updated[-1]["translation_key"] == TRACKER_SUBENTRY_KEY
+    assert manager.updated[-1]["translation_key"] == SUBENTRY_TYPE_TRACKER
 
 
 _OMITTED = object()

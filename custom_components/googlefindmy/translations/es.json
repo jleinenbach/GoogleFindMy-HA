@@ -160,7 +160,7 @@
       "abort": {},
       "error": {}
     },
-    "core_tracking": {
+    "tracker": {
       "entry_type": "Grupo de funciones de dispositivos",
       "initiate_flow": {
         "user": "Agregar grupo de funciones de dispositivos"

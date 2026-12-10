@@ -160,7 +160,7 @@
       "abort": {},
       "error": {}
     },
-    "core_tracking": {
+    "tracker": {
       "entry_type": "Grupo de recursos do dispositivo",
       "initiate_flow": {
         "user": "Adicionar grupo de recursos do dispositivo"
