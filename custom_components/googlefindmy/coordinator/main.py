@@ -3508,8 +3508,8 @@ class GoogleFindMyCoordinator(
         # name; its pushed location is dropped instead, from every store the
         # report wrote, as ``purge_device`` does. A registered device may be
         # missing from one incomplete list only: it loses the pushed row and its
-        # fused identities, but keeps its name and the last-good store (which a
-        # reliable pushed fix has already advanced).
+        # fused identities, but not its entry in the name cache and the last-good
+        # store (both may already hold what the pushed report brought).
         dropped_ids = [d for d in ids if d not in known_ids]
         registered_ids = self._registered_device_ids() if dropped_ids else set()
         fused_reports = getattr(self, "_fused_report_ids", None) or {}

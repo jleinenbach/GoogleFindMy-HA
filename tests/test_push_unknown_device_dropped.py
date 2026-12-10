@@ -30,6 +30,7 @@ from custom_components.googlefindmy.coordinator import (
     FcmStatus,
     GoogleFindMyCoordinator,
 )
+from custom_components.googlefindmy.coordinator.main import _as_ha_attributes
 from tests.helpers.poll_wake import install_wake_recorder
 
 _DROP_LINE = "Dropped a location push for a device that is not in the last device list"
@@ -359,6 +360,71 @@ async def test_list_name_wins_over_the_name_of_a_locate_answer(
     (pushed,) = published[-1]
     assert pushed["name"] == "New name"
     assert coord._ensure_device_name_cache()["tag-known"] == "New name"
+    stored = _as_ha_attributes(coord._device_location_data["tag-known"])
+    assert stored is not None
+    assert stored["device_name"] == "New name"
+
+
+@pytest.mark.asyncio
+async def test_a_name_the_list_gives_later_wins_over_the_stored_one(
+    loop: asyncio.AbstractEventLoop,
+) -> None:
+    """A row stored while the list gave no name must not outlive the list name."""
+    coord, _published = _coordinator(loop)
+    coord.increment_stat = Mock()
+    coord._last_device_list = [{"id": "tag-known", "name": None}]
+    coord.update_device_cache(
+        "tag-known",
+        {**_location("tag-known"), "last_seen": time.time() - 60, "name": "Old name"},
+    )
+    listed = {"id": "tag-known", "name": "New name"}
+    coord._last_device_list = [listed]
+
+    (row,) = coord._build_snapshot_from_cache([listed], wall_now=time.time())
+    assert row["name"] == "New name"
+
+    coord.update_device_cache(
+        "tag-known", {**_location("tag-known"), "last_seen": time.time()}
+    )
+    assert coord._device_location_data["tag-known"]["name"] == "New name"
+
+
+@pytest.mark.asyncio
+async def test_a_shared_report_does_not_carry_the_name_to_the_other_device(
+    loop: asyncio.AbstractEventLoop,
+) -> None:
+    coord, _published = _coordinator(loop)
+    coord.increment_stat = Mock()
+    coord._last_device_list = [{"id": "tag-a"}, {"id": "tag-b"}]
+    coord._identity_key_to_devices = {bytes.fromhex("a1b2c3"): {"tag-a", "tag-b"}}
+
+    coord.update_device_cache(
+        "tag-b",
+        {
+            **_location("tag-b"),
+            "last_seen": time.time(),
+            "identity_key": bytes.fromhex("a1b2c3"),
+            "name": "Keys",
+        },
+    )
+
+    assert coord._device_location_data["tag-b"]["name"] == "Keys"
+    assert coord._device_location_data["tag-a"]["latitude"] == 48.0
+    assert "name" not in coord._device_location_data["tag-a"]
+
+    # Once the list names the other device, the next shared report renews it.
+    coord._last_device_list = [{"id": "tag-a", "name": "Bag"}, {"id": "tag-b"}]
+    coord._device_location_data["tag-a"]["name"] = "Old bag"
+    coord.update_device_cache(
+        "tag-b",
+        {
+            **_location("tag-b"),
+            "last_seen": time.time() + 5,
+            "identity_key": bytes.fromhex("a1b2c3"),
+            "name": "Keys",
+        },
+    )
+    assert coord._device_location_data["tag-a"]["name"] == "Bag"
 
 
 @pytest.mark.asyncio
@@ -400,6 +466,7 @@ async def test_stored_list_keeps_showing_which_devices_have_no_name(
     build = AsyncMock(return_value=[])
     coord._async_build_device_snapshot_with_fallbacks = build
     coord._async_start_poll_cycle = AsyncMock()
+    coord._get_automatic_polling_enabled_set = lambda: {"dev-1"}
     coord._ensure_registry_for_devices = lambda *_args, **_kwargs: 0
     coord._schedule_short_retry = lambda *_args, **_kwargs: None
     coord._is_fcm_ready_soft = lambda: True
@@ -411,3 +478,26 @@ async def test_stored_list_keeps_showing_which_devices_have_no_name(
     (visible,) = build.await_args.args
     assert [row["name"] for row in visible] == ["From an answer"]
     assert [row["name"] for row in coord._last_device_list] == [None]
+    assert [row["name"] for row in coord._poll_candidates] == ["From an answer"]
+
+
+@pytest.mark.asyncio
+async def test_cycle_end_publishes_the_cached_name_of_a_nameless_row(
+    loop: asyncio.AbstractEventLoop,
+) -> None:
+    """The end of a poll cycle builds its snapshot from the stored list."""
+    coord, _published = _coordinator(loop)
+    coord._schedule_stats_persist = Mock()
+    coord.api.async_get_device_location = AsyncMock(return_value={})
+    coord.api.is_push_ready = lambda: True
+    coord._is_fcm_ready_soft = lambda: True
+    coord._schedule_short_retry = lambda *_args, **_kwargs: None
+    coord._last_device_list = [{"id": "dev-1", "name": None}]
+    coord._ensure_device_name_cache()["dev-1"] = "From the last list"
+
+    await coord._async_start_poll_cycle(
+        [{"id": "dev-1", "name": "From the last list"}], force=True
+    )
+
+    assert [row["name"] for row in coord.data] == ["From the last list"]
+    assert coord._last_device_list == [{"id": "dev-1", "name": None}]

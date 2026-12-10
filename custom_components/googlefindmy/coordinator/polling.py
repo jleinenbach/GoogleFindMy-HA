@@ -1986,20 +1986,13 @@ class PollingOperations(_MixinBase):
             # candidates are kept here; the wake-up filters them again by the
             # switch and the ignore list and picks the trackers due by their
             # own schedule.
-            self._poll_candidates = devices_to_poll
+            self._poll_candidates = self._with_cached_names(devices_to_poll)
             self._async_rearm_poll_wake()
 
             # 4) Build data snapshot for devices visible to the user (ignore-filter applied)
-            visible_devices = [
-                dev for dev in filtered_devices if dev["id"] not in ignored
-            ]
-            # Filled in a copy: the stored list must keep showing which devices
-            # it left without a name.
-            for index, dev in enumerate(visible_devices):
-                cached_name = name_cache.get(dev["id"])
-                name = dev.get("name")
-                if cached_name and (not isinstance(name, str) or not name.strip()):
-                    visible_devices[index] = {**dev, "name": cached_name}
+            visible_devices = self._with_cached_names(
+                [dev for dev in filtered_devices if dev["id"] not in ignored]
+            )
             self._refresh_subentry_index(visible_devices)
             snapshot = await self._async_build_device_snapshot_with_fallbacks(
                 visible_devices
@@ -2166,6 +2159,24 @@ class PollingOperations(_MixinBase):
     def _poll_start_offset(self) -> float:
         """Return the start offset of this account in seconds, 0.0 without one."""
         return finite_or_none(getattr(self, "_poll_start_offset_s", 0.0)) or 0.0
+
+    def _with_cached_names(self, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Return the list rows, each nameless one as a copy with its cached name.
+
+        A copy, because the stored list must keep showing which devices it left
+        without a name. Whoever shows a list row or names it in a request or a
+        log line takes it from here.
+        """
+        name_cache = self._ensure_device_name_cache()
+        named: list[dict[str, Any]] = []
+        for row in rows:
+            name = row.get("name")
+            cached_name = name_cache.get(row.get("id", ""))
+            if cached_name and (not isinstance(name, str) or not name.strip()):
+                named.append({**row, "name": cached_name})
+            else:
+                named.append(row)
+        return named
 
     def _live_poll_candidates(self) -> list[dict[str, Any]]:
         """Return the stored candidates still enabled and not ignored now.
@@ -4295,7 +4306,7 @@ class PollingOperations(_MixinBase):
                     if d.get("id") not in ignored
                 ]
                 end_snapshot = self._build_snapshot_from_cache(
-                    visible_devices, wall_now=time.time()
+                    self._with_cached_names(visible_devices), wall_now=time.time()
                 )
                 # Not ``async_set_updated_data``: it cancels the 60 s tick and
                 # schedules it from now. Cycles that end less than a tick apart

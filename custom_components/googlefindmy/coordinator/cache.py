@@ -1436,13 +1436,13 @@ def _is_fused_report(coord: Any, device_id: str, identity: str | None) -> bool:
     return identity in (fused.get(device_id) or ())
 
 
-def _list_names_device(coord: Any, device_id: str) -> bool:
-    """Return True if the last device list gives *device_id* a name."""
+def _listed_name(coord: Any, device_id: str) -> str | None:
+    """Return the name the last device list gives *device_id*, or ``None``."""
     for row in getattr(coord, "_last_device_list", None) or ():
         if row.get("id") == device_id:
             name = row.get("name")
-            return isinstance(name, str) and bool(name.strip())
-    return False
+            return name if isinstance(name, str) and name.strip() else None
+    return None
 
 
 def _book_fused_report(coord: Any, device_id: str, identity: str | None) -> None:
@@ -2383,17 +2383,18 @@ class CacheOperations(_MixinBase):
         ):
             reference_step = {"mode": "keep"}
 
-        # Keep name cache up-to-date. The name of a locate answer fills it only
-        # for a device the last list gives no name.
+        # Keep name cache up-to-date. The name of a locate answer counts only for
+        # a device the last list gives no name; otherwise the row is stored with
+        # the name of the list, because an answer may still carry the old one
+        # after a rename.
+        listed_name = _listed_name(self, device_id)
+        if listed_name is not None:
+            slot["name"] = listed_name
         name_cache_fn = getattr(self, "_ensure_device_name_cache", None)
         if callable(name_cache_fn):
             name_cache = name_cache_fn()
             name = slot.get("name")
-            if (
-                isinstance(name, str)
-                and name
-                and not _list_names_device(self, device_id)
-            ):
+            if isinstance(name, str) and name:
                 name_cache[device_id] = name
 
         self._device_location_data[device_id] = slot
@@ -2567,10 +2568,15 @@ class CacheOperations(_MixinBase):
             # Create propagated location
             propagated = dict(location)
             propagated["_propagated_from"] = source_device_id
+            # The position is shared, the name is not.
+            propagated.pop("name", None)
 
             # Merge with target's metadata
             merged = _merge_cache_row_impl(target_cache, propagated)
             merged["last_updated"] = time.time()
+            target_name = _listed_name(self, target_id)
+            if target_name is not None:
+                merged["name"] = target_name
 
             self._device_location_data[target_id] = merged
             _copy_reference_fix(self, source_device_id, target_id)

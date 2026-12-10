@@ -459,7 +459,7 @@ further away) stays an overlap of the row and is fused, because the row frame de
 `_advance_reference_fix`; a reliable unaveraged row replaces it and any other clears it, an averaged row keeps the better raw
 fix, a repeat, a pass-through without a radius that overlaps the fix, or a report whose geometry the merge discards (FUSION-INV-20) leaves it alone, and so does a row that carries older geometry under a new stamp (FUSION-INV-21); the FIX #155 shortcut and a radiusless
 jump beyond the fix follow the general rule). Without one the row judges, as before, by the age of its geometry (`position_seen`, FUSION-INV-21): after a restart, on the first fix, once the fix is older than
-`stale_threshold`, for a trusted row (which clears it), behind an estimated row (FUSION-INV-22), after `prime_device_location_cache` and after `purge_device`. Shared
+`stale_threshold`, for a trusted row (which clears it), behind an estimated row (FUSION-INV-22), after `prime_device_location_cache`, after `purge_device` and after a dropped push for an id the account does not know (`_forget_device_positions`). Shared
 devices that adopt a row adopt its reference fix (`_copy_reference_fix`). Release (`_reference_released`): while the published
 row lies more than `FUSION_REFERENCE_RELEASE_K` times the raw radius of the fix plus `FUSION_MAX_SHIFT_M` away from it, the row
 judges, because the aged fusion has followed the tracker away and judging against the old fix would hold back the very reports it
