@@ -246,11 +246,13 @@ async def test_dropped_push_leaves_no_position_and_no_name(
     coord._last_device_list = [{"id": "tag-known", "name": None}]
     coord._device_coarse_fix = {}
     coord._device_outlier_hold = {}
+    coord._device_reference_fix = {}
     stores = (
         coord._device_last_good_location,
         coord._round_trip_anchors,
         coord._device_coarse_fix,
         coord._device_outlier_hold,
+        coord._device_reference_fix,
     )
     for device_id in ("tag-unknown", "tag-known"):
         coord.update_device_cache(
