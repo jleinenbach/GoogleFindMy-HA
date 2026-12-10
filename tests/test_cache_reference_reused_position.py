@@ -4,7 +4,7 @@
 A poll or manual-locate answer that only names a place (``semantic_name``)
 gets the cached row's coordinates and radius copied in before the fusion runs:
 either as the semantic-only fallback (``should_preserve_previous_coordinates``
-on the poll path, its ``setdefault`` twin on the locate path) or by the Google
+on the poll path, its twin on the locate path) or by the Google
 Home filter when it keeps the previous precise fix inside the home zone. The
 report then looks like a fresh measurement at the old place, and the reference
 fix behind the row was renewed with the answer's stamp, so a precise fix could

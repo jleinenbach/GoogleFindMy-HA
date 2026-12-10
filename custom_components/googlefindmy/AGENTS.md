@@ -499,8 +499,8 @@ predecessor is in. That row, not the raw report, is judged: where the circles ov
 inside the zone, and holding it then would publish an exit at the timeout that the fusion never made. The raw report must
 also be out of the zone by its own radius, because the timeout publishes it: a narrower fused radius alone would hold a report
 that, released, still lies inside and is marked unconfirmed without any exit. The device's own reports, trusted rows and
-substituted radii are never held. The next report of the device with a position of its own (not a copied one, FUSION-INV-21)
-resolves the hold after it has committed (`_settle_outlier_hold`): outside the zone as well confirms the departure, back inside discards the held report,
+substituted radii are never held. The next report of the device with a position of its own (not a copied one, and not one stamped no later than the
+measurement the row shows, FUSION-INV-21) resolves the hold after it has committed (`_settle_outlier_hold`): outside the zone as well confirms the departure, back inside discards the held report,
 again judged by the row that report publishes.
 The predecessor it is judged against is the reference fix, not the aged row (FUSION-INV-15), while the row lies near it
 (FUSION-INV-17: the fix rests while the row is more than `FUSION_REFERENCE_RELEASE_K` of its radii plus `FUSION_MAX_SHIFT_M` away and judges again once it returns);

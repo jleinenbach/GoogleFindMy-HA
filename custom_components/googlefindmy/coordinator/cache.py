@@ -1182,8 +1182,9 @@ def _outlier_hold_intercepts(
     if not exempt and _is_repeat_of_held_report(entry, report_id, seen):
         _LOGGER.debug("Outlier hold: repeat of the held report for %s", device_id)
         return True
-    # Any further report of this device resolves its hold, own or foreign, of
-    # any accuracy, and is never held itself. The marker is applied only after
+    # A further report of this device (later than the measurement the row shows,
+    # see below; one without a stamp counts too) resolves its hold, own or
+    # foreign, of any accuracy, and is never held itself. The marker is applied only after
     # the commit in ``update_device_cache``: a report the significance gate
     # drops resolves nothing.
     if entry is not None and entry.get("state") == _HOLD_HELD:
