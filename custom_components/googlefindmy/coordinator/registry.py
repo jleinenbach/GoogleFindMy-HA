@@ -147,7 +147,7 @@ _LOGGER = logging.getLogger(__name__)
 
 
 def _device_name_source(
-    row: Mapping[str, Any], name_cache: Mapping[str, str], *, include_model: bool
+    row: Mapping[str, Any], name_cache: Mapping[Any, str], *, include_model: bool
 ) -> str | None:
     """Return the name Google gives a device row, or ``None``.
 

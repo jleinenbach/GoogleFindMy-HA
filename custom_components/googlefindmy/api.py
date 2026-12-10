@@ -2313,8 +2313,8 @@ class GoogleFindMyAPI:
         ``NOT_SENT``. The cancel key is the request UUID, the classification is
         the same ladder as for trackers.
         """
-        # A phone listed without a canonical ID rings through action 1 with its
-        # Android ID, after the readiness gate. Everything after
+        # A device on the phone route (``_sound_path``) rings through action 1
+        # with its Android ID, after the readiness gate. Everything after
         # the submit call -- classification, cancel key -- is shared.
         phone_target: tuple[int, str, str] | None = None
         path = self._sound_path(device_id)

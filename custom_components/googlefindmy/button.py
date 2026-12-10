@@ -181,7 +181,7 @@ REGENERATE_ADM_TOKEN_DESCRIPTION = ButtonEntityDescription(
 _SOUND_BUTTON_ACTIONS: tuple[str, str] = ("play_sound", "stop_sound")
 
 
-def _sound_buttons_wanted(coordinator: Any, device_id: str) -> bool:
+def _sound_buttons_wanted(coordinator: GoogleFindMyCoordinator, device_id: str) -> bool:
     """Return True when the device reports a complete sound pair."""
     return coordinator.sound_pair_state(device_id) == "complete"
 

@@ -685,23 +685,28 @@ during device registration to tell Google the ring key. No code exists to use th
 key for direct BLE GATT writes. The BLE ring protocol was independently attempted by
 community members in GitHub Issue #66.
 
-### Phones without a canonical ID (phone actions 1 and 5)
+### Phone actions 1 and 5
 
 Some phones appear in the device list without a canonical ID. The integration
 gives them a row id `aphone-…` and reaches them by their Android ID instead of
 the SPOT path above. Ring and stop then use phone actions, not
 `startSound`/`stopSound` (31/32); on one phone, action 1 was measured to ring
-and action 5 was observed to stop the ring:
+and action 5 was observed to stop the ring. A phone with a canonical ID takes
+these actions too when its entry reports both of them and the list gives it a
+phone target (that needs action 4, locate, in the same entry); otherwise it takes
+31/32 like a tracker. Such a phone uses the phone column below, except that the
+coordinator still treats its row like a tracker's: it has a Ring entity, and the
+ring-start hold applies to its stop.
 
-| Aspect | Tracker / phone with canonical ID | Phone without canonical ID |
-|--------|-----------------------------------|----------------------------|
+| Aspect | Tracker actions (31/32) | Phone without canonical ID (1/5) |
+|--------|-------------------------|----------------------------------|
 | Ring | action 31 `startSound`, scope `device.canonicId` | phone action 1, empty message, scope field 1 = Android ID, type ANDROID |
 | Stop | action 32 `stopSound`, fresh request UUID per stop (the play UUID stays internal) | phone action 5, empty message, fresh request UUID, no cancel key |
 | Stop outcome | device-scoped: an accepted stop is `CANCELLED` | device-scoped: an accepted stop is `CANCELLED` |
 | Ring events | `ring_start_confirmed` and `stop_reached_tracker` from push 3 (IRR-CA-RING-EVENTS-NOT-STATE) | none: phone rows have no ring sessions and no Ring entity (`event.py`, `is_phone_id`) |
 | Ring-start hold | push 3 + `STOP_SOUND_DELAY_AFTER_RING_START_S`, at most `STOP_SOUND_RING_START_WAIT_MAX_S`, for our own fresh accepted play | not applied |
 | Retries | `NOVA_MAX_RETRIES` | none for 408, 429, 5xx and network failures (`max_retries=0`); after a 401 one token refresh and one resend (`max_auth_resends=1`), no wait longer than 9 s for a refresh elsewhere |
-| Capability | the complete pair of actions 31 and 32 from `supportedActions`, never optimistic | `can_ring` (action 1) and `can_stop_ring` (action 5) from `supportedActions`, never optimistic |
+| Capability | the complete pair of actions 31 and 32 from `supportedActions`, never optimistic | the complete pair of actions 1 and 5 from `supportedActions`, never optimistic |
 | Before the POST | the action token | readiness gate of the entry's push channel (`async_ensure_phone_channel`); not ready means `NOT_SENT` |
 
 What stays the same: the classification (`SoundDispatchOutcome`, the same

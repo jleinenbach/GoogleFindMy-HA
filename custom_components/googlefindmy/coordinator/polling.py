@@ -1993,12 +1993,13 @@ class PollingOperations(_MixinBase):
             visible_devices = [
                 dev for dev in filtered_devices if dev["id"] not in ignored
             ]
-            for dev in visible_devices:
-                dev_id = dev["id"]
-                cached_name = name_cache.get(dev_id)
+            # Filled in a copy: the stored list must keep showing which devices
+            # it left without a name.
+            for index, dev in enumerate(visible_devices):
+                cached_name = name_cache.get(dev["id"])
                 name = dev.get("name")
                 if cached_name and (not isinstance(name, str) or not name.strip()):
-                    dev["name"] = cached_name
+                    visible_devices[index] = {**dev, "name": cached_name}
             self._refresh_subentry_index(visible_devices)
             snapshot = await self._async_build_device_snapshot_with_fallbacks(
                 visible_devices

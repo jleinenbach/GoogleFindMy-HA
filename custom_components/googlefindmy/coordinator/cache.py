@@ -1436,6 +1436,15 @@ def _is_fused_report(coord: Any, device_id: str, identity: str | None) -> bool:
     return identity in (fused.get(device_id) or ())
 
 
+def _list_names_device(coord: Any, device_id: str) -> bool:
+    """Return True if the last device list gives *device_id* a name."""
+    for row in getattr(coord, "_last_device_list", None) or ():
+        if row.get("id") == device_id:
+            name = row.get("name")
+            return isinstance(name, str) and bool(name.strip())
+    return False
+
+
 def _book_fused_report(coord: Any, device_id: str, identity: str | None) -> None:
     """Remember that *identity* is now part of *device_id*'s cached row.
 
@@ -2374,12 +2383,17 @@ class CacheOperations(_MixinBase):
         ):
             reference_step = {"mode": "keep"}
 
-        # Keep name cache up-to-date
+        # Keep name cache up-to-date. The name of a locate answer fills it only
+        # for a device the last list gives no name.
         name_cache_fn = getattr(self, "_ensure_device_name_cache", None)
         if callable(name_cache_fn):
             name_cache = name_cache_fn()
             name = slot.get("name")
-            if isinstance(name, str) and name:
+            if (
+                isinstance(name, str)
+                and name
+                and not _list_names_device(self, device_id)
+            ):
                 name_cache[device_id] = name
 
         self._device_location_data[device_id] = slot

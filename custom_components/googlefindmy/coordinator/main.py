@@ -2414,7 +2414,13 @@ class GoogleFindMyCoordinator(
             return False
 
         if isinstance(cached, Mapping):
+            # The name in the cached row comes from a locate answer and may be
+            # older than a rename; the name of the device list wins. The base
+            # entry carries the id where the list gave no name.
+            listed_name = entry.get("name")
             entry.update(cached)
+            if listed_name and listed_name != dev_id:
+                entry["name"] = listed_name
         else:
             entry.update({"status": "Anchor metadata cached"})
 
@@ -3255,11 +3261,12 @@ class GoogleFindMyCoordinator(
         return counts.since
 
     def _forget_device_positions(self, device_id: str) -> None:
-        """Drop every position kept for ``device_id`` and the name it came with.
+        """Drop every position kept for ``device_id`` and its cached name.
 
         Shared by ``purge_device`` (the device was deleted) and ``push_updated``
         (the push names a device this account does not list): both must leave no
-        position behind in any of the stores a location report writes. The
+        coordinates behind. Counters and timestamps of past reports carry none
+        and stay for ``push_updated``; ``purge_device`` clears them itself. The
         other stores are read defensively because some are created lazily.
         """
         self._device_location_data.pop(device_id, None)
@@ -3501,7 +3508,8 @@ class GoogleFindMyCoordinator(
         # name; its pushed location is dropped instead, from every store the
         # report wrote, as ``purge_device`` does. A registered device may be
         # missing from one incomplete list only: it loses the pushed row and its
-        # fused identities, but keeps its name and its last good position.
+        # fused identities, but keeps its name and the last-good store (which a
+        # reliable pushed fix has already advanced).
         dropped_ids = [d for d in ids if d not in known_ids]
         registered_ids = self._registered_device_ids() if dropped_ids else set()
         fused_reports = getattr(self, "_fused_report_ids", None) or {}

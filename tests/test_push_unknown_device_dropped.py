@@ -243,7 +243,7 @@ async def test_dropped_push_leaves_no_position_and_no_name(
     """Every store a location report writes is emptied, not only the row."""
     coord, _published = _coordinator(loop)
     coord.increment_stat = Mock()
-    coord._last_device_list = [{"id": "tag-known", "name": "Keys"}]
+    coord._last_device_list = [{"id": "tag-known", "name": None}]
     coord._device_coarse_fix = {}
     coord._device_outlier_hold = {}
     stores = (
@@ -332,3 +332,80 @@ async def test_registry_device_of_another_domain_makes_no_id_known(
         )
 
     assert coord._push_known_ids() == {"tag-registered"}
+
+
+@pytest.mark.asyncio
+async def test_list_name_wins_over_the_name_of_a_locate_answer(
+    loop: asyncio.AbstractEventLoop,
+) -> None:
+    """After a rename the stored answer still names the old one; the list wins."""
+    coord, published = _coordinator(loop)
+    coord.increment_stat = Mock()
+    listed = {"id": "tag-known", "name": "New name"}
+    coord._last_device_list = [listed]
+    coord._ensure_device_name_cache()["tag-known"] = "New name"
+    coord.update_device_cache(
+        "tag-known",
+        {**_location("tag-known"), "last_seen": time.time(), "name": "Old name"},
+    )
+
+    (row,) = coord._build_snapshot_from_cache([listed], wall_now=time.time())
+    assert row["name"] == "New name"
+    assert row["latitude"] == 48.0
+
+    coord.push_updated(["tag-known"])
+    (pushed,) = published[-1]
+    assert pushed["name"] == "New name"
+    assert coord._ensure_device_name_cache()["tag-known"] == "New name"
+
+
+@pytest.mark.asyncio
+async def test_answer_names_a_device_the_list_leaves_nameless(
+    loop: asyncio.AbstractEventLoop,
+) -> None:
+    coord, published = _coordinator(loop)
+    coord.increment_stat = Mock()
+    coord._last_device_list = [{"id": "tag-known", "name": " "}]
+    for seen, name in enumerate(("First", "Second")):
+        coord.update_device_cache(
+            "tag-known",
+            {
+                **_location("tag-known"),
+                "last_seen": time.time() - 100 + seen,
+                "name": name,
+            },
+        )
+        assert coord._ensure_device_name_cache()["tag-known"] == name
+        (row,) = coord._build_snapshot_from_cache(
+            [{"id": "tag-known", "name": None}], wall_now=time.time()
+        )
+        assert row["name"] == name
+        coord.push_updated(["tag-known"])
+        assert published[-1][0]["name"] == name
+
+
+@pytest.mark.asyncio
+async def test_stored_list_keeps_showing_which_devices_have_no_name(
+    loop: asyncio.AbstractEventLoop,
+) -> None:
+    """The snapshot gets the cached name; the stored list row stays nameless."""
+    coord, _published = _coordinator(loop)
+    coord._schedule_stats_persist = Mock()
+    coord.api.async_get_basic_device_list = AsyncMock(
+        return_value=[{"id": "dev-1", "name": None}]
+    )
+    coord.api.is_push_ready = lambda: True
+    build = AsyncMock(return_value=[])
+    coord._async_build_device_snapshot_with_fallbacks = build
+    coord._async_start_poll_cycle = AsyncMock()
+    coord._ensure_registry_for_devices = lambda *_args, **_kwargs: 0
+    coord._schedule_short_retry = lambda *_args, **_kwargs: None
+    coord._is_fcm_ready_soft = lambda: True
+    coord._ensure_device_name_cache()["dev-1"] = "From an answer"
+
+    await coord._async_update_data()
+
+    assert build.await_args is not None
+    (visible,) = build.await_args.args
+    assert [row["name"] for row in visible] == ["From an answer"]
+    assert [row["name"] for row in coord._last_device_list] == [None]

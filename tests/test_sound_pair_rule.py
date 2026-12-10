@@ -88,12 +88,7 @@ def test_misses_reset_when_a_sound_action_returns() -> None:
     assert reset.remove == ()
 
 
-@pytest.mark.parametrize(
-    "reason", [pytest.param("skip_reason"), pytest.param("dropped_candidates")]
-)
-def test_misses_unchanged_without_a_counting_list(reason: str) -> None:
-    # Both reasons reach the rule the same way: the list does not count.
-    del reason
+def test_misses_unchanged_without_a_counting_list() -> None:
     plan = _plan()
     result = plan({"buds": 1}, {"buds": (30,)}, list_counts=False, required=2)
     assert result.misses == {"buds": 1}

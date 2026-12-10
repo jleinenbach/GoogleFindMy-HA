@@ -1419,11 +1419,12 @@ class LocateOperations(_MixinBase):
         if is_phone_id(device_id) and (
             can_ring is False or (can_ring is not True and self._sound_actions_known())
         ):
-            # A phone row without action 1 cannot ring, and a phone the current
-            # list does not describe is not guessed at; waiting changes neither.
+            # A phone row without the pair of actions 1 and 5 gets no ring, and a
+            # phone the current list does not describe is not guessed at; waiting
+            # changes neither.
             _LOGGER.warning(
-                "Play Sound was refused: the phone does not report the ring "
-                "action. Waiting will not change this."
+                "Play Sound was refused: the phone does not report both the ring "
+                "and the stop-ring action. Waiting will not change this."
             )
             return PlaySoundOutcome.FAILED
         if can_ring is False:
