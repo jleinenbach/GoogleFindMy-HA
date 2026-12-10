@@ -719,6 +719,24 @@ async def test_coordinator_refuses_ring_and_stop_without_the_actions(
     assert wire.payloads == []
 
 
+async def test_phone_stop_without_a_device_list_is_suppressed(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """After a failed list fetch the phone's actions are unknown, not missing."""
+    wire = _Wire()
+    _install_wire(monkeypatch, wire)
+    coordinator = _coordinator(_api(monkeypatch, _Receiver()))
+    cast(Any, coordinator)._sound_actions_valid = False
+
+    with caplog.at_level(logging.DEBUG):
+        outcome = await coordinator.async_stop_sound(_PHONE)
+
+    assert outcome is StopSoundOutcome.SUPPRESSED
+    assert wire.payloads == []
+    assert "no current device list" in caplog.text
+    assert "does not report the stop-ring" not in caplog.text
+
+
 async def test_stop_button_follows_the_sound_pair(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

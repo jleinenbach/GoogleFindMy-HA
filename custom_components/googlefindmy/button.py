@@ -116,17 +116,14 @@ def _subentry_type(subentry: Any | None) -> str | None:
 
 
 def _derive_device_label(device: dict[str, Any]) -> str | None:
-    """Return a stable device label without mutating the coordinator snapshot."""
+    """Return the device's name, or ``None`` when Google lists none.
+
+    Never the id: ``device_info`` would send it to the registry as the name.
+    """
 
     name = device.get("name")
     if isinstance(name, str):
         stripped = name.strip()
-        if stripped:
-            return stripped
-
-    fallback = device.get("device_id") or device.get("id")
-    if isinstance(fallback, str):
-        stripped = fallback.strip()
         if stripped:
             return stripped
 

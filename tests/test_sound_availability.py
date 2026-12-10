@@ -1,11 +1,12 @@
 # tests/test_sound_availability.py
 """Availability of Play and Stop under the sound pair rule.
 
-The coordinator reads the actions of a list that counts (``_sound_actions_valid``,
-the same rule as the stale-device removal) and offers Play and Stop only for a
-complete pair. Half a pair, an empty or unparsable action list, a fetch that
-raises and a list with a skip reason all leave the buttons unavailable. The
-push cooldown blocks Play but not Stop. Every value here is synthetic.
+The coordinator reads the actions of a fetched list that is not empty
+(``_sound_actions_valid``) and offers Play and Stop only for a complete pair.
+Half a pair, an empty or unparsable action list, a fetch that raises and an
+empty answer leave the buttons unavailable. An entry without a usable id does
+not touch the other devices, and a running fetch changes nothing. The push
+cooldown blocks Play but not Stop. Every value here is synthetic.
 
 The poll harness (``_DummyAPI`` to ``_coordinator``) is taken over from
 ``tests/test_device_tracker_entity_picture.py``: test modules do not import
@@ -17,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import importlib
 import time
+from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock, Mock
@@ -187,9 +189,12 @@ class _DummyAPI:
         self.fcm: Any | None = None
         self.list_calls = 0
         self.push_ready = True
+        self.during_fetch: Callable[[], None] | None = None
 
     async def async_get_basic_device_list(self) -> list[dict[str, Any]]:
         self.list_calls += 1
+        if self.during_fetch is not None:
+            self.during_fetch()
         if self.error is not None:
             raise self.error
         return [dict(row) for row in self.device_list]
@@ -303,17 +308,55 @@ async def test_failed_list_fetch_makes_sound_unknown(
 
 
 @pytest.mark.asyncio
-async def test_dropped_candidates_make_sound_unknown(
-    poll_coordinator: _DummyAPI,
+@pytest.mark.parametrize("reason", ["dropped_candidates", "canonicless_warn"])
+async def test_entry_without_id_keeps_the_sound_of_the_other_devices(
+    poll_coordinator: _DummyAPI, reason: str
 ) -> None:
+    """One permanently incomplete entry must not silence the whole account."""
     api = poll_coordinator
     coord = _coordinator()
-    api.device_list = [*_rows(_tracker("cid-tag", (31, 32))), {"id": "", "name": "?"}]
+    api.device_list = _rows(_tracker("cid-tag", (31, 32)))
+    if reason == "dropped_candidates":
+        api.device_list.append({"id": "", "name": "?"})
+    else:
+        coord._refresh_canonicless_drop_stats = lambda _entry_id: (
+            coord.stats.__setitem__("canonicless_drop_warn", 1)
+        )
+
+    for _ in range(3):
+        await _refetch(coord)
+        assert coord.sound_pair_state("cid-tag") == "complete"
+        assert coord.can_play_sound("cid-tag") is True
+        assert coord.can_stop_sound("cid-tag") is True
+
+
+@pytest.mark.asyncio
+async def test_running_fetch_keeps_play_and_stop(poll_coordinator: _DummyAPI) -> None:
+    api = poll_coordinator
+    coord = _coordinator()
+    api.device_list = _rows(_tracker("cid-tag", (31, 32)))
     await coord._async_update_data()
 
-    assert coord.can_stop_sound("cid-tag") is False
-    assert coord.can_play_sound("cid-tag") is False
+    seen: list[tuple[bool, bool]] = []
+    api.during_fetch = lambda: seen.append(
+        (coord.can_play_sound("cid-tag"), coord.can_stop_sound("cid-tag"))
+    )
+    await _refetch(coord)
+
+    assert seen == [(True, True)]
+
+
+@pytest.mark.asyncio
+async def test_empty_answer_makes_sound_unknown(poll_coordinator: _DummyAPI) -> None:
+    api = poll_coordinator
+    coord = _coordinator()
+    api.device_list = _rows(_tracker("cid-tag", (31, 32)))
+    await coord._async_update_data()
+    api.device_list = []
+    await _refetch(coord)
+
     assert coord.sound_pair_state("cid-tag") == "unknown"
+    assert coord.can_stop_sound("cid-tag") is False
 
 
 @pytest.mark.asyncio

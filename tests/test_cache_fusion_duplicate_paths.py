@@ -636,7 +636,9 @@ _ROW_WRITERS = {
     ("coordinator/main.py", "__init__"): (
         "creates the empty cache, before the ring exists"
     ),
-    ("coordinator/main.py", "purge_device"): "removes the row and forgets the ring",
+    ("coordinator/main.py", "_forget_device_positions"): (
+        "removes the row and forgets the ring"
+    ),
     ("coordinator/main.py", "push_updated"): (
         "drops the row of an unlisted push and forgets the ring"
     ),

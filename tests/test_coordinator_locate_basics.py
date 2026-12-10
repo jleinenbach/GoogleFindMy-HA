@@ -742,11 +742,11 @@ class TestAsyncPlaySoundGating:
         assert "Jens keyring" not in caplog.text
 
     async def test_an_active_push_cooldown_suppresses(self, coord: LocateStub) -> None:
-        """The transient half of the same gate, and the only source of SUPPRESSED.
+        """The push cooldown, one of the two sources of SUPPRESSED.
 
         No answer from ``api.py`` can produce SUPPRESSED (see
-        ``PLAY_OUTCOME_CASES``); this branch is the whole of it, so without this
-        test the member could be removed and the suite would stay green.
+        ``PLAY_OUTCOME_CASES``); the other source is a missing device list
+        (``test_a_missing_device_list_suppresses_and_names_its_cause``).
 
         The device reports a complete pair, so the pair rule passes and the
         push cooldown is what declines the play: since the sound pair rule
@@ -762,6 +762,45 @@ class TestAsyncPlaySoundGating:
 
         assert outcome is PlaySoundOutcome.SUPPRESSED
         coord.api.async_play_sound.assert_not_called()
+
+    @pytest.mark.parametrize("device_id", ["dev-1", "aphone-" + "0" * 32])
+    @pytest.mark.parametrize("caps", [None, {"can_ring": True}])
+    async def test_a_missing_device_list_suppresses_and_names_its_cause(
+        self,
+        coord: LocateStub,
+        caplog: pytest.LogCaptureFixture,
+        device_id: str,
+        caps: dict[str, Any] | None,
+    ) -> None:
+        """Without a current list the cause is the list, never a push cooldown."""
+
+        if caps is not None:
+            coord._device_caps[device_id] = caps
+        coord._sound_actions_valid = False
+        with caplog.at_level(logging.DEBUG):
+            outcome = await coord.async_play_sound(device_id)
+
+        assert outcome is PlaySoundOutcome.SUPPRESSED
+        coord.api.async_play_sound.assert_not_called()
+        assert "no current device list" in caplog.text
+        assert "cooldown" not in caplog.text
+        assert device_id not in caplog.text
+
+    async def test_a_listed_device_without_a_pair_is_a_failure(
+        self, coord: LocateStub, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A list that names no pair is permanent, also without a verdict."""
+
+        coord._device_caps["dev-1"] = {"supported_actions": (31,)}
+        coord._sound_actions_valid = True
+        with caplog.at_level(logging.DEBUG):
+            outcome = await coord.async_play_sound("dev-1")
+
+        assert outcome is PlaySoundOutcome.FAILED
+        coord.api.async_play_sound.assert_not_called()
+        assert "complete pair" in caplog.text
+        assert "cooldown" not in caplog.text
+        assert "dev-1" not in caplog.text
 
     async def test_success_stores_uuid(self, coord: LocateStub) -> None:
         _give_tracker_pair(coord)

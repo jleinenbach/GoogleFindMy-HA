@@ -502,7 +502,7 @@ async def test_no_sound_action_removes_buttons_after_two_lists(
 
 
 @pytest.mark.asyncio
-async def test_skipped_list_creates_and_removes_nothing(
+async def test_list_with_a_skip_reason_removes_nothing_and_still_creates(
     poll_api: list[_DummyAPI],
 ) -> None:
     hass = _make_hass(asyncio.get_running_loop())
@@ -514,8 +514,11 @@ async def test_skipped_list_creates_and_removes_nothing(
             _tracker("cid-buds", (30,)), _tracker("cid-tag", (31, 32)), _DROPPED
         )
 
+    # The entry without an id keeps the list from counting towards a removal.
     assert account.registered("cid-buds") == set(_ALL)
-    assert _added_actions(account, "cid-tag") == ["locate_device"]
+    assert account.coordinator._sound_button_misses == {}
+    # It says nothing about the other devices: their buttons follow their actions.
+    assert _added_actions(account, "cid-tag") == sorted(_ALL)
 
 
 @pytest.mark.asyncio

@@ -237,6 +237,70 @@ async def test_dropped_push_forgets_the_fused_reports_of_the_id(
 
 
 @pytest.mark.asyncio
+async def test_dropped_push_leaves_no_position_and_no_name(
+    loop: asyncio.AbstractEventLoop,
+) -> None:
+    """Every store a location report writes is emptied, not only the row."""
+    coord, _published = _coordinator(loop)
+    coord.increment_stat = Mock()
+    coord._last_device_list = [{"id": "tag-known", "name": "Keys"}]
+    coord._device_coarse_fix = {}
+    coord._device_outlier_hold = {}
+    stores = (
+        coord._device_last_good_location,
+        coord._round_trip_anchors,
+        coord._device_coarse_fix,
+        coord._device_outlier_hold,
+    )
+    for device_id in ("tag-unknown", "tag-known"):
+        coord.update_device_cache(
+            device_id, {**_location(device_id), "last_seen": time.time(), "name": "Bag"}
+        )
+        assert coord._ensure_device_name_cache()[device_id] == "Bag"
+        assert device_id in coord._device_last_good_location
+        for store in stores[1:]:
+            store[device_id] = _location(device_id)
+
+    coord.push_updated(["tag-unknown"])
+
+    assert coord.get_display_location_data("tag-unknown") is None
+    assert "tag-unknown" not in coord._ensure_device_name_cache()
+    assert coord._ensure_device_name_cache()["tag-known"] == "Bag"
+    for store in stores:
+        assert set(store) == {"tag-known"}
+
+
+@pytest.mark.asyncio
+async def test_registered_device_missing_from_one_list_keeps_its_last_good_position(
+    loop: asyncio.AbstractEventLoop,
+) -> None:
+    """An incomplete list must not cost an own device its name and last place."""
+    coord, published = _coordinator(loop)
+    coord.increment_stat = Mock()
+    coord._last_device_list = [{"id": "tag-known", "name": "Keys"}]
+    dr.async_get(coord.hass).async_get_or_create(
+        config_entry_id="entry-push",
+        identifiers={(DOMAIN, "entry-push:tag-registered")},
+        manufacturer="Google",
+        model="Tracker",
+        name="Bag",
+    )
+    coord.update_device_cache(
+        "tag-registered",
+        {**_location("tag-registered"), "last_seen": time.time(), "name": "Bag"},
+    )
+    coord._fused_report_ids = {"tag-registered": object(), "tag-known": object()}
+
+    coord.push_updated(["tag-registered"])
+
+    assert "tag-registered" not in _published_ids(published)
+    assert "tag-registered" not in coord._device_location_data
+    assert set(coord._fused_report_ids) == {"tag-known"}
+    assert "tag-registered" in coord._device_last_good_location
+    assert coord._ensure_device_name_cache()["tag-registered"] == "Bag"
+
+
+@pytest.mark.asyncio
 async def test_push_without_list_and_config_entry_is_dropped(
     loop: asyncio.AbstractEventLoop,
 ) -> None:

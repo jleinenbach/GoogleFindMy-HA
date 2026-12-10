@@ -11,11 +11,12 @@ placeholder. Every value here is synthetic.
 
 from __future__ import annotations
 
+import importlib
 import json
 from collections.abc import Callable
 from pathlib import Path
 from types import MappingProxyType, SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from homeassistant.config_entries import ConfigSubentry
@@ -29,7 +30,13 @@ from custom_components.googlefindmy.const import (
     TRACKER_SUBENTRY_KEY,
 )
 from custom_components.googlefindmy.coordinator import GoogleFindMyCoordinator
-from custom_components.googlefindmy.entity import GoogleFindMyDeviceEntity
+from custom_components.googlefindmy.coordinator.helpers.cache import (
+    build_base_snapshot_entry,
+)
+from custom_components.googlefindmy.entity import (
+    GoogleFindMyDeviceEntity,
+    GoogleFindMyEntity,
+)
 from custom_components.googlefindmy.NovaApi.ExecuteAction.LocateTracker import (
     decrypt_locations,
 )
@@ -241,3 +248,67 @@ def test_phone_model_never_becomes_name() -> None:
     assert created["model"] == _PHONE_MODEL
     assert created["name"] is None
     assert created["translation_key"] == _key_for()(rows[0].get("device_type"))
+
+
+def _label_sources() -> list[Any]:
+    from custom_components.googlefindmy import button, event, tracker_config_entities
+
+    return [
+        pytest.param(lambda row: row.get("name"), id="sensor"),
+        pytest.param(button._derive_device_label, id="button"),
+        pytest.param(event._derive_device_label, id="event"),
+        pytest.param(tracker_config_entities.derive_device_label, id="switch_number"),
+    ]
+
+
+@pytest.mark.parametrize("label_of", _label_sources())
+@pytest.mark.parametrize("through_snapshot", [True, False])
+def test_no_platform_sends_the_id_as_device_name(
+    label_of: Callable[[dict[str, Any]], str | None], through_snapshot: bool
+) -> None:
+    """The snapshot fills a missing name with the id; no platform passes it on."""
+    device_id = fastpair_wire.FAST_PAIR_ID
+    row: dict[str, Any] = {"id": device_id, "device_id": device_id, "name": None}
+    if through_snapshot:
+        row = build_base_snapshot_entry(row)
+        assert row["name"] == device_id
+    entity = _entity(row)
+    entity._fallback_label = label_of(row)
+
+    assert "name" not in _fields(entity.device_info)
+
+
+@pytest.mark.parametrize("label", ["button", "event", "tracker_config_entities"])
+def test_label_source_returns_only_names(label: str) -> None:
+    module = importlib.import_module(f"custom_components.googlefindmy.{label}")
+    derive = getattr(module, "derive_device_label", None) or module._derive_device_label
+
+    assert derive({"id": "dev-1", "device_id": "dev-1", "name": " Keys "}) == "Keys"
+    assert derive({"id": "dev-1", "device_id": "dev-1", "name": " "}) is None
+    assert derive({"id": "dev-1", "device_id": "dev-1"}) is None
+
+
+def test_label_refresh_never_writes_the_id_to_the_registry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Neither the refresh nor the direct sync of the sensors takes the id."""
+    written: list[str | None] = []
+    monkeypatch.setattr(
+        GoogleFindMyEntity,
+        "maybe_update_device_registry_name",
+        lambda _self, name: written.append(name),
+    )
+    device_id = fastpair_wire.FAST_PAIR_ID
+    entity = _entity({"id": device_id, "name": None})
+    answers = iter([device_id, fastpair_wire.FAST_PAIR_NAME])
+    cast(Any, entity.coordinator).get_device_label_in_subentry = lambda _key, _id: next(
+        answers
+    )
+
+    entity.refresh_device_label_from_coordinator()
+    entity.maybe_update_device_registry_name(device_id)
+    assert written == []
+    assert entity._device["name"] is None
+
+    entity.refresh_device_label_from_coordinator()
+    assert written == [fastpair_wire.FAST_PAIR_NAME]

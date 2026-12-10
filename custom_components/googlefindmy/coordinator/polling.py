@@ -1607,6 +1607,9 @@ class PollingOperations(_MixinBase):
             # devices left the account (stale-device rules S-R1, S-R2).
             fresh_list_ids: set[str] | None = None
             dropped_candidates = 0
+            # True only for a list fetched in this cycle without a skip reason:
+            # the only kind that may count towards removing sound buttons.
+            complete_list = False
             if use_cached_list:
                 filtered_devices = list(self._last_device_list)
                 self._set_api_status(ApiStatus.OK)
@@ -1621,10 +1624,14 @@ class PollingOperations(_MixinBase):
                 )
             else:
                 # 1) Fetch the lightweight FULL device list using the native async API.
-                # The sound actions of the stored list stop counting first: a
-                # fetch that raises leaves them unknown (sound pair rule).
-                self._sound_actions_valid = False
-                payload = await self.api.async_get_basic_device_list()
+                # A fetch that raises makes the reported sound actions unknown
+                # (sound pair rule). While it runs, the stored list stays the
+                # answer: Play and Stop must not drop out on every fetch.
+                try:
+                    payload = await self.api.async_get_basic_device_list()
+                except Exception:
+                    self._sound_actions_valid = False
+                    raise
 
                 # Mirror the decoder's per-poll canonicless drop tally (written by
                 # the main poll inside the fetch above) into the persisted stats.
@@ -1726,10 +1733,13 @@ class PollingOperations(_MixinBase):
                     # A listed id may be dropped and logged again later.
                     self._dropped_push_ids.difference_update(fresh_list_ids)
 
-                # The reported actions drive the sound buttons only when the
-                # list counts for the stale-device rules as well: fresh, not
-                # empty, complete.
-                self._sound_actions_valid = (
+                # The reported actions drive the sound buttons as soon as the
+                # list is fresh and not empty. An entry without a usable id says
+                # nothing about the actions of the other devices, so it does not
+                # make them unknown; it only keeps this list from counting
+                # towards a removal, as in the stale-device rules.
+                self._sound_actions_valid = bool(fresh_list_ids)
+                complete_list = (
                     stale_list_skip_reason(
                         self._entry_id(),
                         fresh_list_ids,
@@ -1889,7 +1899,7 @@ class PollingOperations(_MixinBase):
 
             # 2.7) Sound buttons of devices that report no sound action go
             # after STALE_REMOVAL_REQUIRED_MISSES counting lists in a row
-            # (sound pair rule). Only a list fetched in this cycle counts.
+            # (sound pair rule). Only a complete list fetched in this cycle counts.
             sound_misses = plan_sound_button_misses(
                 self._sound_button_misses,
                 {
@@ -1897,7 +1907,7 @@ class PollingOperations(_MixinBase):
                     for dev in filtered_devices
                     if dev["id"] not in ignored
                 },
-                list_counts=fresh_list_ids is not None and self._sound_actions_valid,
+                list_counts=complete_list,
                 required=STALE_REMOVAL_REQUIRED_MISSES,
             )
             self._sound_button_misses = sound_misses.misses

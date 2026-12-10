@@ -217,11 +217,12 @@ class StopSoundOutcome(StrEnum):
     SUPPRESSED = "suppressed"
     """Never sent, because this integration declined to send it.
 
-    Two causes: a push transport that is not ready yet, and the entry being
+    Three causes: a push transport that is not ready yet, the entry being
     unloaded or Home Assistant stopping while the stop was held back for the
-    ring start (AE-8). The command never reached the network, the condition is
-    local and transient, and the only useful advice is to retry shortly, once
-    the integration is back.
+    ring start (AE-8), and, for a phone listed without a canonical ID, no
+    current device list that reports its sound actions. The command never
+    reached the network, the condition is local and transient, and the only
+    useful advice is to retry shortly.
 
     "Never sent" alone does not qualify: ``SoundDispatchOutcome.NOT_SENT`` (the
     readiness gate let the command through, but no action token was to be had)
@@ -301,19 +302,17 @@ class PlaySoundOutcome(StrEnum):
     SUPPRESSED = "suppressed"
     """Never sent, because a local condition that clears itself said no.
 
-    Exactly one condition qualifies today, and it is narrower than "the gate
-    said no": an active push cooldown, reached only while this integration does
-    not yet know whether the device can ring at all. ``can_play_sound`` answers
-    a known capability first and never consults the cooldown for such a device,
-    and its remaining branches end optimistically -- an unknown device is waved
-    through, not suppressed. So the cooldown is the whole of it, it passes on
-    its own within ninety seconds, and "try again in a moment" is the whole of
-    the advice.
+    Two conditions qualify, and each ends without the user: a running push
+    cooldown on a device with a complete sound pair (it passes within ninety
+    seconds), and no current device list that reports the sound actions (before
+    the first list, after a failed fetch or an empty answer; the next list ends
+    it). "Try again in a moment" is the whole of the advice for both; the DEBUG
+    log names which one it was.
 
-    A device whose capability says it cannot ring does NOT qualify, however
-    local that verdict is: waiting never changes it. It is filed under
-    ``FAILED`` -- the dividing line is the remedy, not where the decision was
-    taken.
+    A device whose reported actions hold no complete sound pair does NOT
+    qualify, however local that verdict is: waiting never changes it. It is
+    filed under ``FAILED`` -- the dividing line is the remedy, not where the
+    decision was taken.
     """
 
     FAILED = "failed"

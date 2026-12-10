@@ -1224,7 +1224,7 @@ async def test_devices_without_a_string_id_get_no_switch(
 ) -> None:
     """Snapshot rows without a non-empty string ``id`` are skipped, not built.
 
-    A row with an id but without a name gets its label from the id.
+    A row with an id but without a name gets a switch, but never its id as label.
     """
     loop = asyncio.get_running_loop()
     hass = _make_hass(loop)
@@ -1250,7 +1250,10 @@ async def test_devices_without_a_string_id_get_no_switch(
         _edge_uid(entry.entry_id, _SUBENTRY_ID, dev_id) for dev_id in ("dev-a", "dev-d")
     }
     assert calls == [2]
-    assert {entity.device_label() for entity, _ in added} == {"Keys", "dev-d"}
+    assert {entity.device_label() for entity, _ in added} == {
+        "Keys",
+        "Google Find My Device",
+    }
 
 
 @pytest.mark.asyncio

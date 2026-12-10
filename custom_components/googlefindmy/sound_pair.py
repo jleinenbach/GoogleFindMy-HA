@@ -89,7 +89,7 @@ def plan_sound_button_misses(
 ) -> SoundMissPlan:
     """Count the lists in which a device reports no sound action.
 
-    Only a list that counts (fetched in this cycle, no skip reason) changes
+    Only a complete list (fetched in this cycle, no skip reason) changes
     anything; otherwise the counts stay and nothing is removed. A device that
     reports no action at all keeps its count, because an empty list says
     nothing. A device that reports actions but none of the sound actions

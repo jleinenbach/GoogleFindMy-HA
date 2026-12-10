@@ -515,22 +515,33 @@ class GoogleFindMyDeviceEntity(GoogleFindMyEntity):
         raise ValueError("Device dictionary is missing a string 'id'")
 
     def device_label(self) -> str:
-        """Return the best-available label for the device."""
+        """Return the best-available label for the device.
 
-        raw_name = self._device.get("name")
-        if isinstance(raw_name, str):
-            stripped = raw_name.strip()
-            if stripped:
+        The device id is never a label: ``device_info`` would send it to the
+        registry as the device name. The coordinator snapshot fills a missing
+        name with the id, so a name equal to the id counts as no name.
+        """
+
+        device_id = self._device.get("id")
+        for candidate in (self._device.get("name"), self._fallback_label):
+            if not isinstance(candidate, str):
+                continue
+            stripped = candidate.strip()
+            if stripped and stripped != device_id:
                 return stripped
 
-        if isinstance(self._fallback_label, str):
-            stripped = self._fallback_label.strip()
-            if stripped:
-                return stripped
-
-        # The device id is never a label: ``device_info`` would send it to the
-        # registry as the device name.
         return self._DEFAULT_DEVICE_LABEL
+
+    def maybe_update_device_registry_name(self, new_name: str | None) -> None:
+        """Sync the registry name, but never from the device id.
+
+        The coordinator snapshot fills a missing name with the id; written to
+        the registry it would replace the name the registry sync chose.
+        """
+
+        if new_name is not None and new_name.strip() == self._device.get("id"):
+            return
+        super().maybe_update_device_registry_name(new_name)
 
     def _resolve_absolute_base_url(self) -> str | None:
         """Return the Home Assistant base URL (prefers external, falls back to internal)."""
@@ -743,7 +754,8 @@ class GoogleFindMyDeviceEntity(GoogleFindMyEntity):
             )
             return
 
-        if new_name is None or not new_name.strip():
+        # The snapshot fills a missing name with the id; that is not a name.
+        if new_name is None or new_name.strip() in ("", device_id):
             return
         current = self._device.get("name")
         if current == new_name:
