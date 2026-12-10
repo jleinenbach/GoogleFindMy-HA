@@ -805,6 +805,19 @@ def _carry_position_seen(
     """
     if incoming.get("latitude") is None and incoming.get("longitude") is None:
         stamp = geometry_seen(existing) if merged.get("latitude") is not None else None
+        # The fallback radius of such an update describes nothing: the kept
+        # position keeps its own radius and the flag that says where that came
+        # from, or a precise fix would read as an estimate (FUSION-INV-19).
+        if (
+            merged.get("latitude") is not None
+            and incoming.get("accuracy_estimated") is True
+            and existing.get("accuracy") is not None
+        ):
+            merged["accuracy"] = existing["accuracy"]
+            if "accuracy_estimated" in existing:
+                merged["accuracy_estimated"] = existing["accuracy_estimated"]
+            else:
+                merged.pop("accuracy_estimated", None)
     else:
         stamp = incoming.get(POSITION_SEEN_KEY)
     if stamp is None or _normalize_epoch_seconds(stamp) == _normalize_epoch_seconds(

@@ -70,6 +70,7 @@ from .helpers.geo import (
     MIN_PHYSICAL_ACCURACY_M,
     OUTLIER_HOLD_STATES,
     OUTLIER_HOLD_TIMEOUT_S,
+    has_complete_position,
     is_reliable_fix,
     location_age_seconds,
     outlier_hold_criteria_met,
@@ -232,6 +233,23 @@ def _seen_gap_s(existing: Mapping[str, Any], new_data: Mapping[str, Any]) -> flo
     if existing_seen is None or new_seen is None:
         return 0.0
     return float(new_seen - existing_seen)
+def _drop_incomplete_position(slot: dict[str, Any]) -> bool:
+    """Take a broken position off ``slot``; return whether there was one.
+
+    A position is a pair: merged field by field, a single coordinate would mix
+    with the cached other one into a place nobody measured, and ``NaN`` would be
+    published as it is. Radius and height describe that position and go with it;
+    the rest of the report counts as an update without a position (FUSION-INV-19).
+    """
+    if slot.get("latitude") is None and slot.get("longitude") is None:
+        return False
+    if has_complete_position(slot):
+        return False
+    for key in ("latitude", "longitude", "accuracy", "accuracy_estimated", "altitude"):
+        slot.pop(key, None)
+    return True
+
+
 
 
 def _geometry_age(row: Mapping[str, Any] | None, now: float) -> float | None:
@@ -2075,6 +2093,9 @@ class CacheOperations(_MixinBase):
         # An unset proto3 field reads as 0 or b"" and is no value: drop it before
         # the keys are normalized (a default must not shadow a set camelCase twin)
         # and before the preservation loop, so that loop restores the cached value
+        if _drop_incomplete_position(slot):
+            self.increment_stat("invalid_coords")
+            _LOGGER.debug("Ignored an incomplete or invalid position: %s", device_id)
         # and the merge below cannot overwrite it.
         slot = drop_proto3_defaults(slot)
         slot = _normalize_metadata_keys(slot)

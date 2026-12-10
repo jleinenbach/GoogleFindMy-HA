@@ -422,6 +422,13 @@ def select_display_row(
     return None
 
 
+def has_complete_position(row: Mapping[str, Any]) -> bool:
+    """Return ``True`` when ``row`` names a point: two finite coordinates in range."""
+    lat = coerce_float(row.get("latitude"))
+    lon = coerce_float(row.get("longitude"))
+    return lat is not None and lon is not None and abs(lat) <= 90 and abs(lon) <= 180
+
+
 def is_reliable_fix(row: Mapping[str, Any] | None) -> bool:
     """Return ``True`` when ``row`` carries a *real* (non-estimated) accuracy.
 
