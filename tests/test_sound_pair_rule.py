@@ -18,6 +18,10 @@ from typing import Any
 import pytest
 
 from custom_components.googlefindmy import sound_pair
+from custom_components.googlefindmy.api import _sound_actions_by_id
+from custom_components.googlefindmy.coordinator.helpers.registry import (
+    stale_list_skip_reason,
+)
 from custom_components.googlefindmy.sound_pair import pair_state, sound_route
 
 
@@ -102,3 +106,38 @@ def test_misses_unchanged_for_empty_actions() -> None:
         result = plan({"buds": 1}, {"buds": empty}, list_counts=True, required=2)
         assert result.misses == {"buds": 1}
         assert result.remove == ()
+
+
+@pytest.mark.parametrize(
+    ("entry_id", "ids", "dropped", "canonicless", "expected"),
+    [
+        pytest.param("entry", {"tag"}, 0, 0, None, id="counts"),
+        pytest.param(None, {"tag"}, 0, 0, "no_fresh_list", id="no_entry"),
+        pytest.param("entry", None, 0, 0, "no_fresh_list", id="no_ids"),
+        pytest.param("entry", {"tag"}, 1, 1, "dropped_candidates", id="dropped"),
+        pytest.param("entry", {"tag"}, 0, 1, "canonicless_warn", id="canonicless"),
+    ],
+)
+def test_list_that_may_drive_the_sound_buttons(
+    entry_id: str | None,
+    ids: set[str] | None,
+    dropped: int,
+    canonicless: int,
+    expected: str | None,
+) -> None:
+    assert stale_list_skip_reason(entry_id, ids, dropped, canonicless) == expected
+
+
+def test_action_table_skips_rows_without_id_and_values_without_number() -> None:
+    rows: list[dict[str, Any]] = [
+        {"supported_actions": [1, 5]},
+        {"id": "", "supported_actions": [1, 5]},
+        {"id": 7, "supported_actions": [1, 5]},
+        {"id": "tag", "supported_actions": [31, True, "32", 32]},
+        {"id": "silent"},
+    ]
+
+    assert _sound_actions_by_id(rows) == {
+        "tag": frozenset({31, 32}),
+        "silent": frozenset(),
+    }

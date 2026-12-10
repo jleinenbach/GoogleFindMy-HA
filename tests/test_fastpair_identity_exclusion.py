@@ -87,3 +87,14 @@ def test_tracker_with_same_cache_shape_stays_a_candidate(
 
     assert [identity.canonical_id for identity in identities] == [_DEVICE_ID]
     assert identities[0].identity_key == _IDENTITY_KEY
+
+
+def test_tracker_stays_a_candidate_before_the_first_list(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    coordinator = _build_coordinator(monkeypatch, None)
+    coordinator._last_device_list = None
+
+    identities = coordinator.get_active_device_identities()
+
+    assert [identity.canonical_id for identity in identities] == [_DEVICE_ID]

@@ -234,3 +234,37 @@ async def test_dropped_push_forgets_the_fused_reports_of_the_id(
 
     assert "tag-unknown" not in coord._fused_report_ids
     assert coord._fused_report_ids["tag-known"] == ["report-2"]
+
+
+@pytest.mark.asyncio
+async def test_push_without_list_and_config_entry_is_dropped(
+    loop: asyncio.AbstractEventLoop,
+) -> None:
+    coord, _published = _coordinator(loop)
+    coord.config_entry = None
+    coord._device_location_data["tag-early"] = _location("tag-early")
+
+    coord.push_updated(["tag-early"])
+
+    assert "tag-early" not in coord._device_location_data
+
+
+@pytest.mark.asyncio
+async def test_registry_device_of_another_domain_makes_no_id_known(
+    loop: asyncio.AbstractEventLoop,
+) -> None:
+    coord, _published = _coordinator(loop)
+    registry = dr.async_get(coord.hass)
+    for identifier in (
+        ("other_domain", "entry-push:tag-foreign"),
+        (DOMAIN, "entry-push:tag-registered"),
+    ):
+        registry.async_get_or_create(
+            config_entry_id="entry-push",
+            identifiers={identifier},
+            manufacturer="Example",
+            model="Tracker",
+            name="Keys",
+        )
+
+    assert coord._push_known_ids() == {"tag-registered"}

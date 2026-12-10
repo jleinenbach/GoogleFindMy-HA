@@ -173,6 +173,34 @@ def test_malformed_fast_pair_block_keeps_the_list(field: str) -> None:
         assert fastpair_wire.FAST_PAIR_ID in ids
 
 
+def test_entry_without_identifier_block_is_no_fast_pair_entry() -> None:
+    assert decoder._is_fast_pair_entry(object()) is False
+
+
+def test_fast_pair_entry_without_record_keeps_its_row() -> None:
+    device = _entry()
+    device.ClearField("fastPairInformation")
+
+    assert decoder.fast_pair_record_of(device) is None
+    rows = _rows(device)
+    assert [row["id"] for row in rows] == [fastpair_wire.FAST_PAIR_ID]
+    assert rows[0]["identifier_type"] == "fastpair"
+    assert rows[0]["device_type"] is None
+
+
+def test_fast_pair_record_without_device_type_still_gives_the_model() -> None:
+    record = DeviceUpdate_pb2.DeviceMetadata.FastPairInformation()
+    record.information.deviceRegistration.model = "Example Model"
+    device = _entry()
+    device.fastPairInformation = record.SerializeToString()
+
+    rows = _rows(device)
+
+    assert [row["id"] for row in rows] == [fastpair_wire.FAST_PAIR_ID]
+    assert rows[0]["device_type"] is None
+    assert rows[0]["model"] == "Example Model"
+
+
 class _TokenCache:
     """A cache the API treats as a real token cache."""
 

@@ -33,9 +33,14 @@ import pytest
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from custom_components.googlefindmy import EntityRecoveryManager, button
-from custom_components.googlefindmy.const import DOMAIN, TRACKER_SUBENTRY_KEY
+from custom_components.googlefindmy.const import (
+    DOMAIN,
+    TRACKER_SUBENTRY_KEY,
+    sound_buttons_removed_signal,
+)
 from custom_components.googlefindmy.phone_identity import phone_id_from_android_id
 from custom_components.googlefindmy.ProtoDecoders import DeviceUpdate_pb2, decoder
 from tests.helpers.config_entries_stub import make_config_entry
@@ -283,6 +288,8 @@ async def _account(
             coro, name=name
         ),
     )
+    # ``make_config_entry`` replaces an empty id, so it is set here.
+    entry.entry_id = entry_id
     entry.async_on_unload = lambda _callback: None
 
     coord = GoogleFindMyCoordinator(hass, cache=_DummyCache())
@@ -571,6 +578,73 @@ async def test_buttons_return_with_the_same_entity_id(
         )
         for action in _SOUND
     } == old
+
+
+@pytest.mark.asyncio
+async def test_removal_without_registered_buttons_is_silent(
+    poll_api: list[_DummyAPI], caplog: pytest.LogCaptureFixture
+) -> None:
+    hass = _make_hass(asyncio.get_running_loop())
+    account = await _account(hass, poll_api)
+    caplog.set_level(logging.INFO, logger="custom_components.googlefindmy.button")
+    signal = sound_buttons_removed_signal(account.entry.entry_id)
+    sent: list[set[str]] = []
+    async_dispatcher_connect(hass, signal, lambda ids: sent.append(set(ids)))
+
+    await account.cycle(_tracker("cid-buds", (30,)))
+    await account.cycle(_tracker("cid-buds", (30,)))
+
+    assert sent == [{"cid-buds"}]
+    assert account.registered("cid-buds") == {"locate_device"}
+    assert "without a reported sound action" not in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# Incomplete input
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_row_without_id_gets_no_button(poll_api: list[_DummyAPI]) -> None:
+    hass = _make_hass(asyncio.get_running_loop())
+    account = await _account(hass, poll_api)
+    account.coordinator.get_subentry_snapshot = lambda key=None, *, feature=None: [
+        {"name": "No id"},
+        *(dict(row) for row in account.coordinator._last_device_list),
+    ]
+
+    await account.cycle(_tracker("cid-tag", (31, 32)))
+
+    device_buttons = [
+        entity
+        for entity in account.added
+        if str(getattr(entity, "unique_id", "")).endswith(_ALL)
+    ]
+    assert _added_actions(account, "cid-tag") == sorted(_ALL)
+    assert len(device_buttons) == len(_ALL)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("entry_id", "expected"),
+    [pytest.param("entry-sound", 1, id="with_id"), pytest.param("", 0, id="empty")],
+)
+async def test_removal_signal_needs_an_entry_id(
+    poll_api: list[_DummyAPI],
+    monkeypatch: pytest.MonkeyPatch,
+    entry_id: str,
+    expected: int,
+) -> None:
+    signals: list[str] = []
+
+    def _connect(_hass: Any, signal: str, _target: Any) -> Any:
+        signals.append(signal)
+        return lambda: None
+
+    monkeypatch.setattr(button, "async_dispatcher_connect", _connect)
+    await _account(_make_hass(asyncio.get_running_loop()), poll_api, entry_id=entry_id)
+
+    assert signals.count(sound_buttons_removed_signal(entry_id)) == expected
 
 
 # ---------------------------------------------------------------------------
