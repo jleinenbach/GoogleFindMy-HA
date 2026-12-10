@@ -1108,8 +1108,7 @@ def _outlier_hold_intercepts(
     # Coordinates of the raw report first: a report without its own
     # coordinates neither resolves nor ends a hold and is never held. Nor does
     # a position copied from the cached row, but that one never gets here: the
-    # caller returns on its marker. Coordinates cannot tell the two apart; a
-    # measurement at the predecessor's very point is a further report.
+    # caller returns on its marker.
     n_lat = _coerce_float_impl(raw.get("latitude"))
     n_lon = _coerce_float_impl(raw.get("longitude"))
     e_lat = _coerce_float_impl(existing.get("latitude"))
@@ -1127,6 +1126,15 @@ def _outlier_hold_intercepts(
         or p_lon is None
     ):
         return False
+    # At the predecessor's very point only a later measurement is a further
+    # report. One without a later stamp is the predecessor delivered again; its
+    # identity is kept in RAM only, so ``_is_fused_report`` misses it after a
+    # restart.
+    seen = _normalize_epoch_seconds(raw.get("last_seen"))
+    if (n_lat, n_lon) == (e_lat, e_lon):
+        existing_seen = _normalize_epoch_seconds(geometry_seen(existing))
+        if seen is None or existing_seen is None or seen <= existing_seen:
+            return False
     published = (p_lat, p_lon)
     # Reports that are never held: a substituted radius, a trusted row (a
     # configured radius, not a measurement) and the device's own report. They
@@ -1139,7 +1147,6 @@ def _outlier_hold_intercepts(
     )
     store = getattr(coord, "_device_outlier_hold", None)
     entry = store.get(device_id) if store else None
-    seen = _normalize_epoch_seconds(raw.get("last_seen"))
     # The held report delivered again (next poll, manual locate, push) stays
     # held: it is swallowed without a counter and resolves nothing.
     if not exempt and _is_repeat_of_held_report(entry, report_id, seen):

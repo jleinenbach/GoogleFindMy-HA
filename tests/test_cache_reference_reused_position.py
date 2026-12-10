@@ -536,10 +536,10 @@ async def test_measured_report_at_the_fix_itself_resolves_the_hold(
 ) -> None:
     """A measurement is told from a copy by the marker, not by its coordinates.
 
-    A report measured at exactly the coordinates of the reference fix (a
-    mapped place always gives the same ones) is back in the zone and discards
-    the held report. Taken for a carried-on position it left the hold pending,
-    and the next outlier confirmed it: a false exit from the zone.
+    A report measured later at exactly the coordinates of the reference fix is
+    back in the zone and discards the held report. Taken for a carried-on
+    position it left the hold pending, and the next outlier confirmed it: a
+    false exit from the zone.
     """
 
     t0 = float(int(time.time())) - 1500.0  # the cache keeps whole seconds
@@ -588,3 +588,92 @@ async def test_copied_position_is_never_held(
 
     assert _rejects(counts, "outlier_holds") == 0
     assert coordinator._device_location_data[_DEVICE]["last_seen"] == t0 + 900.0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("entry", ["push", "poll", "locate"])
+async def test_mapped_place_named_again_resolves_the_hold(
+    monkeypatch: pytest.MonkeyPatch, entry: str
+) -> None:
+    """A configured place always gives the same coordinates, and is a report.
+
+    The place is named at t0, a 116 m report 175 m north is held at t0 + 600,
+    the place is named again at t0 + 900: the device is back, the held report
+    is discarded.
+    """
+
+    from types import MappingProxyType
+
+    from custom_components.googlefindmy.const import OPT_SEMANTIC_LOCATIONS
+    from custom_components.googlefindmy.coordinator import cache as cache_mod
+    from tests.helpers.config_entries_stub import make_config_entry
+
+    monkeypatch.setattr(cache_mod, "_zone_verdict", _home_within_50_m)
+    t0 = float(int(time.time())) - 1500.0  # the cache keeps whole seconds
+    coordinator, counts = _coordinator(monkeypatch, {})
+    place = {"Kitchen speaker": {"latitude": _LAT, "longitude": _LON, "accuracy": 10}}
+    coordinator.config_entry = make_config_entry(
+        entry_id="entry-id",
+        options=MappingProxyType({OPT_SEMANTIC_LOCATIONS: place}),
+        data={},
+        title="Test Entry",
+    )
+    named = {"semantic_name": "Kitchen speaker", "status": "semantic"}
+    coordinator.update_device_cache(_DEVICE, {**named, "last_seen": t0})
+    row = coordinator._device_location_data[_DEVICE]
+    assert row["location_type"] == "trusted" and row["latitude"] == _LAT
+    coordinator.update_device_cache(_DEVICE, _fix(t0 + 600.0, 116.0, 175.0 / 111_195.0))
+    assert coordinator._device_outlier_hold[_DEVICE]["state"] == "held"
+
+    again = {**named, "last_seen": t0 + 900.0}
+    if entry == "push":
+        coordinator.update_device_cache(_DEVICE, again)
+    else:
+        coordinator.api.report = again  # type: ignore[attr-defined]
+        await _ENTRIES[entry](coordinator)
+
+    assert coordinator._device_location_data[_DEVICE]["last_seen"] == t0 + 900.0
+    assert _DEVICE not in coordinator._device_outlier_hold
+    assert _rejects(counts, "outlier_hold_discards") == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("repeat", ["same", "no-stamp", "same-stamp-other-radius"])
+@pytest.mark.parametrize("entry", ["push", "poll", "locate"])
+async def test_repeat_of_the_published_report_after_a_restart_resolves_nothing(
+    monkeypatch: pytest.MonkeyPatch, entry: str, repeat: str
+) -> None:
+    """The report behind the row, delivered again, is no further report.
+
+    In RAM its identity is remembered; a restart forgets it. 10 m fix at t0,
+    restart, a 116 m report 175 m north held at t0 + 600, then the 10 m report
+    again. At the predecessor's point only a later measurement is news, so the
+    hold stays and the departure is still published at the timeout.
+    """
+
+    from custom_components.googlefindmy.coordinator import cache as cache_mod
+
+    monkeypatch.setattr(cache_mod, "_zone_verdict", _home_within_50_m)
+    t0 = float(int(time.time())) - 1500.0  # the cache keeps whole seconds
+    coordinator, _ = _coordinator(monkeypatch, {})
+    coordinator.update_device_cache(_DEVICE, _fix(t0, 10.0))
+    coordinator, counts = await _restart(monkeypatch, coordinator)
+    coordinator.update_device_cache(_DEVICE, _fix(t0 + 600.0, 116.0, 175.0 / 111_195.0))
+    held = dict(coordinator._device_outlier_hold[_DEVICE])
+    assert held["state"] == "held"
+
+    report = _fix(t0, 20.0 if repeat == "same-stamp-other-radius" else 10.0)
+    if repeat == "no-stamp":
+        del report["last_seen"]
+    if entry == "push":
+        coordinator.update_device_cache(_DEVICE, report)
+    else:
+        coordinator.api.report = report  # type: ignore[attr-defined]
+        await _ENTRIES[entry](coordinator)
+
+    assert coordinator._device_outlier_hold.get(_DEVICE) == held
+    assert _rejects(counts, "outlier_hold_discards") == 0
+    coordinator._device_outlier_hold[_DEVICE]["held_at"] -= 1801.0
+    coordinator._release_due_outlier_holds()
+    assert _rejects(counts, "outlier_hold_timeouts") == 1
+    assert coordinator._device_location_data[_DEVICE]["last_seen"] == t0 + 600.0

@@ -1437,7 +1437,7 @@ async def test_preserved_coordinates_resolve_nothing(
 ) -> None:
     """A poll that carries the published coordinates of A on is no further report.
 
-    Marked the way ``carry_reused_accuracy`` marks every copied position.
+    It carries the marker ``carry_reused_accuracy`` sets on every copied position.
     A's position is in the zone, so a resolution would discard B2: the hold
     staying ``held`` shows the report never reached the resolution.
     """
