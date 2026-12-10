@@ -36,6 +36,7 @@ import json
 import logging
 import re
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from types import MappingProxyType, ModuleType, SimpleNamespace
 from typing import Any
@@ -68,6 +69,11 @@ _INTEGRATION_ROOT = Path(__file__).resolve().parents[1] / (
     "custom_components/googlefindmy"
 )
 _README = Path(__file__).resolve().parents[1] / "README.md"
+_RINGING_HEADING = "#### Trackers that ring by themselves"
+_RINGING_LEAD_IN = (
+    "When you turn on automatic location polling for a tracker, the integration"
+    " shows this notice:"
+)
 _KEYS = (
     "automatic_polling_notice_title",
     "automatic_polling_notice_phone",
@@ -1000,13 +1006,19 @@ _PACKAGE = "custom_components.googlefindmy"
 
 
 def _fresh_import(
-    monkeypatch: pytest.MonkeyPatch, name: str, prefix: str
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    prefix: str,
+    import_parent: Callable[[], ModuleType],
+    import_module: Callable[[], ModuleType],
 ) -> ModuleType:
     """Import ``name`` freshly and hand every new ``prefix*`` key to monkeypatch.
 
-    Same helper as in ``tests/test_services_permissions.py``: a key the import
+    Same procedure as in ``tests/test_services_permissions.py``: a key the import
     creates is popped and set again through ``monkeypatch``, so ``monkeypatch``
     removes it on teardown; a key that existed before gets its old value back.
+    The caller passes both imports with literal module names, because code
+    scanning reports ``importlib.import_module`` with a computed name.
     """
 
     def _keys() -> set[str]:
@@ -1014,10 +1026,12 @@ def _fresh_import(
 
     before = _keys()
     monkeypatch.delitem(sys.modules, name, raising=False)
-    parent_name, _, child = name.rpartition(".")
-    parent = importlib.import_module(parent_name)
+    _, _, child = name.rpartition(".")
+    parent = import_parent()
+    assert parent.__name__ == name.rpartition(".")[0]
     monkeypatch.setattr(parent, child, getattr(parent, child, None), raising=False)
-    module = importlib.import_module(name)
+    module = import_module()
+    assert module.__name__ == name
     for key in sorted(_keys() - before):
         created = sys.modules.pop(key)
         monkeypatch.setitem(sys.modules, key, created)
@@ -1035,7 +1049,15 @@ def real_main(
     would not run the real loader and translation helper. The fresh copy binds
     the real ``translation`` and ``persistent_notification``.
     """
-    return _fresh_import(monkeypatch, f"{_PACKAGE}.coordinator.main", _PACKAGE)
+    return _fresh_import(
+        monkeypatch,
+        f"{_PACKAGE}.coordinator.main",
+        _PACKAGE,
+        lambda: importlib.import_module("custom_components.googlefindmy.coordinator"),
+        lambda: importlib.import_module(
+            "custom_components.googlefindmy.coordinator.main"
+        ),
+    )
 
 
 @pytest.mark.asyncio
@@ -1157,3 +1179,49 @@ def test_readme_names_the_notice_automation() -> None:
     assert "Turning the switch on shows a Home Assistant notification" in section
     assert "`persistent_notification`" in section
     assert "`notify.mobile_app_<device>`" in section
+
+
+def _normalized(text: str) -> str:
+    return " ".join(text.split())
+
+
+@pytest.mark.asyncio
+async def test_readme_quotes_the_tracker_notice_after_its_lead_in(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """README: the quoted notice is the one turning the switch on shows.
+
+    The notice is rendered through the coordinator's setter for a tracker, and
+    the quotation is the block quote that directly follows its own lead-in
+    sentence under ``#### Trackers that ring by themselves`` (``AGENTS.md``,
+    section 9, quoted program output). The whole quote must equal the whole
+    message, so a shortened, extended or reworded quote fails, and so does a
+    changed tracker text in ``translations/en.json``. The lead-in is compared as
+    a whole sentence, because it names the device type the text belongs to: a
+    phone gets another text. Whitespace is not compared.
+    """
+    notices = _Notices(monkeypatch)
+    _english_texts(monkeypatch)
+    coord = _bare_coordinator()
+    await _set(coord, _TRACKER, True)
+    assert len(notices.created) == 1, notices.created
+    message = notices.created[0]["message"]
+
+    text = _README.read_text(encoding="utf-8")
+    assert text.count(_RINGING_HEADING) == 1
+    section = text.split(_RINGING_HEADING, 1)[1]
+    section = re.split(r"\n#{2,4} ", section, maxsplit=1)[0]
+    blocks = [block.strip("\n") for block in section.split("\n\n") if block.strip()]
+    lead_ins = [
+        index
+        for index, block in enumerate(blocks)
+        if _normalized(block).endswith(_RINGING_LEAD_IN)
+    ]
+    assert len(lead_ins) == 1, "lead-in sentence missing or repeated"
+    assert lead_ins[0] + 1 < len(blocks), "nothing follows the lead-in"
+    quote_lines = blocks[lead_ins[0] + 1].splitlines()
+    assert all(line.startswith(">") for line in quote_lines), (
+        "the block after the lead-in is not a block quote"
+    )
+    quote = _normalized(" ".join(line[1:] for line in quote_lines))
+    assert quote == _normalized(message)

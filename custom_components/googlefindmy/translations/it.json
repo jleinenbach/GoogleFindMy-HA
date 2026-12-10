@@ -125,7 +125,6 @@
   },
   "config_subentries": {
     "hub": {
-      "title": "Google Find My Device Hub",
       "entry_type": "Gruppo di funzionalità dell'hub",
       "initiate_flow": {
         "user": "Aggiungi gruppo di funzionalità dell'hub"
@@ -144,7 +143,6 @@
       "error": {}
     },
     "service": {
-      "title": "Servizio Google Find Hub",
       "entry_type": "Gruppo di funzionalità del servizio",
       "initiate_flow": {
         "user": "Aggiungi gruppo di funzionalità del servizio"
@@ -162,8 +160,7 @@
       "abort": {},
       "error": {}
     },
-    "core_tracking": {
-      "title": "Dispositivi Google Find My",
+    "tracker": {
       "entry_type": "Gruppo di funzionalità dei dispositivi",
       "initiate_flow": {
         "user": "Aggiungi gruppo di funzionalità dei dispositivi"

@@ -597,7 +597,14 @@ jobs:
           PYTHONPATH: .
         run: |
           set -o pipefail
-          poetry run pytest -q --cov --cov-report=xml --cov-report=term --cov-fail-under=80 2>&1 | tee pytest_output.log
+          # -n auto: one worker per physical core (pytest-xdist counts them with
+          # psutil; -n logical would count logical CPUs); --dist loadfile comes from
+          # addopts in pyproject.toml. pytest-cov combines the workers' data
+          # before --cov-fail-under is checked.
+          # No -q: at the default verbosity pytest-xdist prints
+          # "created: N/N workers", so the log shows how many workers -n auto
+          # started. --durations=25 lists the slowest tests at the end.
+          poetry run pytest -n auto --durations=25 --cov --cov-report=xml --cov-report=term --cov-fail-under=80 2>&1 | tee pytest_output.log
 
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
@@ -616,6 +623,7 @@ jobs:
             echo "## Pytest summary (Python ${{ matrix.python-version }})"
             echo
             echo '```'
+            grep -m1 -E 'created: [0-9]+/[0-9]+ workers?' pytest_output.log || echo 'xdist worker line not found'
             tail -n 200 pytest_output.log
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
@@ -757,7 +765,9 @@ jobs:
           PYTHONPATH: .
         run: |
           set -o pipefail
-          pytest -q --no-cov 2>&1 | tee pytest_legacy_output.log
+          # -n auto, --dist loadfile (from addopts), no -q and --durations=25
+          # as in the `test` job.
+          pytest -n auto --durations=25 --no-cov 2>&1 | tee pytest_legacy_output.log
 
       - name: Write short summary to GitHub Step Summary
         if: always()
@@ -766,6 +776,7 @@ jobs:
             echo "## Pytest summary (Python 3.13, ${{ matrix.label }})"
             echo
             echo '```'
+            grep -m1 -E 'created: [0-9]+/[0-9]+ workers?' pytest_legacy_output.log || echo 'xdist worker line not found'
             tail -n 200 pytest_legacy_output.log
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"

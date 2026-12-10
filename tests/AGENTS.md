@@ -628,7 +628,17 @@ follows the rule above: `sys.modules` is only touched through `monkeypatch`, in
 a fixture, never at import time. `tests/test_services_permissions.py`
 (`_fresh_import`, `services_module`) is the reference, and
 `tests/test_services_permissions_teardown.py` sorts after it and checks from the
-stub world that `services` is bound to the stubs again.
+stub world that `services` is bound to the stubs again. The check needs both
+files in one process: under pytest-xdist, `tests/conftest.py` keeps them in one
+work unit (`_XDIST_SHARED_FILE_SCOPES`, effective with `--dist loadfile`, the
+`addopts` default), and the probe fails when the permission tests were
+collected but did not run before it in the same process. A run with `-n` and
+another distribution mode that splits the files (`load`, `loadscope`,
+`loadgroup`) therefore fails that probe on purpose, and so does a serial run
+that orders the probe before the permission tests (also when `--ff` keeps
+replaying that order); `worksteal`, `each` and `-n 1` keep both files in one
+process and pass. Add a file to `_XDIST_SHARED_FILE_SCOPES` when it checks
+state that another file leaves behind.
 
 A fixture that keeps the fresh modules for the test body and also drops keys
 that the test imports lazily registers them after `yield`. Wrap the import, the

@@ -34,7 +34,7 @@ CONFIG_ENTRY_VERSION: int = 2
 # NOTE: no ": str" annotation on purpose -- semantic-release's version_variables
 # regex only matches `NAME = "x"`, not `NAME: str = "x"`. Re-adding the annotation
 # would silently skip this file on the automated version bump.
-INTEGRATION_VERSION = "1.15.46"
+INTEGRATION_VERSION = "1.10.0"
 
 # --------------------------------------------------------------------------------------
 # Sound dispatch outcome (API -> coordinator boundary)
@@ -533,8 +533,11 @@ LITERAL_CORE_KEY_OWNER: Mapping[str, str] = MappingProxyType(
         TRACKER_SUBENTRY_KEY: SUBENTRY_TYPE_TRACKER,
     }
 )
-SERVICE_SUBENTRY_TRANSLATION_KEY: str = SERVICE_SUBENTRY_KEY
-TRACKER_SUBENTRY_TRANSLATION_KEY: str = TRACKER_SUBENTRY_KEY
+# Home Assistant keys subentry texts by ``subentry_type`` (not by group key),
+# so both translation keys follow the type; the tracker group's translations
+# live under ``tracker``, not under its group key ``core_tracking``.
+SERVICE_SUBENTRY_TRANSLATION_KEY: str = SUBENTRY_TYPE_SERVICE
+TRACKER_SUBENTRY_TRANSLATION_KEY: str = SUBENTRY_TYPE_TRACKER
 
 # Canonical feature lists for config subentries (kept sorted and import-safe)
 TRACKER_FEATURE_PLATFORMS: tuple[str, ...] = (

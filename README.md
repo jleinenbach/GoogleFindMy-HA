@@ -169,9 +169,9 @@ Generate the `secrets.json` bundle with **this repository's own login tooling**.
 
 **No Docker host (for example Home Assistant OS)?** Neither option has to run on the Home Assistant machine itself. Any Windows, macOS or Linux computer with a desktop will do, as long as it uses the same internet connection (same public IP) as Home Assistant (see the note above). If that computer has Docker (for example Docker Desktop), use Option A there; otherwise use Option B with Google Chrome and Python 3.13 or newer.
 
-**Option C — Home Assistant add-on (HA OS / Supervised, experimental: not yet tested on HA OS or Supervised, only as a plain Docker container on amd64).** Add `https://github.com/jleinenbach/GoogleFindMy-HA` as an app repository (**Settings → Apps → Install app → ⋮ → Repositories**; older versions: **Settings → Add-ons → Add-on store**), or use the button below, and install **Google Find My Device login** (`googlefindmy_login`). It runs Option A's login on the Home Assistant host itself and writes `/share/googlefindmy/secrets.json`. Your browser must reach the host on port 7900. Steps, options and limits: [`googlefindmy_login/DOCS.md`](googlefindmy_login/DOCS.md).
+**Option C — Home Assistant add-on (HA OS / Supervised, experimental: not yet tested on HA OS or Supervised, only as a plain Docker container on amd64).** Add `https://github.com/BSkando/GoogleFindMy-HA` as an app repository (**Settings → Apps → Install app → ⋮ → Repositories**; older versions: **Settings → Add-ons → Add-on store**), or use the button below, and install **Google Find My Device login** (`googlefindmy_login`). It runs Option A's login on the Home Assistant host itself and writes `/share/googlefindmy/secrets.json`. Your browser must reach the host on port 7900. Steps, options and limits: [`googlefindmy_login/DOCS.md`](googlefindmy_login/DOCS.md).
 
-[![Open your Home Assistant instance and show the add app repository dialog with this repository URL pre-filled.](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fjleinenbach%2FGoogleFindMy-HA)
+[![Open your Home Assistant instance and show the add app repository dialog with this repository URL pre-filled.](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2FBSkando%2FGoogleFindMy-HA)
 
 When either option finishes, copy the entire contents of the generated `secrets.json` (open it in a text editor, select all, copy) for Part 2.
 
@@ -339,6 +339,56 @@ the last change, in the integration's options. Removing a tracker from Home
 Assistant does not remove its id from them: if the same tracker comes back, its
 switch keeps its last setting. The ids are deleted together with the integration
 entry.
+
+#### Trackers that ring by themselves
+
+Trackers are built to warn people who are followed by a tracker that is not
+theirs. When you turn on automatic location polling for a tracker, the
+integration shows this notice:
+
+> Trackers are meant to help you find lost items, not to follow people
+> secretly. Google and Apple protect against this with unknown tracker alerts:
+> if a tracker moves with another person for a while without its owner, that
+> person's phone warns them, and the tracker can play a sound. To protect
+> against misuse, Google evaluates, among other things, when you request the
+> location of your items. Whether frequent automatic polls trigger such an
+> alert is not known; it cannot be ruled out, even if the item is not lost.
+> Only poll as often as you really need to, and only locate your own items.
+> You can turn automatic location polling off again at any time.
+
+It is an open hypothesis that location requests contribute to the ringing;
+the [controlled comparison](#controlled-comparison-automatic-location-polling-off-for-one-tracker-242)
+below describes how to test it with two of your own trackers.
+
+- **If a tracker rings without anyone pressing Play Sound,** turn its
+  *Automatic location polling* switch off, or leave it off. It is off by
+  default until you turn it on.
+- **If you still want a location at fixed times,** let an automation press the
+  tracker's **Locate now** button, for example once every morning. Such
+  locates count as manual locates: the switch does not stop them, and the
+  5-minute minimum between two requests for a tracker still applies. They are
+  location requests too, so keep them rare. Pick the button on the tracker's
+  device page; its entity ID depends on the device name and the language of
+  your installation.
+
+  ```yaml
+  triggers:
+    - trigger: time
+      at: "07:00:00"
+  actions:
+    - action: button.press
+      target:
+        entity_id: button.my_tracker_locate_now
+  ```
+
+- **If you use a tracker against theft:** a phone that travels with a tracker
+  that is not its owner's still gets the unknown tracker alert, and the alert
+  lets that person play a sound on the tracker to find it.
+  [This guide by Teju Nareddy](https://tejunareddy.com/blog/silent-moto-tag-2-bike-tracker)
+  shows a reversible hardware change that silences the speaker of a moto tag 2;
+  the alert on the phone stays, and locating keeps working. Opening the case
+  breaks its water seal and may void the warranty. We have not tested it. Use
+  it only on your own property, never to track a person.
 
 ### Location poll interval per tracker (`tracker_poll_intervals`)
 
