@@ -1187,6 +1187,13 @@ def _outlier_hold_intercepts(
     # the commit in ``update_device_cache``: a report the significance gate
     # drops resolves nothing.
     if entry is not None and entry.get("state") == _HOLD_HELD:
+        # Further means later than the measurement the row shows. After a restart
+        # the report behind an averaged row arrives again unrecognised, and its
+        # raw point is not the row's, so only the stamp tells.
+        row = coord._device_location_data.get(device_id) or {}
+        row_seen = _normalize_epoch_seconds(geometry_seen(row))
+        if seen is not None and row_seen is not None and seen <= row_seen:
+            return False
         new_data["_outlier_hold_resolution"] = _resolution_of(
             hass, device_id, entry, published, new_data.get("accuracy")
         )

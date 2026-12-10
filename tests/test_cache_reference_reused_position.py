@@ -719,3 +719,36 @@ async def test_named_place_keeps_the_whole_cached_geometry(
         assert row[key] == before[key], key
     coordinator.update_device_cache(_DEVICE, _fix(t0 + 1300.0, 900.0, _NORTH_600_M * 3))
     assert _rejects(counts, "accuracy_gate_rejects") == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("entry", ["push", "poll", "locate"])
+async def test_repeat_behind_an_averaged_row_after_a_restart_resolves_nothing(
+    monkeypatch: pytest.MonkeyPatch, entry: str
+) -> None:
+    """The repeat is known by its stamp: an averaged row lies at no report's point.
+
+    10 m fix at t0, a 12 m fix 5 m north at t0 + 300 averaged in, restart, a
+    116 m report held at t0 + 600, then the 12 m report again.
+    """
+    from custom_components.googlefindmy.coordinator import cache as cache_mod
+
+    monkeypatch.setattr(cache_mod, "_zone_verdict", _home_within_50_m)
+    t0 = float(int(time.time())) - 1500.0  # the cache keeps whole seconds
+    coordinator, _ = _coordinator(monkeypatch, {})
+    coordinator.update_device_cache(_DEVICE, _fix(t0, 10.0))
+    second = _fix(t0 + 300.0, 12.0, _NORTH_5_M)
+    coordinator.update_device_cache(_DEVICE, dict(second))
+    row = coordinator._device_location_data[_DEVICE]
+    assert row["latitude"] not in (_LAT, second["latitude"])  # averaged
+    coordinator, counts = await _restart(monkeypatch, coordinator)
+    coordinator.update_device_cache(_DEVICE, _fix(t0 + 600.0, 116.0, 175.0 / 111_195.0))
+    held = dict(coordinator._device_outlier_hold[_DEVICE])
+    assert held["state"] == "held"
+    if entry == "push":
+        coordinator.update_device_cache(_DEVICE, dict(second))
+    else:
+        coordinator.api.report = dict(second)  # type: ignore[attr-defined]
+        await _ENTRIES[entry](coordinator)
+    assert coordinator._device_outlier_hold.get(_DEVICE) == held
+    assert _rejects(counts, "outlier_hold_discards") == 0
