@@ -705,12 +705,12 @@ class LocateOperations(_MixinBase):
                     ) and location_data.get("semantic_name"):
                         prev = self._device_location_data.get(device_id, {})
                         if prev:
-                            location_data.setdefault("latitude", prev.get("latitude"))
-                            location_data.setdefault("longitude", prev.get("longitude"))
-                            # Carry the producer flag with the reused accuracy under
-                            # setdefault semantics so a preserved estimated fallback
-                            # keeps its flag without clobbering a value already present.
-                            carry_reused_accuracy(location_data, prev, setdefault=True)
+                            # Assigned as a whole, like the poll path: the decoder
+                            # sends both keys as None, and a single coordinate or
+                            # a place's radius must not mix with the cached fix.
+                            location_data["latitude"] = prev.get("latitude")
+                            location_data["longitude"] = prev.get("longitude")
+                            carry_reused_accuracy(location_data, prev)
                             location_data["status"] = (
                                 "Semantic location; preserving previous coordinates"
                             )

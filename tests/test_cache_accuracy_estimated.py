@@ -240,7 +240,7 @@ def test_merge_takes_accuracy_estimated_with_accuracy_when_accepted() -> None:
 # ---------------------------------------------------------------------------
 #
 # The four upstream preserve-sites (polling.py Google-Home filter + semantic-only
-# preserve; locate.py manual Google-Home filter + semantic-only setdefault) reuse
+# preserve; locate.py manual Google-Home filter + semantic-only preserve) reuse
 # a previously cached ``accuracy``. The cached value can be the conservative 200m
 # fallback that was flagged ``accuracy_estimated=True``. Copying only the numeric
 # value would let a downstream chokepoint reclassify it as a real measurement.
@@ -268,42 +268,6 @@ def test_carry_assignment_flag_absent_in_source_is_cleared() -> None:
     carry_reused_accuracy(target, source)
 
     assert target["accuracy"] == 50.0
-    assert "accuracy_estimated" not in target
-
-
-def test_carry_setdefault_does_not_clobber_present_value() -> None:
-    """setdefault mode leaves an already-present accuracy/flag untouched."""
-
-    target: dict[str, object] = {"accuracy": 12.0, "accuracy_estimated": False}
-    source = {"accuracy": 200.0, "accuracy_estimated": True}
-
-    carry_reused_accuracy(target, source, setdefault=True)
-
-    assert target["accuracy"] == 12.0
-    assert target["accuracy_estimated"] is False
-
-
-def test_carry_setdefault_fills_value_and_flag_when_missing() -> None:
-    """setdefault mode fills both fields only when the target lacks accuracy."""
-
-    target: dict[str, object] = {}
-    source = {"accuracy": 200.0, "accuracy_estimated": True}
-
-    carry_reused_accuracy(target, source, setdefault=True)
-
-    assert target["accuracy"] == 200.0
-    assert target["accuracy_estimated"] is True
-
-
-def test_carry_setdefault_never_injects_none_flag() -> None:
-    """setdefault mode must not inject a None flag when the source lacks one."""
-
-    target: dict[str, object] = {}
-    source = {"accuracy": 200.0}  # no flag in source
-
-    carry_reused_accuracy(target, source, setdefault=True)
-
-    assert target["accuracy"] == 200.0
     assert "accuracy_estimated" not in target
 
 

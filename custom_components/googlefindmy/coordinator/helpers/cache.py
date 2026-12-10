@@ -390,8 +390,6 @@ def normalize_location_fields(
 def carry_reused_accuracy(
     target: dict[str, Any],
     source: Mapping[str, Any],
-    *,
-    setdefault: bool = False,
 ) -> None:
     """Copy a reused ``accuracy`` together with its ``accuracy_estimated`` flag.
 
@@ -411,22 +409,15 @@ def carry_reused_accuracy(
     The same sites copy the row's coordinates, so this helper also marks the
     target with ``POSITION_REUSED_KEY``: the copy is no measurement, and the
     fusion keeps the reference fix for it (FUSION-INV-21). Without the marker the
-    filled-in report is indistinguishable from a fresh fix at the old place. The
-    marker is set in both modes, because either one copies a position.
+    filled-in report is indistinguishable from a fresh fix at the old place.
 
-    Two modes mirror the two call shapes at the sites:
-
-    - Assignment (default): unconditionally set ``target["accuracy"]`` from
-      ``source`` and mirror the flag. When ``source`` has no flag the target's flag
-      is removed, so a stale ``True`` cannot linger next to an unflagged value.
-    - ``setdefault=True``: only fill ``accuracy``/``accuracy_estimated`` when the
-      target lacks ``accuracy`` (matching the ``dict.setdefault`` semantics at the
-      locate semantic-only site). A ``None`` flag is never injected.
+    The radius is assigned, never only filled in: a radius the answer carries
+    measures no position (FUSION-INV-19). When ``source`` has no flag the
+    target's flag is removed, so a stale ``True`` cannot linger.
 
     Args:
         target: Location payload being assembled (mutated in place).
         source: Previously cached location row to reuse the accuracy from.
-        setdefault: When True, preserve existing values instead of overwriting.
     """
     target[POSITION_REUSED_KEY] = True
     # The copied geometry keeps the stamp of the measurement it came from, so
@@ -435,17 +426,6 @@ def carry_reused_accuracy(
     source_seen = geometry_seen(source)
     if source_seen is not None:
         target[POSITION_SEEN_KEY] = source_seen
-    if setdefault:
-        if "accuracy" in target:
-            # Target already declares an accuracy (the ``dict.setdefault`` no-op
-            # case): leave both the value and any existing flag untouched.
-            return
-        target["accuracy"] = source.get("accuracy")
-        if "accuracy_estimated" in source:
-            # Only fill the flag when the source actually carries it; never
-            # inject a None flag for an unflagged source row.
-            target.setdefault("accuracy_estimated", source["accuracy_estimated"])
-        return
 
     target["accuracy"] = source.get("accuracy")
     if "accuracy_estimated" in source:
@@ -805,14 +785,10 @@ def _carry_position_seen(
     """
     if incoming.get("latitude") is None and incoming.get("longitude") is None:
         stamp = geometry_seen(existing) if merged.get("latitude") is not None else None
-        # The fallback radius of such an update describes nothing: the kept
-        # position keeps its own radius and the flag that says where that came
-        # from, or a precise fix would read as an estimate (FUSION-INV-19).
-        if (
-            merged.get("latitude") is not None
-            and incoming.get("accuracy_estimated") is True
-            and existing.get("accuracy") is not None
-        ):
+        # The radius of such an update, the fallback or a place's own, measures
+        # no position: the kept one keeps its radius and the flag that says
+        # where that came from (FUSION-INV-19).
+        if merged.get("latitude") is not None and existing.get("accuracy") is not None:
             merged["accuracy"] = existing["accuracy"]
             if "accuracy_estimated" in existing:
                 merged["accuracy_estimated"] = existing["accuracy_estimated"]

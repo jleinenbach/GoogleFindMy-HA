@@ -115,8 +115,9 @@ FUSION_MAX_SHIFT_M = 10.0
 # How far the published row may lie from the reference fix, in raw radii of
 # that fix plus ``FUSION_MAX_SHIFT_M``, before the fix no longer describes the
 # row (``_reference_released``). 8 keeps a teleport after a coarse fusion (row
-# up to ~45 m from a 10 m fix) judged against the precise fix, and lets go once the row has followed the tracker away (school run: row
-# ~284 m from an 11.5 m fix). Read at call time, not an option.
+# up to ~45 m from a 10 m fix) judged against the precise fix, and lets go
+# once the row has followed the tracker away (school run: row ~284 m from an
+# 11.5 m fix). Read at call time, not an option.
 FUSION_REFERENCE_RELEASE_K = 8.0
 
 # Metadata keys to preserve across cache updates
@@ -238,14 +239,21 @@ def _drop_incomplete_position(slot: dict[str, Any]) -> bool:
 
     A position is a pair: merged field by field, a single coordinate would mix
     with the cached other one into a place nobody measured, and ``NaN`` would be
-    published as it is. Radius and height describe that position and go with it;
+    published as it is. Radius, height and type describe that position and go with it;
     the rest of the report counts as an update without a position (FUSION-INV-19).
     """
     if slot.get("latitude") is None and slot.get("longitude") is None:
         return False
     if has_complete_position(slot):
         return False
-    for key in ("latitude", "longitude", "accuracy", "accuracy_estimated", "altitude"):
+    for key in (
+        "latitude",
+        "longitude",
+        "accuracy",
+        "accuracy_estimated",
+        "altitude",
+        "location_type",
+    ):
         slot.pop(key, None)
     return True
 
@@ -682,8 +690,9 @@ def _reference_view(
     the row.
     """
     try:
-        if row.get("location_type") == "trusted" or _carries_only_the_fallback(
-            row, _coerce_float_impl(row.get("accuracy"))
+        if (
+            row.get("location_type") == "trusted"
+            or row.get("accuracy_estimated") is True
         ):
             return row
         store = getattr(coord, "_device_reference_fix", None)

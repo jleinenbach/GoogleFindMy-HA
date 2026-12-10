@@ -8,7 +8,8 @@ new latitude with the old longitude, a place nobody measured, or published
 position by the 200 m fallback, so a precise fix looked estimated.
 
 Every case goes through ``update_device_cache``, the way the push path does.
-The poll cycle and the manual locate check the pair before (``_normalize_coords``).
+The poll cycle and the manual locate replace or check the pair before; their
+named-place answers are covered in ``tests/test_cache_reference_reused_position.py``.
 """
 
 from __future__ import annotations
@@ -128,3 +129,49 @@ def test_complete_position_is_untouched(coord: Any) -> None:
     )
     assert (_state(coord)["latitude"], _state(coord)["longitude"]) == (90.0, -180.0)
     assert coord.stat_counts["invalid_coords"] == 0
+
+
+def test_place_with_a_radius_leaves_an_estimated_position_estimated(coord: Any) -> None:
+    """FUSION-INV-19, FUSION-INV-22: a place's radius measures no position.
+
+    Behind the estimate the next measured report is published, as without the
+    place-only update in between.
+    """
+    coord.update_device_cache("dev", _row((0, 0), 20.0, T0, is_own_report=True))
+    coord.update_device_cache("dev", _row((0, 150), None, T0 + 900))
+    coord.update_device_cache(
+        "dev", {"semantic_name": "Hall", "accuracy": 35.0, "last_seen": T0 + 950}
+    )
+    assert _state(coord)["accuracy_estimated"] is True
+    coord.update_device_cache("dev", _row((0, -600), 300.0, T0 + 1000))
+    assert coord.stat_counts["accuracy_gate_rejects"] == 0
+    assert _state(coord)["last_seen"] == T0 + 1000
+
+
+def test_kept_radius_without_a_flag_gets_none_from_the_update(coord: Any) -> None:
+    """FUSION-INV-19: an older restored row may carry no flag, or no radius."""
+    lat, lon = _place(0, 0)
+    restored = {"latitude": lat, "longitude": lon, "last_seen": T0}
+    coord.prime_device_location_cache("dev", {**restored, "accuracy": 20.0})
+    coord.update_device_cache("dev", {"semantic_name": "Hall", "last_seen": T0 + 60})
+    assert _state(coord)["accuracy"] == 20.0
+    assert "accuracy_estimated" not in _state(coord)
+    coord.prime_device_location_cache("old", dict(restored))
+    coord.update_device_cache("old", {"semantic_name": "Hall", "last_seen": T0 + 60})
+    row = coord._device_location_data["old"]
+    assert (row["accuracy"], row["accuracy_estimated"]) == (200.0, True)
+
+
+def test_type_of_a_dropped_position_goes_with_it(coord: Any) -> None:
+    """A trusted mark on ``NaN`` does not make the cached fix a trusted anchor."""
+    coord.update_device_cache("dev", _row((0, 0), 20.0, T0))
+    coord.update_device_cache(
+        "dev",
+        {
+            "latitude": math.nan,
+            "longitude": _LON,
+            "location_type": "trusted",
+            "last_seen": T0 + 60,
+        },
+    )
+    assert _state(coord)["location_type"] == "sensor"

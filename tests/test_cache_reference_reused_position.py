@@ -132,9 +132,8 @@ async def test_codex_sequence_accepts_the_coarse_report_once_the_fix_is_stale(
     fix becomes the reference instead and accepts it (280 < 4 * 76).
 
     ``push-place-only`` and ``push-place-with-radius`` are the same copy made
-    by the merge (FUSION-INV-19). Without a radius the merged row is flagged
-    estimated and never stands in; with a 10 m radius of its own it does, under
-    the answer's stamp. ``after-restart`` starts the answer without a reference
+    by the merge, which keeps the row's 10 m either way (FUSION-INV-19); the
+    copy stands in only while the measurement behind it is fresh. ``after-restart`` starts the answer without a reference
     fix in RAM.
     """
 
@@ -679,3 +678,44 @@ async def test_repeat_of_the_published_report_after_a_restart_resolves_nothing(
     coordinator._release_due_outlier_holds()
     assert _rejects(counts, "outlier_hold_timeouts") == 1
     assert coordinator._device_location_data[_DEVICE]["last_seen"] == t0 + 600.0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "own",
+    [
+        pytest.param({"latitude": None, "longitude": None}, id="decoder-form"),
+        pytest.param({"latitude": 51.0, "accuracy": 35.0}, id="only-latitude"),
+        pytest.param({"longitude": 11.0, "accuracy": 35.0}, id="only-longitude"),
+        pytest.param({"accuracy": 0.0}, id="error-code-radius"),
+        pytest.param({"accuracy": None}, id="no-radius"),
+        pytest.param({"accuracy": 35.0}, id="place-radius"),
+    ],
+)
+@pytest.mark.parametrize("entry", ["poll", "locate", "push"])
+async def test_named_place_keeps_the_whole_cached_geometry(
+    monkeypatch: pytest.MonkeyPatch, entry: str, own: dict[str, object]
+) -> None:
+    """FUSION-INV-19: position, radius and provenance stay together on every path.
+
+    The manual locate filled in field by field: half a position mixed with the
+    cached other half, an error-code radius turned the measured position into an
+    estimate, and an answer in the decoder's own form (both keys, both None) was
+    dropped. A coarse report afterwards is still refused in favour of the fix.
+    """
+    t0 = float(int(time.time())) - 1500.0  # the cache keeps whole seconds
+    coordinator, counts = _coordinator(monkeypatch, {})
+    coordinator.update_device_cache(_DEVICE, _fix(t0, 10.0))
+    before = dict(coordinator._device_location_data[_DEVICE])
+    answer = {"semantic_name": "Hall", "last_seen": t0 + 1200.0, **own}
+    if entry == "push":
+        coordinator.update_device_cache(_DEVICE, answer)
+    else:
+        coordinator.api.report = answer  # type: ignore[attr-defined]
+        await _ENTRIES[entry](coordinator)
+    row = coordinator._device_location_data[_DEVICE]
+    assert row["last_seen"] == t0 + 1200.0
+    for key in ("latitude", "longitude", "accuracy", "accuracy_estimated"):
+        assert row[key] == before[key], key
+    coordinator.update_device_cache(_DEVICE, _fix(t0 + 1300.0, 900.0, _NORTH_600_M * 3))
+    assert _rejects(counts, "accuracy_gate_rejects") == 1
