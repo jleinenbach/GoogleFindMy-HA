@@ -71,6 +71,7 @@ __all__ = [
     "row_source_label",
     "sanitize_decoder_row",
     "select_best_location_source",
+    "settle_location_type",
     "should_allow_location_update",
     "should_clear_metadata_only_flag",
     "strip_transient_keys",
@@ -668,6 +669,22 @@ def fill_missing_coordinates(
     return result
 
 
+def settle_location_type(
+    existing: Mapping[str, Any], incoming: Mapping[str, Any], merged: dict[str, Any]
+) -> None:
+    """Take ``location_type`` from the row whose position ``merged`` carries."""
+    position = (merged.get("latitude"), merged.get("longitude"))
+    label = None
+    if None not in position:
+        for row in (incoming, existing):
+            if (row.get("latitude"), row.get("longitude")) == position:
+                label = label or row.get("location_type")
+    if label is None:
+        merged.pop("location_type", None)
+    else:
+        merged["location_type"] = label
+
+
 def merge_cache_row(
     existing: dict[str, Any] | None,
     incoming: dict[str, Any],
@@ -679,6 +696,7 @@ def merge_cache_row(
     2. If allowed, merge all fields; if not, only merge non-location fields
     3. Preserve monotonic timestamps
     4. Fill missing coordinates from existing
+    5. Take ``location_type`` from the row whose position is kept
 
     When timestamp-based ordering is inconclusive (``should_allow_location_update``
     returns ``None``), an **accuracy-adaptive significance threshold** decides
@@ -763,6 +781,9 @@ def merge_cache_row(
 
     # Fill missing coordinates
     merged = fill_missing_coordinates(existing, merged)
+
+    # The label belongs to the position, not to the row (FUSION-INV-23)
+    settle_location_type(existing, incoming, merged)
 
     if allow_update:
         _carry_position_seen(existing, incoming, merged)
