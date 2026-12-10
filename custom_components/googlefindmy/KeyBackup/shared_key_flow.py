@@ -41,7 +41,13 @@ from custom_components.googlefindmy.Auth.auth_flow import (
     restart_on_closed_window,
     same_account,
 )
-from custom_components.googlefindmy.chrome_driver import create_driver, safe_quit_driver
+from custom_components.googlefindmy.chrome_driver import (
+    PAGE_LOAD_WAIT_S,
+    LoginLoadReport,
+    create_driver,
+    safe_quit_driver,
+    wait_for_page_load,
+)
 from custom_components.googlefindmy.KeyBackup.response_parser import (
     get_fmdn_shared_key,
 )
@@ -67,11 +73,12 @@ if TYPE_CHECKING:  # pragma: no cover - import-time typing block
 
 LOGGER = logging.getLogger(__name__)
 
-# The interactive sign-in already waits this long (`SIGN_IN_TIMEOUT_S`);
-# the alert loop gets the same budget instead of waiting forever for a page that
-# never answers. A constant on purpose, not a user setting.
+# The alert loop has a budget instead of waiting forever for a page that never
+# answers. A constant on purpose, not a user setting.
 ALERT_DEADLINE_S: Final = 300
-SIGN_IN_TIMEOUT_S: Final = 300
+# The same time for the user, plus the time the page may need to load: the
+# navigation returns at once, so loading runs inside this wait.
+SIGN_IN_TIMEOUT_S: Final = 300 + PAGE_LOAD_WAIT_S
 # Upper bound for loading the Find My Device page and for the in-page fetch.
 VAULT_FETCH_TIMEOUT_S: Final = 30
 # Seam for the clock, so tests can drive the deadline without sleeping.
@@ -95,6 +102,11 @@ SIGN_IN_EXPIRED_MESSAGE: Final = (
     "[AuthFlow] Sign-in 2 of 2 was not finished within "
     f"{SIGN_IN_TIMEOUT_S // 60} minutes. The result of sign-in 1 of 2 is kept; "
     "run the login again to finish sign-in 2 of 2."
+)
+ACCOUNT_UNCONFIRMED_MESSAGE: Final = (
+    "[AuthFlow] Sign-in 2 of 2 stopped: the Google page did not finish loading, "
+    "so the signed-in account could not be checked. The result of sign-in 1 of 2 "
+    "is kept; run the login again to finish sign-in 2 of 2."
 )
 CANCELLED_ON_PAGE_MESSAGE: Final = (
     "[AuthFlow] Sign-in 2 of 2 was cancelled on the Google page before it sent "
@@ -162,6 +174,8 @@ def fetch_vault_entries(driver: WebDriver) -> VaultFetchResult:
 
     try:
         driver.get(FIND_MY_DEVICE_URL)
+        # Loading has its own budget; the limit below starts after it.
+        wait_for_page_load(driver)
         driver.set_script_timeout(VAULT_FETCH_TIMEOUT_S)
         WebDriverWait(driver, VAULT_FETCH_TIMEOUT_S).until(
             lambda page: page.execute_script(_WIZ_READY_SCRIPT)
@@ -289,24 +303,30 @@ def request_shared_key_flow(
         raise SharedKeyStepAborted(str(err)) from err
 
 
-def _check_signed_in_account(driver: WebDriver, expected_account: str | None) -> None:
-    """Raise `SignInAccountMismatch` when the browser signed in with another account.
+def _check_signed_in_account(
+    driver: WebDriver, expected_account: str | None, *, page_loaded: bool
+) -> bool:
+    """Return whether the flow may go on with the signed-in account.
 
-    No expected account (the Home Assistant path, ``--no-account-check``) and no
-    readable address both let the flow go on: only a detected and different
-    account stops it. The log names the verdict, never an address.
+    Raises `SignInAccountMismatch` when the browser signed in with another
+    account. No expected account (the Home Assistant path,
+    ``--no-account-check``) and no readable address on a finished page both let
+    the flow go on. False only when an account is expected, the page never
+    finished loading (``page_loaded``) and no address is readable: the address
+    may be the part that is missing, and the key of another account must not be
+    saved. The log names the verdict, never an address.
     """
 
     if expected_account is None:
-        return
+        return True
     detected = _extract_email_from_session(driver)
     # The reader returns only address-shaped values (is_account_address).
     if not detected:
         LOGGER.debug("Account check after sign-in: %s", "not detected")
-        return
+        return page_loaded
     if same_account(expected_account, detected):
         LOGGER.debug("Account check after sign-in: %s", "match")
-        return
+        return True
     LOGGER.debug("Account check after sign-in: %s", "mismatch")
     file_mask, signed_in_mask, note = masked_account_pair(expected_account, detected)
     raise SignInAccountMismatch(
@@ -315,7 +335,7 @@ def _check_signed_in_account(driver: WebDriver, expected_account: str | None) ->
     )
 
 
-def _shared_key_flow_once(  # noqa: PLR0912, PLR0915 - the alert loop is one protocol
+def _shared_key_flow_once(  # noqa: PLR0911, PLR0912, PLR0915 - one protocol
     *,
     chrome_path: str | None,
     chrome_version: int | None,
@@ -340,6 +360,7 @@ def _shared_key_flow_once(  # noqa: PLR0912, PLR0915 - the alert loop is one pro
         last_step="Sign in to Google there, then enter the screen lock PIN of "
         "one of your Android devices when Google asks for it.",
     )
+    load = LoginLoadReport.begin("sign-in 2 of 2")
     driver: WebDriver | None = None
     try:
         driver = create_driver(chrome_path=chrome_path, chrome_version=chrome_version)
@@ -349,11 +370,12 @@ def _shared_key_flow_once(  # noqa: PLR0912, PLR0915 - the alert loop is one pro
         # the user needs, and every caller then has to guess it back from a
         # message that no longer says it.
         raise
-    except Exception:  # pragma: no cover - relies on runtime Selenium setup
+    except Exception:
         LOGGER.exception("Failed to initialize ChromeDriver for shared key flow")
         return None
 
     try:
+        load.report("browser started")
         driver.get("https://accounts.google.com/")
 
         # An expiring wait and a driver command that times out inside the
@@ -379,8 +401,14 @@ def _shared_key_flow_once(  # noqa: PLR0912, PLR0915 - the alert loop is one pro
             return None
         LOGGER.info("Signed in successfully during shared key flow")
         # Before the vault and the unlock page: a key of another account must
-        # never be read, let alone saved.
-        _check_signed_in_account(driver, expected_account)
+        # never be read, let alone saved. The address is read from the finished
+        # page, and the next navigation starts only after it.
+        page_loaded = wait_for_page_load(driver)
+        if not _check_signed_in_account(
+            driver, expected_account, page_loaded=page_loaded
+        ):
+            print(ACCOUNT_UNCONFIRMED_MESSAGE, flush=True)
+            return None
 
         if vault_sink is not None:
             vault = fetch_vault_entries(driver)
@@ -396,6 +424,7 @@ def _shared_key_flow_once(  # noqa: PLR0912, PLR0915 - the alert loop is one pro
 
         security_url = get_security_domain_request_url()
         driver.get(security_url)
+        wait_for_page_load(driver)
 
         script = """
         window.mm = {
@@ -485,6 +514,7 @@ def _shared_key_flow_once(  # noqa: PLR0912, PLR0915 - the alert loop is one pro
         LOGGER.exception("Shared key flow terminated unexpectedly")
         return None
     finally:
+        load.report("at the end")
         safe_quit_driver(driver)
     # Only the deadline reaches this line; raised after the driver quit.
     raise SharedKeyFlowDeadlineError(
@@ -534,6 +564,7 @@ def _vault_entries_flow_once(
         heading="One more Google sign-in is needed (no PIN this time):",
         last_step="Sign in to Google there; the window closes by itself afterwards.",
     )
+    load = LoginLoadReport.begin("sign-in 2 of 2")
     driver: WebDriver | None = None
     try:
         driver = create_driver(chrome_path=chrome_path, chrome_version=chrome_version)
@@ -549,9 +580,12 @@ def _vault_entries_flow_once(
         return VaultFetchResult((), VaultCause.HTTP_STATUS)
 
     try:
+        load.report("browser started")
         driver.get("https://accounts.google.com/")
         WebDriverWait(driver, SIGN_IN_TIMEOUT_S).until(_signed_in_or_window_gone)
         LOGGER.info("Signed in successfully during vault entries flow")
+        # The account page finishes before the next navigation replaces it.
+        wait_for_page_load(driver)
         return fetch_vault_entries(driver)
     except Exception as exc:
         # `TimeoutException` when the sign-in does not finish; only the type is
@@ -564,6 +598,7 @@ def _vault_entries_flow_once(
         )
         return VaultFetchResult((), cause)
     finally:
+        load.report("at the end")
         safe_quit_driver(driver)
 
 

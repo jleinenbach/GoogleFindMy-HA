@@ -10,6 +10,8 @@ from typing import Any
 
 import pytest
 
+from custom_components.googlefindmy.Auth.auth_flow import LoginWindowClosed
+from custom_components.googlefindmy.chrome_driver import PAGE_LOAD_WAIT_S
 from custom_components.googlefindmy.KeyBackup import shared_key_flow
 from custom_components.googlefindmy.KeyBackup.vault_web_api import (
     FETCH_SCRIPT,
@@ -24,6 +26,9 @@ from tests.helpers.shared_key_flow_doubles import (
     FakeClock,
     FlowWait,
     NoAlertWait,
+    fake_page_clock,
+    fixed_load_lines,
+    load_lines,
     vault_answer,
 )
 from tests.helpers.shared_key_flow_doubles import FakeDriver as _FakeDriver
@@ -801,6 +806,7 @@ def test_alert_deadline_ends_the_flow_after_300_seconds(
     instead of hanging.
     """
 
+    fixed_load_lines(monkeypatch)
     clock = FakeClock()
     wait = NoAlertWait(clock)
     driver = _FakeDriver()
@@ -823,7 +829,10 @@ def test_alert_deadline_ends_the_flow_after_300_seconds(
     assert "cause=alert_deadline" in logged
     assert "terminated unexpectedly" not in logged
     out = capsys.readouterr()
-    assert out.out == ""
+    # The load lines are the whole output: the deadline prints nothing here.
+    assert out.out.splitlines() == load_lines(
+        "sign-in 2 of 2", "before the browser start", "browser started", "at the end"
+    )
     assert "alert" not in out.err.lower()
 
 
@@ -932,7 +941,7 @@ def test_step_two_names_viewer_and_password_right_before_its_wait(
         in notice
     )
     assert "screen lock PIN" in notice
-    assert "stays quiet while the sign-in waits, for up to 5 minutes" in notice
+    assert "stays quiet while the sign-in waits, for up to 7 minutes" in notice
 
 
 def test_step_two_prints_no_notice_outside_the_container(
@@ -981,7 +990,7 @@ def test_expired_step_two_sign_in_ends_with_one_line_not_a_traceback(
     assert shared_key_flow.request_shared_key_flow() is None
 
     out = capsys.readouterr().out
-    assert "[AuthFlow] Sign-in 2 of 2 was not finished within 5 minutes." in out
+    assert "[AuthFlow] Sign-in 2 of 2 was not finished within 7 minutes." in out
     assert "run the login again to finish sign-in 2 of 2." in out
     assert not [r for r in caplog.records if r.levelname == "ERROR"]
     assert not [r for r in caplog.records if r.exc_info]
@@ -1255,3 +1264,275 @@ def test_another_account_is_not_restarted(monkeypatch: pytest.MonkeyPatch) -> No
 
     assert type(excinfo.value) is _mismatch_type()
     assert len(started) == 1
+
+
+# ---------------------------------------------------------------------------
+# Page waits and load lines (BSkando/GoogleFindMy-HA#258)
+#
+# Navigation returns at once, so every step that reads the page or leaves it
+# has to wait for it first.
+# ---------------------------------------------------------------------------
+
+_ACCOUNTS_URL = "https://accounts.google.com/"
+_ALICE = "alice@example.com"
+_BOB = "bob@example.com"
+
+
+class _LateAccountDriver(_AccountDriver):
+    """Shows the signed-in address only once the page is complete."""
+
+    def execute_script(self, script: str) -> Any:
+        if "querySelector" in script and self.page_state != "complete":
+            return None
+        return super().execute_script(script)
+
+
+def test_page_load_comes_before_every_next_step(
+    monkeypatch: pytest.MonkeyPatch, world: VaultWorld
+) -> None:
+    """Account page, vault page and unlock page each finish first."""
+    fake_page_clock(monkeypatch)
+    driver = _FakeDriver([_SET_KEYS], async_answer=vault_answer(world))
+    driver.page_states = ["loading", "complete"]
+    _patch_flow(monkeypatch, driver, shared_key=world.shared_key)
+    _quitting(monkeypatch)
+
+    result = shared_key_flow.request_shared_key_flow(vault_sink=lambda _result: None)
+
+    assert result == world.shared_key.hex()
+    loaded = ["page loading", "page complete"]
+    assert driver.events == [
+        f"get {_ACCOUNTS_URL}",
+        *loaded,
+        f"get {FIND_MY_DEVICE_URL}",
+        *loaded,
+        "fetch",
+        "get https://sec",
+        *loaded,
+        "script window.mm",
+    ]
+
+
+def test_page_load_comes_before_the_vault_only_navigation(
+    monkeypatch: pytest.MonkeyPatch, world: VaultWorld
+) -> None:
+    """The vault-only flow leaves the account page only when it is finished."""
+    fake_page_clock(monkeypatch)
+    driver = _FakeDriver(async_answer=vault_answer(world))
+    driver.page_states = ["loading", "complete"]
+    _patch_flow(monkeypatch, driver)
+    _quitting(monkeypatch)
+
+    assert shared_key_flow.request_vault_entries_flow().cause is None
+    loaded = ["page loading", "page complete"]
+    assert driver.events == [
+        f"get {_ACCOUNTS_URL}",
+        *loaded,
+        f"get {FIND_MY_DEVICE_URL}",
+        *loaded,
+        "fetch",
+    ]
+
+
+def test_page_load_running_out_still_reads_vault_and_key(
+    monkeypatch: pytest.MonkeyPatch, world: VaultWorld
+) -> None:
+    """A page that never finishes costs its limit, not the result."""
+    clock = fake_page_clock(monkeypatch)
+    driver = _FakeDriver([_SET_KEYS], async_answer=vault_answer(world))
+    driver.page_states = ["interactive"]
+    _patch_flow(monkeypatch, driver, shared_key=world.shared_key)
+    _quitting(monkeypatch)
+    received: list[VaultFetchResult] = []
+
+    result = shared_key_flow.request_shared_key_flow(vault_sink=received.append)
+
+    assert result == world.shared_key.hex()
+    assert [r.cause for r in received] == [None]
+    assert clock.now == 3 * PAGE_LOAD_WAIT_S
+
+
+def test_page_load_shows_another_account_that_arrives_late(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The address that comes with the finished page is compared."""
+    fake_page_clock(monkeypatch)
+    driver = _LateAccountDriver([_SET_KEYS], _BOB)
+    driver.page_states = ["loading", "complete"]
+    _patch_flow(monkeypatch, driver, shared_key=bytes(32))
+    _quitting(monkeypatch)
+
+    with pytest.raises(_mismatch_type()):
+        shared_key_flow.request_shared_key_flow(expected_account=_ALICE)
+
+    assert driver.visited_urls == [_ACCOUNTS_URL]
+
+
+@pytest.mark.parametrize("detected", [None, _ALICE, _BOB])
+@pytest.mark.parametrize("finished", [True, False])
+@pytest.mark.parametrize("expected", [None, _ALICE])
+def test_page_load_and_account_decide_together(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    expected: str | None,
+    finished: bool,
+    detected: str | None,
+) -> None:
+    """Every combination of the three conditions of the account check."""
+    fake_page_clock(monkeypatch)
+    driver = _AccountDriver([_SET_KEYS], detected)
+    driver.page_states = ["complete" if finished else "loading"]
+    _patch_flow(monkeypatch, driver, shared_key=bytes(32))
+    _quitting(monkeypatch)
+    received: list[VaultFetchResult] = []
+
+    def _flow() -> str | None:
+        return shared_key_flow.request_shared_key_flow(
+            expected_account=expected, vault_sink=received.append
+        )
+
+    unconfirmed = False
+    if expected and detected == _BOB:
+        with pytest.raises(_mismatch_type()):
+            _flow()
+        goes_on = False
+    else:
+        unconfirmed = bool(expected) and not finished and detected is None
+        goes_on = not unconfirmed
+        assert _flow() == (bytes(32).hex() if goes_on else None)
+
+    assert (driver.visited_urls != [_ACCOUNTS_URL]) is goes_on
+    assert len(received) == int(goes_on)
+    out = capsys.readouterr().out
+    assert (shared_key_flow.ACCOUNT_UNCONFIRMED_MESSAGE in out) is unconfirmed
+    assert driver.quit_calls == 1
+
+
+def test_page_load_with_the_window_closed_ends_as_closed_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The wait does not hide a closed window from either caller."""
+    from selenium.common.exceptions import NoSuchWindowException  # noqa: PLC0415
+
+    driver = _FakeDriver([_SET_KEYS])
+    driver.page_states = [NoSuchWindowException("no such window")]
+    _patch_flow(monkeypatch, driver, shared_key=bytes(32))
+    _quitting(monkeypatch)
+
+    assert shared_key_flow.fetch_vault_entries(driver) == VaultFetchResult(  # type: ignore[arg-type]
+        (), VaultCause.WINDOW_CLOSED
+    )
+    with pytest.raises(LoginWindowClosed):
+        shared_key_flow._shared_key_flow_once(
+            chrome_path=None,
+            chrome_version=None,
+            vault_sink=None,
+            expected_account=None,
+        )
+
+
+def _load_output(capsys: pytest.CaptureFixture[str]) -> list[str]:
+    out = capsys.readouterr().out.splitlines()
+    return [line for line in out if "System load" in line]
+
+
+@pytest.mark.parametrize("vault_only", [False, True])
+def test_load_report_has_three_lines_per_sign_in(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    world: VaultWorld,
+    vault_only: bool,
+) -> None:
+    """Printed, not logged: visible without ``--debug``."""
+    fixed_load_lines(monkeypatch)
+    driver = _FakeDriver([_SET_KEYS], async_answer=vault_answer(world))
+    _patch_flow(monkeypatch, driver, shared_key=world.shared_key)
+    _quitting(monkeypatch)
+
+    if vault_only:
+        assert shared_key_flow.request_vault_entries_flow().cause is None
+    else:
+        assert shared_key_flow.request_shared_key_flow() == world.shared_key.hex()
+
+    assert _load_output(capsys) == load_lines(
+        "sign-in 2 of 2", "before the browser start", "browser started", "at the end"
+    )
+
+
+@pytest.mark.parametrize("vault_only", [False, True])
+def test_load_report_ends_a_sign_in_that_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    vault_only: bool,
+) -> None:
+    """The last line is printed on the error path too; the result stays."""
+    fixed_load_lines(monkeypatch)
+    driver = _FakeDriver()
+    driver.get_error = RuntimeError("boom")
+    driver.get_error_url = _ACCOUNTS_URL
+    _patch_flow(monkeypatch, driver)
+    _quitting(monkeypatch)
+
+    if vault_only:
+        result = shared_key_flow.request_vault_entries_flow()
+        assert result == VaultFetchResult((), VaultCause.HTTP_STATUS)
+    else:
+        assert shared_key_flow.request_shared_key_flow() is None
+
+    assert _load_output(capsys)[-1:] == load_lines("sign-in 2 of 2", "at the end")
+
+
+@pytest.mark.parametrize("vault_only", [False, True])
+def test_load_report_stops_at_the_first_line_without_a_browser(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    vault_only: bool,
+) -> None:
+    """No browser: only the line before the start, and the same result."""
+    fixed_load_lines(monkeypatch)
+
+    def _boom(**_kwargs: Any) -> Any:
+        raise RuntimeError("no chrome")
+
+    monkeypatch.setattr(shared_key_flow, "create_driver", _boom)
+
+    if vault_only:
+        result = shared_key_flow.request_vault_entries_flow()
+        assert result == VaultFetchResult((), VaultCause.HTTP_STATUS)
+    else:
+        assert shared_key_flow.request_shared_key_flow() is None
+
+    assert _load_output(capsys) == load_lines(
+        "sign-in 2 of 2", "before the browser start"
+    )
+
+
+@pytest.mark.parametrize("vault_only", [False, True])
+def test_the_sign_in_limit_includes_the_page_load(
+    monkeypatch: pytest.MonkeyPatch, world: VaultWorld, vault_only: bool
+) -> None:
+    """Loading runs inside this wait now; the user keeps the five minutes."""
+    limits: list[float] = []
+
+    class _RecordingWait(FlowWait):
+        def __init__(self, driver: _FakeDriver, timeout: float) -> None:
+            limits.append(timeout)
+            super().__init__(driver, timeout)
+
+    driver = _FakeDriver([_SET_KEYS], async_answer=vault_answer(world))
+    _patch_flow(monkeypatch, driver, shared_key=world.shared_key)
+    monkeypatch.setattr(shared_key_flow, "WebDriverWait", _RecordingWait)
+    _quitting(monkeypatch)
+
+    if vault_only:
+        shared_key_flow.request_vault_entries_flow()
+    else:
+        shared_key_flow.request_shared_key_flow()
+
+    assert limits[0] == 300 + 120
+
+
+def test_the_unconfirmed_account_message_works_in_the_add_on() -> None:
+    """The add-on has no command line, so the message offers no flag."""
+    assert "--" not in shared_key_flow.ACCOUNT_UNCONFIRMED_MESSAGE
+    assert "GFMY_ARGS" not in shared_key_flow.ACCOUNT_UNCONFIRMED_MESSAGE

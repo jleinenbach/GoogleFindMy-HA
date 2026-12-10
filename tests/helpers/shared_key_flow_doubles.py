@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 
+from custom_components.googlefindmy import chrome_driver
 from custom_components.googlefindmy.KeyBackup import shared_key_flow
 from tests.helpers.owner_key_vault_fixtures import VAULT_DOMAIN, VaultWorld
 
@@ -51,6 +52,10 @@ class FakeDriver:
     ``get_error`` makes ``get`` raise for ``get_error_url``. ``calls`` records
     ``get``, ``set_script_timeout`` and ``execute_async_script`` in order, so a
     test can pin the navigation before the fetch.
+
+    ``page_states`` is what ``document.readyState`` reports after each ``get``,
+    one entry per question with the last one repeated; an exception instance is
+    raised instead. ``events`` records every driver command of the flow in order.
     """
 
     def __init__(
@@ -66,15 +71,29 @@ class FakeDriver:
         self.get_error: BaseException | None = None
         self.get_error_url: str | None = None
         self.quit_calls = 0
+        self.page_states: list[str | BaseException] = ["complete"]
+        self.page_state: str | BaseException = "complete"
+        self.events: list[str] = []
+        self._pending_states: list[str | BaseException] = []
         self.switch_to = FakeSwitchTo(self)
 
     def get(self, url: str) -> None:
         self.calls.append(("get", url))
+        self.events.append(f"get {url}")
+        self._pending_states = list(self.page_states)
         self.visited_urls.append(url)
         if self.get_error is not None and url == self.get_error_url:
             raise self.get_error
 
     def execute_script(self, script: str) -> Any:
+        if "document.readyState" in script:
+            if self._pending_states:
+                self.page_state = self._pending_states.pop(0)
+            self.events.append(f"page {self.page_state}")
+            if isinstance(self.page_state, BaseException):
+                raise self.page_state
+            return self.page_state
+        self.events.append("script window.mm" if "window.mm" in script else "script")
         self.scripts.append(script)
         return None
 
@@ -83,6 +102,7 @@ class FakeDriver:
 
     def execute_async_script(self, script: str) -> object:
         self.calls.append(("execute_async_script", script))
+        self.events.append("fetch")
         self.async_scripts.append(script)
         if isinstance(self.async_answer, BaseException):
             raise self.async_answer
@@ -132,6 +152,32 @@ class FakeClock:
 
     def __call__(self) -> float:
         return self.now
+
+
+def fake_page_clock(monkeypatch: pytest.MonkeyPatch) -> FakeClock:
+    """Drive ``chrome_driver.wait_for_page_load`` without sleeping."""
+
+    clock = FakeClock()
+
+    def _sleep(seconds: float) -> None:
+        clock.now += seconds
+
+    monkeypatch.setattr(chrome_driver, "_monotonic", clock)
+    monkeypatch.setattr(chrome_driver, "_sleep", _sleep)
+    return clock
+
+
+def fixed_load_lines(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make every load line end in ``LOAD.``, whatever the test machine offers."""
+
+    monkeypatch.setattr(chrome_driver, "_read_cpu_times", lambda _proc: None)
+    monkeypatch.setattr(chrome_driver, "_memory_load", lambda _proc: "LOAD")
+
+
+def load_lines(step: str, *moments: str) -> list[str]:
+    """Return the lines ``fixed_load_lines`` leads to."""
+
+    return [f"[AuthFlow] System load, {step}, {moment}: LOAD." for moment in moments]
 
 
 class NoAlertWait:

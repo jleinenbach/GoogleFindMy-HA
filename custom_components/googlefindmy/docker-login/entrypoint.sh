@@ -331,7 +331,10 @@ function notice_partial_bundle {
   # stops there before any write, so "it left" would blame this run.
   [ "${status}" -ne 3 ] || return 0
   [ -f "${path}" ] || return 0
-  if grep -q '"shared_key"' "${path}" 2>/dev/null; then
+  # Without either token key sign-in 1 of 2 left nothing here, for example when
+  # the file only holds the address the add-on stored before the login.
+  if grep -q '"shared_key"' "${path}" 2>/dev/null ||
+    ! grep -Eq '"(aas|oauth)_token"' "${path}" 2>/dev/null; then
     return 0
   fi
   echo "[entrypoint] The sign-in stopped before it finished. It left an incomplete credential file:" >&2

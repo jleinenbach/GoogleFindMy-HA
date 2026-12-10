@@ -261,9 +261,9 @@ read it as your host user. Docker Desktop (Windows/macOS) maps ownership for you
    Chrome may close and reopen once or twice along the way. That is expected:
    the sign-in and the encryption-key retrieval are separate browser sessions.
    The second one prints its own instruction block with the same URL and
-   password (`[AuthFlow] Sign-in 2 of 2 needs you in the browser view:`), then
-   the terminal stays quiet for up to five minutes while it waits for you in
-   noVNC. Its lines are also the first `[AuthFlow]` lines a login prints when
+   password (`[AuthFlow] Sign-in 2 of 2 needs you in the browser view:`) and two
+   lines about the system load, then the terminal stays quiet for up to seven
+   minutes while it waits for you in noVNC. Its lines are also the first `[AuthFlow]` lines a login prints when
    it resumes from an incomplete `secrets.json`, which skips sign-in 1 of 2.
    Shorter flickers on top of those two are possible as well: when a browser
    cannot be started the usual way, the driver retries with a different strategy
@@ -404,11 +404,11 @@ Closing the sign-in window 1 of 2 a third time, after it was opened again twice:
 an account token. Nothing was saved; start the login again to retry.
 ```
 
-Walking away from sign-in 1 of 2 and letting its five-minute wait expire, with
+Walking away from sign-in 1 of 2 and letting its seven-minute wait expire, with
 the window still open:
 
 ```
-[AuthFlow] No login completed within 5 minutes, so no account token was
+[AuthFlow] No login completed within 7 minutes, so no account token was
 received. Nothing was saved; start the login again when you are ready.
 ```
 
@@ -436,7 +436,7 @@ them: it ends with status `1` as a failed key step, and the window is not opened
 again. The line it prints when the time runs out:
 
 ```
-[AuthFlow] Sign-in 2 of 2 was not finished within 5 minutes. The result of
+[AuthFlow] Sign-in 2 of 2 was not finished within 7 minutes. The result of
 sign-in 1 of 2 is kept; run the login again to finish sign-in 2 of 2.
 ```
 
@@ -687,7 +687,7 @@ directly. You can ignore the noVNC link.
 
 A `secrets.json` written before that field existed does not have it yet. Then
 each run signs in to Google once more (no unlock page) to read the key vault,
-and waits up to 5 minutes for that sign-in, until one run has written the
+and waits up to 7 minutes for that sign-in, until one run has written the
 field. Open the noVNC link for it. Without a terminal (Container Station
 application) the CLI skips this step silently and lists devices as before.
 
@@ -778,6 +778,13 @@ address do not count as a difference; a dot inside a Gmail address does, and
 when the two masked addresses look the same, the message says that they differ
 in characters the mask hides. `--no-account-check` switches the check off for
 one run, for the rare case where Google names the same account in two ways.
+
+If the Google page does not finish loading within two minutes and shows no
+address by then, sign-in 2 of 2 cannot check the account. It stops before it
+fetches the key, says that the signed-in account could not be checked, and the
+run fails with exit status `1`; the result of sign-in 1 of 2 is kept. Run the
+login again. If the page never finishes, `--no-account-check` lets the run go on
+without the check; then make sure yourself that you sign in with the same account.
 
 `GFMY_ARGS` is forwarded to `main.py`. Useful values: `--reauth` (force login),
 `--no-account-check` (skip the account check above for one run), `--debug` (verbose bootstrap/FCM logging), `--entry <id>` (select one config

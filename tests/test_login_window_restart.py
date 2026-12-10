@@ -805,7 +805,7 @@ def test_every_quote_in_the_closed_window_section_is_guarded() -> None:
 
 _FIRST_RUN_SECTION = "First run (Google login required)"
 # Words, not digits: the guide spells the wait out, the notice prints a number.
-_MINUTES_IN_WORDS = {5: "five"}
+_MINUTES_IN_WORDS = {7: "seven"}
 
 
 def _guide_paragraph(heading: str, anchor: str) -> str:
@@ -842,7 +842,7 @@ async def test_the_guide_names_the_sign_in_two_notice_where_it_describes_it(
     The paragraph under step 6 of the first run quotes the notice's heading
     inline and claims four things about it: it is the second sign-in's own
     block, it carries the same viewer URL and password as the first one, the
-    terminal then stays quiet for up to five minutes, and its lines are the
+    terminal then stays quiet for up to seven minutes, and its lines are the
     first ``[AuthFlow]`` lines of a login that resumes without sign-in 1 of 2.
     Each is rendered through the real flows here. A LAN address and a per-run
     password stand in for the defaults, so "same URL and password" cannot pass
