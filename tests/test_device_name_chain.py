@@ -11,7 +11,6 @@ placeholder. Every value here is synthetic.
 
 from __future__ import annotations
 
-import importlib
 import json
 from collections.abc import Callable
 from pathlib import Path
@@ -278,11 +277,11 @@ def test_no_platform_sends_the_id_as_device_name(
     assert "name" not in _fields(entity.device_info)
 
 
-@pytest.mark.parametrize("label", ["button", "event", "tracker_config_entities"])
-def test_label_source_returns_only_names(label: str) -> None:
-    module = importlib.import_module(f"custom_components.googlefindmy.{label}")
-    derive = getattr(module, "derive_device_label", None) or module._derive_device_label
-
+# Without the first source: the sensors read the name of the row directly.
+@pytest.mark.parametrize("derive", _label_sources()[1:])
+def test_label_source_returns_only_names(
+    derive: Callable[[dict[str, Any]], str | None],
+) -> None:
     assert derive({"id": "dev-1", "device_id": "dev-1", "name": " Keys "}) == "Keys"
     assert derive({"id": "dev-1", "device_id": "dev-1", "name": " "}) is None
     assert derive({"id": "dev-1", "device_id": "dev-1"}) is None
