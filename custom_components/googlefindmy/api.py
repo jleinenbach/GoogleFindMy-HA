@@ -2603,12 +2603,13 @@ class GoogleFindMyAPI:
         Phones listed without a canonical ID (row id ``aphone-…``): device-scoped
         stop, phone action 5 with an empty action message and a fresh request
         UUID; ``request_uuid`` is not used, because action 5 silences the phone
-        whatever started the ring. Sent once without retries and only after the
-        readiness gate; every refusal before the POST is ``NOT_SENT``.
+        whatever started the ring. A phone with a canonical ID on the phone
+        route sends ``request_uuid`` like a tracker stop. Sent once without
+        retries and only after the readiness gate; every refusal before the POST
+        is ``NOT_SENT``.
         """
-        # A phone listed without a canonical ID: action 5 is a device-scoped
-        # stop. It carries a fresh request UUID and no cancel key, so the
-        # key passed in is not used; readiness gate first.
+        # On the phone route, action 5 is a device-scoped stop without a cancel
+        # key; readiness gate first.
         phone_target: tuple[int, str, str] | None = None
         path = self._sound_path(device_id)
         if path is None:
@@ -2647,7 +2648,9 @@ class GoogleFindMyAPI:
                     PhoneAction.STOP_RING,
                     phone_target[0],
                     token,
-                    generate_random_uuid(),
+                    # The coordinator registers the UUID of a stop for a row
+                    # with a canonical ID, to recognise its acknowledgement.
+                    generate_random_uuid() if is_phone_id(device_id) else request_uuid,
                     entry_id=phone_target[1],
                     session=self._session,
                     cache=self._cache,

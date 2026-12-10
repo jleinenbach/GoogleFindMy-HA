@@ -583,11 +583,41 @@ async def test_only_a_stop_on_the_tracker_route_waits_for_the_ring_start(
     assert await coordinator.async_play_sound("cid-own") is PlaySoundOutcome.ACCEPTED
     assert await coordinator.async_stop_sound("cid-own") is StopSoundOutcome.CANCELLED
 
-    assert [
-        ring._raw_fields(ring._decode(p).action.SerializeToString())
-        for p in wire.payloads
-    ] == sent
+    requests = [ring._decode(p) for p in wire.payloads]
+    assert [ring._raw_fields(r.action.SerializeToString()) for r in requests] == sent
     assert asked == held
+    # The stop on the wire carries the UUID the coordinator registered, on
+    # either route; with another one its acknowledgement would stay unknown.
+    stop_uuid = requests[1].requestMetadata.requestUuid
+    assert stop_uuid != requests[0].requestMetadata.requestUuid
+    assert coordinator.is_own_sound_request_uuid(stop_uuid)
+
+
+@pytest.mark.parametrize(
+    ("actions", "has_target", "expected"),
+    [
+        pytest.param((1, 4, 5), True, True, id="phone_route"),
+        pytest.param((1, 5), False, False, id="no_target_and_no_tracker_pair"),
+        pytest.param((30,), True, False, id="no_pair"),
+        pytest.param((4, 31, 32), True, False, id="tracker_route"),
+        pytest.param(None, True, False, id="no_list_yet"),
+    ],
+)
+def test_sound_takes_phone_route_only_with_a_phone_route(
+    monkeypatch: pytest.MonkeyPatch,
+    actions: tuple[int, ...] | None,
+    has_target: bool,
+    expected: bool,
+) -> None:
+    """Without any route the answer is no, so such a stop is treated as before."""
+    from tests import test_phone_ring_paths as ring
+
+    api = ring._api(monkeypatch, ring._Receiver())
+    if has_target:
+        api._phone_targets["cid-own"] = _android_id()
+    api._sound_actions = None if actions is None else {"cid-own": frozenset(actions)}
+
+    assert api.sound_takes_phone_route("cid-own") is expected
 
 
 # --- Cycle, switch, open request and age rule for an owned phone -------------------

@@ -697,7 +697,8 @@ phone target (that needs action 4, locate, in the same entry); otherwise it take
 31/32 like a tracker. Such a phone uses the phone column below, except that the
 coordinator still treats its row like a tracker's and it has a Ring entity. The
 ring-start hold follows the route of the stop (`api.sound_takes_phone_route`),
-not the kind of ID: it applies to action 32 and never to action 5.
+not the kind of ID: a stop that takes the phone route when it is requested is
+not held. It carries the request UUID the coordinator registered.
 
 | Aspect | Tracker actions (31/32) | Phone without canonical ID (1/5) |
 |--------|-------------------------|----------------------------------|

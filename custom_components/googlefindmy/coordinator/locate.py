@@ -1830,8 +1830,8 @@ class LocateOperations(_MixinBase):
         Runs as the shared stop task of ``async_stop_sound`` after its
         readiness gate. ``used_own_fresh_key`` is the answer of
         ``_stop_would_be_correlated``: an own fresh play exists, so the stop
-        is held until its ring has started. A stop on the phone route is never
-        held: the hold protects a tracker from a stop during its ring start,
+        is held until its ring has started. A stop on the phone route is not
+        held (the route is asked once, before the hold): the hold protects a tracker from a stop during its ring start,
         and nothing shows that a phone confirms a ring start, so the phone
         would ring on for the whole upper bound of the wait.
 
