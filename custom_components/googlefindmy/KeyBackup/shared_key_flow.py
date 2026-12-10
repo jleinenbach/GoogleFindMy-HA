@@ -13,7 +13,7 @@ import logging
 import sys
 import time
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, cast
 
 from custom_components.googlefindmy.browser_deps import (
     BrowserPackagesUnusable,
@@ -68,14 +68,16 @@ from custom_components.googlefindmy.KeyBackup.vault_web_api import (
 from custom_components.googlefindmy.redaction import describe_keys, describe_payload
 
 if TYPE_CHECKING:  # pragma: no cover - import-time typing block
+    from selenium.webdriver.chromium.webdriver import ChromiumDriver
     from selenium.webdriver.remote.webdriver import WebDriver
 
 
 LOGGER = logging.getLogger(__name__)
 
 # The alert loop has a budget instead of waiting forever for a page that never
-# answers. A constant on purpose, not a user setting.
-ALERT_DEADLINE_S: Final = 300
+# answers. A constant on purpose, not a user setting. The unlock page loads
+# inside this budget, so its loading time comes on top of the user's 300 s.
+ALERT_DEADLINE_S: Final = 300 + PAGE_LOAD_WAIT_S
 # The same time for the user, plus the time the page may need to load: the
 # navigation returns at once, so loading runs inside this wait.
 SIGN_IN_TIMEOUT_S: Final = 300 + PAGE_LOAD_WAIT_S
@@ -88,6 +90,29 @@ _monotonic = time.monotonic
 # `SNlM0e` is the anti-CSRF value the fetch script sends as `at`.
 _WIZ_READY_SCRIPT = (
     "return Boolean(window.WIZ_global_data && window.WIZ_global_data.SNlM0e);"
+)
+
+# What the unlock page calls to hand over the key; in the Android app the web
+# view provides it. An alert carries the call to the loop that waits for it.
+_KEY_RECEIVER_SCRIPT: Final = """
+window.mm = {
+    setVaultSharedKeys: function(str, vaultKeys) {
+        console.log('setVaultSharedKeys called with:', str, vaultKeys);
+        alert(JSON.stringify({ method: 'setVaultSharedKeys', str: str, vaultKeys: vaultKeys }));
+    },
+    closeView: function() {
+        console.log('closeView called');
+        alert(JSON.stringify({ method: 'closeView' }));
+    }
+};
+"""
+# The registered form runs in every document of the window, frames and foreign
+# pages included; only Google's own sign-in pages may get the receiver.
+_KEY_RECEIVER_ON_NEW_DOCUMENT: Final = (
+    "if (window.top === window && "
+    "location.origin === 'https://accounts.google.com') {"
+    f"{_KEY_RECEIVER_SCRIPT}"
+    "}"
 )
 
 # What the user reads when sign-in 2 of 2 ends because of them. Sign-in 1 of 2
@@ -335,6 +360,29 @@ def _check_signed_in_account(
     )
 
 
+def _register_key_receiver(driver: WebDriver) -> bool:
+    """Have the browser set ``window.mm`` before a page runs its own scripts.
+
+    Set once after the page loaded, it misses a PIN entered while a part of the
+    page still loads, and it can be gone when Google leads through another page
+    and back. Returns False when the browser refuses the command; the caller
+    then sets the receiver after the load. A closed window is not a refusal and
+    passes through.
+    """
+    try:
+        # Every driver `create_driver` returns is a Chromium one.
+        cast("ChromiumDriver", driver).execute_cdp_cmd(
+            "Page.addScriptToEvaluateOnNewDocument",
+            {"source": _KEY_RECEIVER_ON_NEW_DOCUMENT},
+        )
+    except WebDriverException as exc:
+        if describe_lost_session(exc) is not None:
+            raise
+        LOGGER.debug("Key receiver not registered: %s", type(exc).__name__)
+        return False
+    return True
+
+
 def _shared_key_flow_once(  # noqa: PLR0911, PLR0912, PLR0915 - one protocol
     *,
     chrome_path: str | None,
@@ -423,24 +471,16 @@ def _shared_key_flow_once(  # noqa: PLR0911, PLR0912, PLR0915 - one protocol
                 LOGGER.debug("Vault sink raised: %s", type(exc).__name__)
 
         security_url = get_security_domain_request_url()
+        registered = _register_key_receiver(driver)
         driver.get(security_url)
-        wait_for_page_load(driver)
-
-        script = """
-        window.mm = {
-            setVaultSharedKeys: function(str, vaultKeys) {
-                console.log('setVaultSharedKeys called with:', str, vaultKeys);
-                alert(JSON.stringify({ method: 'setVaultSharedKeys', str: str, vaultKeys: vaultKeys }));
-            },
-            closeView: function() {
-                console.log('closeView called');
-                alert(JSON.stringify({ method: 'closeView' }));
-            }
-        };
-        """
-        driver.execute_script(script)
-
         deadline = _monotonic() + ALERT_DEADLINE_S
+        # With the receiver in place the alert can open while the page loads.
+        # A script command would then fail and dismiss it together with the
+        # key, so nothing but the alert loop may talk to the page from here on.
+        if not registered:
+            wait_for_page_load(driver)
+            driver.execute_script(_KEY_RECEIVER_SCRIPT)
+
         while _monotonic() < deadline:
             try:
                 WebDriverWait(driver, 0.5).until(ec.alert_is_present())

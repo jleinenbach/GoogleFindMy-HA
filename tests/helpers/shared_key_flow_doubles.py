@@ -56,6 +56,8 @@ class FakeDriver:
     ``page_states`` is what ``document.readyState`` reports after each ``get``,
     one entry per question with the last one repeated; an exception instance is
     raised instead. ``events`` records every driver command of the flow in order.
+    ``cdp_error`` makes the browser refuse DevTools commands; ``cdp_calls`` keeps
+    the accepted ones.
     """
 
     def __init__(
@@ -74,6 +76,8 @@ class FakeDriver:
         self.page_states: list[str | BaseException] = ["complete"]
         self.page_state: str | BaseException = "complete"
         self.events: list[str] = []
+        self.cdp_error: BaseException | None = None
+        self.cdp_calls: list[tuple[str, dict[str, Any]]] = []
         self._pending_states: list[str | BaseException] = []
         self.switch_to = FakeSwitchTo(self)
 
@@ -96,6 +100,13 @@ class FakeDriver:
         self.events.append("script window.mm" if "window.mm" in script else "script")
         self.scripts.append(script)
         return None
+
+    def execute_cdp_cmd(self, cmd: str, cmd_args: dict[str, Any]) -> dict[str, Any]:
+        self.events.append(f"cdp {cmd}")
+        if self.cdp_error is not None:
+            raise self.cdp_error
+        self.cdp_calls.append((cmd, cmd_args))
+        return {"identifier": "1"}
 
     def set_script_timeout(self, seconds: float) -> None:
         self.calls.append(("set_script_timeout", seconds))
