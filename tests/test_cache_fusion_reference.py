@@ -166,24 +166,92 @@ def test_teleport_after_a_coarse_fusion_is_still_rejected_by_the_speed_gate(
     assert _state(coord) == before
 
 
-def _pass_through_then_outlier(coord: Any) -> dict[str, Any]:
-    """Own fix, a report without a radius 50 m north 15 min later, then an outlier."""
-    coord.update_device_cache("dev", _row((0, 0), OWN_ACC, T0, is_own_report=True))
-    coord.update_device_cache("dev", _row((0, 50), None, T0 + 900))
-    before = _state(coord)
-    coord.update_device_cache("dev", _row((0, 600), 280.0, T0 + 1000))
-    return before
-
-
-def test_outlier_after_an_accuracyless_pass_through_is_still_rejected(
-    fusion_constants: tuple[float, float], freezer: FrozenDateTimeFactory
+@pytest.mark.parametrize(
+    ("first", "radiusless", "gap", "coarse"),
+    [
+        pytest.param(50.0, (0, 300), 60, ((0, -600), 300.0), id="beyond-the-frame"),
+        pytest.param(50.0, (0, 200), 600, ((0, -600), 300.0), id="within-the-frame"),
+        pytest.param(OWN_ACC, (0, 50), 900, ((0, 600), 280.0), id="close"),
+    ],
+)
+def test_measured_report_after_an_estimated_position_is_published(
+    freezer: FrozenDateTimeFactory,
+    first: float,
+    radiusless: tuple[float, float],
+    gap: int,
+    coarse: tuple[tuple[float, float], float],
 ) -> None:
-    """FUSION-INV-15, FUSION-INV-16: a pass-through without a radius keeps the reference fix."""
+    """FUSION-INV-22: behind an estimated position nothing precise is protected.
+
+    Own precise fix, a report without a radius that replaces it on the map, then
+    a measured coarse report. The gate used to refuse the measured report in
+    favour of the fix, while the map showed neither but the estimate: a guess
+    outlived a measurement. The measured report is published and is the
+    measurement the next one is judged against.
+    """
     _clock(freezer, T0 + 3000)
     coord = _coordinator(None)
-    before = _pass_through_then_outlier(coord)
-    assert _rejects(coord, "accuracy_gate_rejects") == 1  # 280 >= max(200, 4 * 11.466)
+    coord.update_device_cache("dev", _row((0, 0), first, T0, is_own_report=True))
+    coord.update_device_cache("dev", _row(radiusless, None, T0 + gap))
+    row = _state(coord)
+    assert row["accuracy_estimated"] is True
+    assert haversine_m(_pos(row), _place(*radiusless)) <= 0.01
+    place, accuracy = coarse
+    coord.update_device_cache("dev", _row(place, accuracy, T0 + gap + 60))
+    after = _state(coord)
+    assert _rejects(coord, "accuracy_gate_rejects") == 0
+    assert haversine_m(_pos(after), _place(*place)) <= 0.01
+    assert after["accuracy"] == accuracy
+    assert after["accuracy_estimated"] is False
+    _assert_reference(coord, _place(*place), accuracy, T0 + gap + 60)
+
+
+def test_radiusless_report_the_fix_dominates_keeps_the_protection(
+    fusion_constants: tuple[float, float], freezer: FrozenDateTimeFactory
+) -> None:
+    """FUSION-INV-22 ends where the position is still the measured one.
+
+    Ten seconds after a 10 m fix a report without a radius is averaged into it:
+    the row stays a measured position, so the coarse outlier is refused.
+    """
+    _clock(freezer, T0 + 3000)
+    coord = _coordinator(None)
+    coord.update_device_cache("dev", _row((0, 0), 10.0, T0, is_own_report=True))
+    coord.update_device_cache("dev", _row((0, 20), None, T0 + 10))
+    before = _state(coord)
+    assert before["status"] == FUSED
+    assert before["accuracy_estimated"] is False
+    coord.update_device_cache("dev", _row((0, 600), 280.0, T0 + 750))
+    assert _rejects(coord, "accuracy_gate_rejects") == 1
     assert _state(coord) == before
+
+
+@pytest.mark.asyncio
+async def test_measured_report_after_an_estimated_position_is_not_held(
+    hass: HomeAssistant,
+    use_real_homeassistant_modules: None,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """FUSION-INV-22: the outlier hold needs a measured predecessor as well.
+
+    The same departure as in the benign-report test above, but with a report
+    without a radius in between: the map shows an estimate, so the measured
+    116 m report is published instead of held.
+    """
+    await _setup_zone(hass)
+    coord = _coordinator(hass)
+    _clock(freezer, T0 + 172)
+    coord.update_device_cache("dev", _foreign(A_26, 13.53, T0))
+    _clock(freezer, T0 + 923)
+    coord.update_device_cache(
+        "dev", {**_foreign((A_26[0] + 5.0, A_26[1]), 1.0, T0 + 900), "accuracy": None}
+    )
+    assert _state(coord)["accuracy_estimated"] is True
+    _clock(freezer, T0 + 1172)
+    coord.update_device_cache("dev", _foreign(B2_26, 116.0, T0 + 1149))
+    assert coord.get_outlier_hold_state("dev") != "held"
+    assert _rejects(coord, "outlier_holds") == 0
+    assert _state(coord)["last_seen"] == T0 + 1149
 
 
 # --- R17: lifetime of the reference fix -----------------------------------------
@@ -493,25 +561,19 @@ def test_measured_report_after_an_estimated_row_becomes_the_reference_fix(
     _assert_reference(coord, _place(0, 100), 300.0, T0 + dt)
 
 
-@pytest.mark.parametrize("case", ["teleport", "outlier_after_pass_through"])
 def test_release_guard_catches_a_too_small_factor(
-    freezer: FrozenDateTimeFactory, monkeypatch: pytest.MonkeyPatch, case: str
+    freezer: FrozenDateTimeFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """FUSION-INV-17: with a release factor of 3 the reference lets go too early."""
     monkeypatch.setattr(cache_mod, "FUSION_REFERENCE_RELEASE_K", 3.0, raising=True)
     _clock(freezer, T0 + 3000)
     coord = _coordinator(None)
-    if case == "teleport":
-        monkeypatch.setattr(cache_mod, "FUSION_AGING_SPEED_MPS", 2.0, raising=True)
-        monkeypatch.setattr(cache_mod, "FUSION_MAX_SHIFT_M", 5.0, raising=True)
-        _s3(coord)
-        coord.update_device_cache("dev", _row((0, 3500), 2000.0, T0 + 2105))
-        assert _rejects(coord, "speed_gate_rejects") == 0
-        assert haversine_m(_pos(_state(coord)), _place(0, 3500)) <= 5.0 + 1e-6
-    else:
-        _pass_through_then_outlier(coord)
-        assert _rejects(coord, "accuracy_gate_rejects") == 0
-        assert haversine_m(_pos(_state(coord)), _place(0, 600)) <= 0.01
+    monkeypatch.setattr(cache_mod, "FUSION_AGING_SPEED_MPS", 2.0, raising=True)
+    monkeypatch.setattr(cache_mod, "FUSION_MAX_SHIFT_M", 5.0, raising=True)
+    _s3(coord)
+    coord.update_device_cache("dev", _row((0, 3500), 2000.0, T0 + 2105))
+    assert _rejects(coord, "speed_gate_rejects") == 0
+    assert haversine_m(_pos(_state(coord)), _place(0, 3500)) <= 5.0 + 1e-6
 
 
 @pytest.mark.asyncio
@@ -920,38 +982,33 @@ def test_report_reaching_only_the_aged_row_is_fused(
 # --- FUSION-INV-15: only a report the fusion averages is fused ------------------
 
 
-def test_estimated_row_beyond_its_frame_keeps_the_accuracy_gate(
-    fusion_constants: tuple[float, float], freezer: FrozenDateTimeFactory
+def test_coarse_reports_after_an_estimated_position_are_the_accepted_price(
+    freezer: FrozenDateTimeFactory,
 ) -> None:
-    """FUSION-INV-15, FUSION-INV-16: an estimated row is no licence to skip #216.
+    """FUSION-INV-22: what giving up the replaced fix costs, stated as a test.
 
-    A report without a radius 150 m north, 15 minutes after a 20 m fix, passes
-    unaveraged (the aged fix no longer dominates the 200 m fallback at any
-    allowed v): the row is estimated, the 20 m fix stays the reference. A 300 m
-    report 180 m south then misses the row frame (330 m > 20 m + 300 m) and
-    overlaps the reference. Against an estimated row the fusion would pass it
-    unaveraged, so it is no fusion but a displacement and meets the accuracy
-    gate like one (F-1 of the review on #1531); so does the 900 m outlier after
-    it. Without the gate both were published.
+    A report without a radius 150 m north replaces a 20 m fix on the map. A
+    300 m report 180 m south is then published although it is 15 times coarser
+    than the fix, and a 900 m report 2 km away after it is judged against those
+    300 m only (900 < 4 * 300) and published as well. With the fix still judging,
+    both were refused and the map kept the estimate. A 1200 m report is refused
+    again: the published measurement protects from there on.
     """
     _clock(freezer, T0 + 1300)
     coord = _coordinator(None)
     coord.update_device_cache("dev", _row((0, 0), 20.0, T0, is_own_report=True))
     coord.update_device_cache("dev", _row((0, 150), None, T0 + 900))
-    row = _state(coord)
-    assert row["accuracy_estimated"] is True
-    assert haversine_m(_pos(row), _place(0, 150)) <= 0.01
-    _assert_reference(coord, _place(0, 0), 20.0, T0)
-    south = _place(0, -180)
-    assert haversine_m(_pos(row), south) > 20.0 + 300.0
-    assert haversine_m(_place(0, 0), south) <= 20.0 + 300.0
+    assert _state(coord)["accuracy_estimated"] is True
     coord.update_device_cache("dev", _row((0, -180), 300.0, T0 + 1000))
-    assert _rejects(coord, "accuracy_gate_rejects") == 1
-    assert _state(coord) == row
+    assert haversine_m(_pos(_state(coord)), _place(0, -180)) <= 0.01
+    _assert_reference(coord, _place(0, -180), 300.0, T0 + 1000)
+    before = _state(coord)
+    coord.update_device_cache("dev", _row((0, -2000), 1200.0, T0 + 1200))
+    assert _rejects(coord, "accuracy_gate_rejects") == 1  # 1200 >= 4 * 300
+    assert _state(coord) == before
     coord.update_device_cache("dev", _row((0, -2000), 900.0, T0 + 1200))
-    assert _rejects(coord, "accuracy_gate_rejects") == 2
-    assert _state(coord) == row
-    _assert_reference(coord, _place(0, 0), 20.0, T0)
+    assert _rejects(coord, "accuracy_gate_rejects") == 1
+    assert haversine_m(_pos(_state(coord)), _place(0, -2000)) <= 0.01
 
 
 def test_unconfirmed_row_beyond_its_frame_keeps_the_accuracy_gate(

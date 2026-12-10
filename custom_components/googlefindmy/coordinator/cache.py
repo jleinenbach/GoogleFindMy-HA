@@ -115,9 +115,7 @@ FUSION_MAX_SHIFT_M = 10.0
 # How far the published row may lie from the reference fix, in raw radii of
 # that fix plus ``FUSION_MAX_SHIFT_M``, before the fix no longer describes the
 # row (``_reference_released``). 8 keeps a teleport after a coarse fusion (row
-# up to ~45 m from a 10 m fix) and an outlier after an accuracy-less
-# pass-through (row 50 m from an 11.5 m fix) judged against the precise fix,
-# and lets go once the row has followed the tracker away (school run: row
+# up to ~45 m from a 10 m fix) judged against the precise fix, and lets go once the row has followed the tracker away (school run: row
 # ~284 m from an 11.5 m fix). Read at call time, not an option.
 FUSION_REFERENCE_RELEASE_K = 8.0
 
@@ -233,6 +231,8 @@ def _seen_gap_s(existing: Mapping[str, Any], new_data: Mapping[str, Any]) -> flo
     if existing_seen is None or new_seen is None:
         return 0.0
     return float(new_seen - existing_seen)
+
+
 def _drop_incomplete_position(slot: dict[str, Any]) -> bool:
     """Take a broken position off ``slot``; return whether there was one.
 
@@ -248,8 +248,6 @@ def _drop_incomplete_position(slot: dict[str, Any]) -> bool:
     for key in ("latitude", "longitude", "accuracy", "accuracy_estimated", "altitude"):
         slot.pop(key, None)
     return True
-
-
 
 
 def _geometry_age(row: Mapping[str, Any] | None, now: float) -> float | None:
@@ -676,12 +674,17 @@ def _reference_view(
     ``_device_reference_fix`` for as
     long as it is fresh and the row has not moved away from it
     (``_reference_released``). Without one (restart, first fix, expired,
-    released, trusted row) the row itself is returned, as before. A module
+    released, trusted row) the row itself is returned, as before. So it is
+    when the row carries an estimated radius (FUSION-INV-22): the map then
+    shows a position nobody measured, and the fix it replaced must not refuse
+    a measured report in favour of that estimate. A module
     function for the reason ``_accuracy_gate_rejects`` gives; fail-open to
     the row.
     """
     try:
-        if row.get("location_type") == "trusted":
+        if row.get("location_type") == "trusted" or _carries_only_the_fallback(
+            row, _coerce_float_impl(row.get("accuracy"))
+        ):
             return row
         store = getattr(coord, "_device_reference_fix", None)
         ref = store.get(device_id) if isinstance(store, dict) else None
@@ -2090,12 +2093,12 @@ class CacheOperations(_MixinBase):
 
         # Normalize fields
         slot = _normalize_location_fields_impl(slot)
-        # An unset proto3 field reads as 0 or b"" and is no value: drop it before
-        # the keys are normalized (a default must not shadow a set camelCase twin)
-        # and before the preservation loop, so that loop restores the cached value
         if _drop_incomplete_position(slot):
             self.increment_stat("invalid_coords")
             _LOGGER.debug("Ignored an incomplete or invalid position: %s", device_id)
+        # An unset proto3 field reads as 0 or b"" and is no value: drop it before
+        # the keys are normalized (a default must not shadow a set camelCase twin)
+        # and before the preservation loop, so that loop restores the cached value
         # and the merge below cannot overwrite it.
         slot = drop_proto3_defaults(slot)
         slot = _normalize_metadata_keys(slot)
@@ -3311,8 +3314,9 @@ class CacheOperations(_MixinBase):
             # below really averages it: the report reaches the aged row circle
             # the fusion weighs against (beyond it an average would hold the
             # row far from the tracker, F-1 on #1531), and none of the fusion's
-            # unaveraged exits applies (``_fusion_case``: unconfirmed or
-            # estimated row, a dominating report without a radius). Any other
+            # unaveraged exits applies (``_fusion_case``: here an unconfirmed row
+            # or a dominating report without a radius; behind an estimated row
+            # there is no reference fix to overlap, FUSION-INV-22). Any other
             # report displaces the row and is taken unaveraged like any
             # accepted jump, return anchor and supersede mark included, and like
             # one it must first pass the accuracy gate against the reference
