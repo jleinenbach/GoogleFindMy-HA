@@ -160,7 +160,7 @@
       "abort": {},
       "error": {}
     },
-    "core_tracking": {
+    "tracker": {
       "entry_type": "Geräte-Funktionsgruppe",
       "initiate_flow": {
         "user": "Geräte-Funktionsgruppe hinzufügen"

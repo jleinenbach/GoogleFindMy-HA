@@ -160,7 +160,7 @@
       "abort": {},
       "error": {}
     },
-    "core_tracking": {
+    "tracker": {
       "entry_type": "Apparaat-functiegroep",
       "initiate_flow": {
         "user": "Apparaat-functiegroep toevoegen"
