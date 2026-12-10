@@ -6,6 +6,9 @@
     "recorder",
     "zone"
   ],
+  "categories": [
+    "presence_location.trackers"
+  ],
   "codeowners": [
     "@BSkando"
   ],

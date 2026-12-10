@@ -125,7 +125,6 @@
   },
   "config_subentries": {
     "hub": {
-      "title": "Hub Encontre Meu Dispositivo do Google",
       "entry_type": "Grupo de recursos do Hub",
       "initiate_flow": {
         "user": "Adicionar grupo de recursos de hub"
@@ -144,7 +143,6 @@
       "error": {}
     },
     "service": {
-      "title": "Serviço Google Find Hub",
       "entry_type": "Grupo de recursos de serviço",
       "initiate_flow": {
         "user": "Adicionar grupo de recursos de serviço"
@@ -163,7 +161,6 @@
       "error": {}
     },
     "core_tracking": {
-      "title": "Google Encontre meus dispositivos",
       "entry_type": "Grupo de recursos do dispositivo",
       "initiate_flow": {
         "user": "Adicionar grupo de recursos do dispositivo"

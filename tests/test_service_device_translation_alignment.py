@@ -49,8 +49,13 @@ def test_service_device_translation_key_present() -> None:
         )
 
 
-def test_subentry_translation_titles_present() -> None:
-    """Each locale must expose titles for tracker and service subentries."""
+def test_subentry_translations_use_entry_type() -> None:
+    """Each locale names subentries by ``entry_type`` and carries no ``title``.
+
+    hassfest removed ``config_subentries.<key>.title`` (``flow_title=REMOVED``
+    in ``script/hassfest/translations.py``) and warns while it is present;
+    Home Assistant labels subentries by ``entry_type``.
+    """
 
     base_dir = Path("custom_components/googlefindmy")
     translation_files = [
@@ -60,10 +65,8 @@ def test_subentry_translation_titles_present() -> None:
 
     assert translation_files, "No translation files discovered"
 
-    expected_keys = (
-        SERVICE_SUBENTRY_KEY,
-        TRACKER_SUBENTRY_KEY,
-    )
+    source_keys = set(_load_json(base_dir / "strings.json")["config_subentries"])
+    expected_keys = source_keys | {SERVICE_SUBENTRY_KEY, TRACKER_SUBENTRY_KEY}
 
     for path in translation_files:
         data = _load_json(path)
@@ -72,10 +75,14 @@ def test_subentry_translation_titles_present() -> None:
         assert isinstance(subentries, dict), (
             f"{path} missing 'config_subentries' translations"
         )
-        for key in expected_keys:
+        for key in sorted(expected_keys):
             entry = subentries.get(key)
             assert (
                 isinstance(entry, dict)
-                and isinstance(entry.get("title"), str)
-                and entry["title"].strip()
-            ), f"{path} missing subentry title for key {key!r}"
+                and isinstance(entry.get("entry_type"), str)
+                and entry["entry_type"].strip()
+            ), f"{path} missing subentry entry_type for key {key!r}"
+        for key, entry in subentries.items():
+            assert not (isinstance(entry, dict) and "title" in entry), (
+                f"{path} still defines the removed subentry title for key {key!r}"
+            )

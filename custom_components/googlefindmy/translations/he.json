@@ -125,7 +125,6 @@
   },
   "config_subentries": {
     "hub": {
-      "title": "רכזת Google Find My Device",
       "entry_type": "קבוצת תכונות רכזת",
       "initiate_flow": {
         "user": "הוספת קבוצת תכונות רכזת"
@@ -144,7 +143,6 @@
       "error": {}
     },
     "service": {
-      "title": "שירות רכזת Google Find",
       "entry_type": "קבוצת תכונות שירות",
       "initiate_flow": {
         "user": "הוספת קבוצת תכונות שירות"
@@ -163,7 +161,6 @@
       "error": {}
     },
     "core_tracking": {
-      "title": "התקני Google Find My",
       "entry_type": "קבוצת תכונות התקנים",
       "initiate_flow": {
         "user": "הוספת קבוצת תכונות התקנים"
