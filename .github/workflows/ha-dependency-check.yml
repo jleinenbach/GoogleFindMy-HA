@@ -256,7 +256,7 @@ jobs:
             pip install --upgrade pip
             VERSION=$(pip index versions homeassistant 2>/dev/null | grep -oP 'homeassistant \(\K[^)]+' | head -1)
             if [ -z "$VERSION" ]; then
-              echo "::warning::could not read the latest Home Assistant release, testing dev"
+              echo "::warning::could not read the latest Home Assistant release, installing the newest one with dev constraints"
               VERSION=dev
             fi
             echo "version=$VERSION" >> "$GITHUB_OUTPUT"

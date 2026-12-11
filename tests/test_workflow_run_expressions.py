@@ -451,21 +451,63 @@ def test_minimum_search_reports_a_failed_script(
     assert output == [f"minimum_version={expected}"]
 
 
-def test_every_block_with_tee_reads_the_status_before_the_pipe() -> None:
-    """``| tee`` needs ``pipefail`` or ``PIPESTATUS`` in the same block.
+# ``cmd | tee``, ``cmd |& tee``, ``cmd |tee``, ``cmd | sudo /usr/bin/tee``.
+_TEE_PIPE_RE = re.compile(r"\|&?\s*(?:sudo\s+)?(?:\S*/)?tee\b")
+_PIPEFAIL_RE = re.compile(r"^\s*set\s[^#\n]*-\w*o\s+pipefail\b", re.M)
 
-    Blind spot: the check sees that the block deals with the status, not that it
-    does so for every pipeline; the tests above run the steps that got it wrong.
+
+def handles_pipe_status(script: str) -> bool:
+    """Return whether a block that pipes into ``tee`` reads the real status.
+
+    ``pipefail`` has to be set before the first such pipeline and never unset;
+    otherwise the block has to read ``PIPESTATUS``. Textual: a ``set`` line in
+    a function body, subshell or heredoc counts, and where ``PIPESTATUS`` is read
+    is not checked. Only the installation test and the minimum search run
+    with failing stubs above.
     """
 
-    piped = [(where, script) for where, script in ALL_RUN_BLOCKS if "| tee" in script]
-    assert len(piped) > 1
-    offenders = [
-        where
-        for where, script in piped
-        if re.search(r"^\s*set .*-\w*o pipefail\b|\$\{PIPESTATUS\[", script, re.M)
-        is None
+    first = _TEE_PIPE_RE.search(script)
+    if first is None:
+        return True
+    pipefail = _PIPEFAIL_RE.search(script)
+    if pipefail is not None and pipefail.start() < first.start():
+        return re.search(r"\bset\s[^#\n]*\+\w*o\s+pipefail", script) is None
+    return "${PIPESTATUS[" in script
+
+
+@pytest.mark.parametrize(
+    ("script", "expected"),
+    [
+        ("set -o pipefail\ncmd | tee log", True),
+        ("set +e -o pipefail\ncmd | tee log", True),
+        ("set -euo pipefail\ncmd | tee -a log", True),
+        ("cmd | tee log\nRC=${PIPESTATUS[0]}", True),
+        ("cmd > log", True),
+        ("cmd | tee log", False),
+        ("cmd |tee log", False),
+        ("cmd |& tee log", False),
+        ("cmd | sudo /usr/bin/tee log", False),
+        ("cmd | tee log\nset -o pipefail\nother | tee log", False),
+        ("set -o pipefail\nset +o pipefail\ncmd | tee log", False),
+        ("# set -o pipefail\ncmd | tee log", False),
+    ],
+)
+def test_pipe_status_predicate(script: str, expected: bool) -> None:
+    """Positive and negative controls for the check below."""
+
+    assert handles_pipe_status(script) is expected
+
+
+def test_every_block_with_tee_reads_the_status_before_the_pipe() -> None:
+    """A block that pipes into ``tee`` sets ``pipefail`` first or reads ``PIPESTATUS``."""
+
+    piped = [
+        (where, script)
+        for where, script in ALL_RUN_BLOCKS
+        if _TEE_PIPE_RE.search(script) is not None
     ]
+    assert len(piped) > 1
+    offenders = [where for where, script in piped if not handles_pipe_status(script)]
     assert not offenders, (
         "a pipeline reports the status of `tee` (AGENTS.md, Piped commands):\n"
         + "\n".join(offenders)
