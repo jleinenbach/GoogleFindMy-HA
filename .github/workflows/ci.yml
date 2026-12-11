@@ -757,8 +757,8 @@ jobs:
 
       # No coverage gate here: coverage is measured once, by the `test` job on
       # the primary axis. This job answers a single question, namely whether
-      # the suite still passes on Python 3.13 against the last Home Assistant
-      # line that supports it.
+      # the suite still passes on Python 3.13 against the declared floor
+      # (2025.9.1).
       - name: Run pytest
         env:
           PYTHONPATH: .

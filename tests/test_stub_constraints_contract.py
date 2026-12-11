@@ -15,8 +15,9 @@ exact Home Assistant release, so both pins move together; the failure message
 names both replacement lines.
 
 The ``test_legacy_python`` job in ``.github/workflows/ci.yml`` rewrites the two
-pins for its Python 3.13 axis, the declared floor, and then runs the whole suite. Its rewrite step
-exports ``GFMY_STUB_PINS_REWRITTEN=1``, and the pin checks skip when it is set.
+pins for its Python 3.13 axis, the declared floor, and then runs the whole
+suite. Its rewrite step exports ``GFMY_STUB_PINS_REWRITTEN=1``, and the pin
+checks skip when it is set.
 A further check pins that no other place of any workflow under
 ``.github/workflows`` mentions the variable (workflow, job, container, service
 or step level), so the ``test`` job keeps running the pin checks. Blind spot:
