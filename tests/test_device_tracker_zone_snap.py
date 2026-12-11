@@ -11,7 +11,7 @@ Geometry is fictitious: east/north offsets in metres from a point in the open
 Atlantic. The reported incidents keep their distances, accuracies and time
 offsets; the zones around them are invented, without calendar dates.
 
-This module names no identifier of the feature, so it also runs against a
+This module imports no identifier of the feature, so it also runs against a
 checkout without it and fails there on the published position.
 """
 
@@ -248,8 +248,7 @@ _INCIDENT_ZONES: Zones = {
     "test_d": (55, -20, 11),
     "test_e": (-215, -185, 32),
 }
-# (seconds, east_m, north_m, accuracy_m) and the distance shown with the zone
-# choice of current Home Assistant releases.
+# (seconds, east_m, north_m, accuracy_m) around the centre of ``test_a``.
 _INCIDENTS = {
     "raw_reports": [
         (0, -30, 66, 26.0),

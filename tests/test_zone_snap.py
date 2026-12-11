@@ -377,9 +377,8 @@ async def test_large_zones_snap_in_every_direction(
 ) -> None:
     """The plane is calibrated at the zone, so the rim is met all around."""
     await setup_zones(hass)
-    for latitude, radius, step in product(
-        (0.0, 45.0, 65.0), (95.0, 300.0, 1000.0, 2000.0), range(8)
-    ):
+    sizes = [*product((0.0, 45.0, 65.0), (95.0, 300.0, 1000.0, 2000.0)), (78.0, 5000.0)]
+    for (latitude, radius), step in product(sizes, range(8)):
         centre = (latitude, LON)
         set_zone(hass, "test_a", centre, radius)
         north = metres(centre, (latitude + 1e-4, LON)) / 1e-4
@@ -577,6 +576,24 @@ async def test_snap_stays_within_the_previous_circle_when_the_circles_overlap(
     assert metres(_point(result), at(100, -50)) <= 70.05
 
 
+@pytest.mark.asyncio
+async def test_anchor_that_pulls_into_another_zone_is_set_aside(
+    hass: HomeAssistant, use_real_homeassistant_modules: None
+) -> None:
+    """The anchor chooses among allowed points, it never prevents one.
+
+    Drawn towards the anchor the point would touch the small zone and is refused;
+    the nearest zone point touches no other zone and is shown.
+    """
+    await setup_zones(hass, {"test_a": (0, 0, RADIUS_M), "test_b": (0, 75.7, 10)})
+    previous = _snap(hass, -15.7, 44.5, 10.0)
+    assert previous.anchor is not None and previous.anchor.zone_id == "zone.test_a"
+    alone = _snap(hass, -135.8, 76.3, 75.4)
+    result = _snap(hass, -135.8, 76.3, 75.4, previous)
+    assert result.snapped
+    assert _point(result) == _point(alone)
+
+
 @pytest.mark.parametrize(
     ("age", "pulls"),
     [(MAX_AGE - 1, True), (MAX_AGE, True), (MAX_AGE + 1, False), (-MAX_AGE - 1, False)],
@@ -662,6 +679,34 @@ async def test_zone_change_recomputes_the_point(
     hass.states.async_remove("zone.test_b")
     await hass.async_block_till_done()
     assert _snap(hass, 120, 0, 60.0, refused).snapped
+
+
+@pytest.mark.parametrize("change", ["radius", "centre", "passive", "unavailable"])
+@pytest.mark.asyncio
+async def test_every_property_of_a_zone_counts_as_a_change(
+    hass: HomeAssistant, use_real_homeassistant_modules: None, change: str
+) -> None:
+    """The moved point fits the zone as it is now, not as it was."""
+    await setup_zones(hass)
+    first = _snap(hass, 120, 0, 70.0)
+    assert first.snapped
+    if change == "unavailable":
+        before = hass.states.get("zone.test_a")
+        assert before is not None
+        hass.states.async_set("zone.test_a", "unavailable", before.attributes)
+    centre = at(0, 20) if change == "centre" else (LAT, LON)
+    radius = 80.0 if change == "radius" else RADIUS_M
+    if change != "unavailable":
+        set_zone(hass, "test_a", centre, radius, passive=change == "passive")
+
+    result = _snap(hass, 120, 0, 70.0, first)
+
+    if change in ("passive", "unavailable"):
+        _assert_measured(result, 120, 0, anchored=False)
+    else:
+        assert metres(_point(first), centre) > radius, "the change forbids the point"
+        assert result.snapped
+        assert metres(_point(result), centre) < radius
 
 
 # ---------------------------------------------------------------------------
