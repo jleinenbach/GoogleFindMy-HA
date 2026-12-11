@@ -314,36 +314,38 @@ def _snap(  # noqa: PLR0911, PLR0913, PLR0917 - one exit per rule
     if _lies_in_a_circle(hass, latitude, longitude, membership.zones):
         return unmoved
 
-    from_lat, from_lon = latitude, longitude
+    # The anchor chooses among the allowed points. If the point it chooses is not
+    # allowed, the one nearest to the measurement still may be.
+    starts = [(latitude, longitude)]
     if anchor is not None and _anchor_pulls(anchor, zone_id, seen, max_anchor_age):
-        from_lat, from_lon = anchor.latitude, anchor.longitude
+        starts.insert(0, (anchor.latitude, anchor.longitude))
     north, east = _plane_scale(zone_lat, zone_lon)
-    nearest = nearest_lens_point(
-        ((from_lon - zone_lon) * east, (from_lat - zone_lat) * north),
-        ((longitude - zone_lon) * east, (latitude - zone_lat) * north),
-        accuracy,
-        (0.0, 0.0),
-        inner,
-    )
-    if nearest is None:
-        return unmoved
-
-    new_lat = zone_lat + nearest[1] / north
-    new_lon = zone_lon + nearest[0] / east
     allowed_shift = accuracy * (1 + _METRIC_TOLERANCE_REL) + _METRIC_TOLERANCE_M
-    if (
-        _distance_m(new_lat, new_lon, zone_lat, zone_lon) >= radius
-        or _distance_m(latitude, longitude, new_lat, new_lon) > allowed_shift
-        or zone_membership(hass, new_lat, new_lon, accuracy) != membership
-    ):
-        return unmoved
-    return SnapResult(
-        new_lat,
-        new_lon,
-        snapped=True,
-        anchor=SnapAnchor(zone_id, new_lat, new_lon, seen),
-        key=key,
-    )
+    for from_lat, from_lon in starts:
+        nearest = nearest_lens_point(
+            ((from_lon - zone_lon) * east, (from_lat - zone_lat) * north),
+            ((longitude - zone_lon) * east, (latitude - zone_lat) * north),
+            accuracy,
+            (0.0, 0.0),
+            inner,
+        )
+        if nearest is None:
+            break
+        new_lat = zone_lat + nearest[1] / north
+        new_lon = zone_lon + nearest[0] / east
+        if (
+            _distance_m(new_lat, new_lon, zone_lat, zone_lon) < radius
+            and _distance_m(latitude, longitude, new_lat, new_lon) <= allowed_shift
+            and zone_membership(hass, new_lat, new_lon, accuracy) == membership
+        ):
+            return SnapResult(
+                new_lat,
+                new_lon,
+                snapped=True,
+                anchor=SnapAnchor(zone_id, new_lat, new_lon, seen),
+                key=key,
+            )
+    return unmoved
 
 
 def is_assigned_position(

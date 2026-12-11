@@ -529,7 +529,8 @@ zone by tolerance while the point lies in no circle of a zone that is not passiv
 (`test_cache_rows_are_identical_with_snapping_on_and_off`, `test_restart_differential_matches_with_option_on_and_off`).
 A moved point keeps the active zone **and** the whole set of touched zones, passive ones included, lies within the accuracy of the
 measurement, and is published with the measured accuracy; otherwise the measured point is published
-(`test_moved_point_keeps_the_active_zone_and_every_membership`, `test_shift_never_exceeds_the_accuracy`). `zone_membership` asks
+(`test_moved_point_keeps_the_active_zone_and_every_membership`, `test_shift_never_exceeds_the_accuracy`). An anchor that points
+to a refused place is set aside once, then the zone point nearest to the measurement is tried (`test_anchor_that_pulls_into_another_zone_is_set_aside`). `zone_membership` asks
 Home Assistant and holds no rule of its own, in parity with `_zone_verdict` in `coordinator/cache.py`
 (`test_membership_matches_the_cache_zone_verdict`). Three rules guard the anchor, the point shown last:
 
