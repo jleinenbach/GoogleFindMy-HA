@@ -550,7 +550,7 @@ Config flows communicate state transitions through **abort reasons**, which powe
 
 | Reason key | Where it appears | Meaning |
 | --- | --- | --- |
-| `invalid_subentry` | Reconfigure handlers, options steps, and repairs forms | The requested feature group could not be resolved or was removed during the flow. |
+| `invalid_subentry` | Options steps and repairs forms | The requested feature group could not be resolved or was removed during the flow. |
 | `repairs_no_subentries` | Repairs entry point and move action | No feature groups exist, so the repairs workflow cannot continue. |
 | `repair_no_devices` | Repairs → Move devices | A move operation was attempted without selecting any devices. |
 | `subentry_move_success` | Repairs → Move devices | The selected devices were re-assigned successfully; the flow exits with a success toast. |

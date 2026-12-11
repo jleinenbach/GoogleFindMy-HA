@@ -1477,9 +1477,8 @@ class _SubentryOption:
 
 
 # Feature groups that never hold device assignments. The invariant is older
-# than this checkpoint: ``ServiceSubentryFlowHandler._visible_device_ids`` and
-# ``HubSubentryFlowHandler._visible_device_ids`` both return ``()`` unconditionally,
-# ``_async_sync_feature_subentries`` builds its ``service_payload`` without the
+# than this checkpoint: ``_async_sync_feature_subentries`` builds its
+# ``service_payload`` without the
 # key while ``tracker_payload`` keeps the stored ids, and
 # ``tests/test_config_flow_subentry_sync.py`` asserts that absence. On the
 # reading side ``coordinator/subentry.py::_refresh_subentry_index`` forces
@@ -1596,8 +1595,9 @@ def _canonical_core_key_of(subentry: Any) -> str | None:
     This is the writing side of the fold the reading side already performs:
     ``coordinator/subentry.py`` indexes every type in
     ``NON_DEVICE_SUBENTRY_TYPES`` under ``SERVICE_SUBENTRY_KEY`` whatever the
-    subentry stores, and ``HubSubentryFlowHandler._group_key`` is that same key,
-    so a ``hub`` *is* the service group under a second entry point.
+    subentry stores, and releases up to ``1.7.0-3.146`` let users add a hub
+    group stored under that same key, so a ``hub`` *is* the service group
+    under a second entry point.
 
     The two directions are **not** symmetric, and reading them as if they were
     is the mistake this docstring exists to prevent. A non-device type folds
@@ -1635,22 +1635,12 @@ def _canonical_core_key_of(subentry: Any) -> str | None:
 def _may_answer_for(candidate: Any, key: str) -> bool:
     """Return whether ``candidate`` may be resolved as the ``key`` group.
 
-    Module level rather than nested, because both *live* resolvers in this file
-    need the identical judgement and a second spelling of ``canonical is None
+    Module level rather than nested: a second spelling of ``canonical is None
     or canonical == key`` is precisely the drift ``_canonical_core_key_of`` was
-    extracted to prevent. It lived inside ``_async_sync_feature_subentries``
-    while that held the only two call sites;
-    ``_BaseSubentryFlow._resolve_existing`` is the third, and it closes over
-    nothing, so lifting it changes no behaviour at the original call sites.
-
-    "Live" is meant literally and is not a hedge: a third key-only lookup of
-    the same shape exists at ``ConfigFlow._lookup_subentry`` -- on the outer
-    flow, not on ``_BaseSubentryFlow``, which only begins below it -- and it
-    has **no caller anywhere in the tree**, so it is dead rather than exempt.
-    Guarding it would add a line no test executes; removing it is a production
-    change and belongs to its own step, tracked as ``U-29`` in
-    ``PLAN_GFMY_SUBENTRY_FLOW_CREATE_PATH`` and carried in the remainder
-    register of ``agents/config_flow/AGENTS.md``.
+    extracted to prevent. Its callers are the two call sites inside
+    ``_async_sync_feature_subentries``; the resolver of the removed subentry
+    flow handlers was a third. It closes over nothing, so its placement
+    changes no behaviour.
 
     The permissive default is deliberate and is the reason this reads as *may*
     rather than *is*: ``_canonical_core_key_of`` returns ``None`` wherever the
@@ -4791,10 +4781,8 @@ class ConfigFlow(
         programmatically by the integration coordinator, NOT manually by users.
         Returning an empty dict prevents Home Assistant from displaying
         "Add subentry" buttons (+ Add hub feature group, + Add service feature
-        group) in the config entry UI.
-
-        The async_step_hub entry point (for "Hub hinzufügen" / "Add Hub")
-        instantiates handlers directly without relying on this mapping.
+        group) in the config entry UI. The integration registers no subentry
+        flows at all.
         """
         return {}
 
@@ -7787,8 +7775,9 @@ class ConfigFlow(
             Both exits are ordered, and neither ordering is decoration. Two
             candidates can reach the *same* exit: two folded twins with no exact
             match, or a ``service``- and a ``hub``-typed subentry both storing
-            the service key, which is a shape the module itself produces because
-            ``HubSubentryFlowHandler._group_key`` is ``SERVICE_SUBENTRY_KEY``.
+            the service key, which is a shape older installations carry
+            because releases up to ``1.7.0-3.146`` let users add a hub group
+            stored under ``SERVICE_SUBENTRY_KEY``.
             Taking whichever came first let the iteration order of
             ``entry.subentries`` decide which one is written and which one the
             cleanup then treats as a leftover. Measured, that turned an
@@ -8194,10 +8183,10 @@ class ConfigFlow(
                 # slot -- which kept it out of this list by accident. The
                 # resolver may now leave one alone deliberately, so the axis has
                 # to be stated here too, and stated as *ownership* rather than
-                # as "the type names a different key": a ``hub`` writes
-                # ``SERVICE_SUBENTRY_KEY`` by design
-                # (``HubSubentryFlowHandler._group_key``), so beside a real
-                # service subentry it is not mis-keyed at all, yet the
+                # as "the type names a different key": a ``hub`` stores
+                # ``SERVICE_SUBENTRY_KEY`` by design (releases up to
+                # ``1.7.0-3.146`` let users add one under that key), so beside a
+                # real service subentry it is not mis-keyed at all, yet the
                 # literal-owner rank makes it the deterministic loser.
                 #
                 # ``.get`` cannot miss today: ``allowed_keys`` above is exactly
@@ -8742,11 +8731,10 @@ class OptionsFlowHandler(OptionsFlowBase, _OptionsFlowMixin, _ContainerLoginMixi
         options = self._gather_subentry_options()
 
         # Authoritative checkpoint for the invariant described at
-        # ``_NON_DEVICE_SUBENTRY_KEYS``. Three production sites in this module
-        # already write it that way -- both ``_visible_device_ids`` overrides
-        # and the ``service_payload`` of ``_async_sync_feature_subentries`` --
-        # and ``tests/test_config_flow_subentry_sync.py`` pins their result, but
-        # none of them is a checkpoint. The guard sits here rather than in each
+        # ``_NON_DEVICE_SUBENTRY_KEYS``. The ``service_payload`` of
+        # ``_async_sync_feature_subentries`` already writes it that way and
+        # ``tests/test_config_flow_subentry_sync.py`` pins the result, but that
+        # writer is not a checkpoint. The guard sits here rather than in each
         # calling step because this is where every assignment in this module
         # passes, including any future caller.
         #
