@@ -613,6 +613,7 @@ OPT_SPEED_GATE_ENABLED: str = "speed_gate_enabled"
 OPT_ROUNDTRIP_CONFIRM: str = "roundtrip_confirm_enabled"
 OPT_ACCURACY_GATE_ENABLED: str = "accuracy_gate_enabled"
 OPT_OUTLIER_HOLD_ENABLED: str = "outlier_hold_enabled"
+OPT_ZONE_SNAP_ENABLED: str = "zone_snap_enabled"
 # Canonical device ids whose automatic location requests are switched off (#242).
 # Manual locate requests stay allowed; the device list is still fetched per account.
 OPT_AUTOMATIC_POLLING_DISABLED: str = "automatic_polling_disabled"
@@ -659,6 +660,7 @@ OPTION_KEYS: tuple[str, ...] = (
     OPT_ROUNDTRIP_CONFIRM,
     OPT_ACCURACY_GATE_ENABLED,
     OPT_OUTLIER_HOLD_ENABLED,
+    OPT_ZONE_SNAP_ENABLED,
     OPT_AUTOMATIC_POLLING_DISABLED,
     OPT_AUTOMATIC_POLLING_ENABLED,
     OPT_AUTOMATIC_POLLING_CHANGED_AT,
@@ -848,6 +850,10 @@ DEFAULT_ACCURACY_GATE_ENABLED: bool = True
 # tracker out of its zone until the next report decides. Switches off
 # only this rule; the accuracy gate (#216) above stays as configured.
 DEFAULT_OUTLIER_HOLD_ENABLED: bool = True
+# Show a tracker inside the zone Home Assistant assigns it to. Moves only the
+# published point, within the accuracy of the measurement; cache, fusion and the
+# checks above keep the measured position.
+DEFAULT_ZONE_SNAP_ENABLED: bool = True
 # Margin kept from the rim when a shown point is moved into its zone, in metres
 # and relative to the zone radius; the larger one applies. A calculation
 # tolerance, not a design value: the point is computed in a plane around the
@@ -886,6 +892,7 @@ DEFAULT_OPTIONS: dict[str, object] = {
     OPT_ROUNDTRIP_CONFIRM: DEFAULT_ROUNDTRIP_CONFIRM,
     OPT_ACCURACY_GATE_ENABLED: DEFAULT_ACCURACY_GATE_ENABLED,
     OPT_OUTLIER_HOLD_ENABLED: DEFAULT_OUTLIER_HOLD_ENABLED,
+    OPT_ZONE_SNAP_ENABLED: DEFAULT_ZONE_SNAP_ENABLED,
     # Writers build a new list/mapping (copy-on-write); never mutate these.
     OPT_AUTOMATIC_POLLING_DISABLED: [],
     OPT_AUTOMATIC_POLLING_CHANGED_AT: {},
@@ -1184,6 +1191,9 @@ CONFIG_FIELDS: dict[str, dict[str, object]] = {
         "type": "bool",
     },
     OPT_OUTLIER_HOLD_ENABLED: {
+        "type": "bool",
+    },
+    OPT_ZONE_SNAP_ENABLED: {
         "type": "bool",
     },
     # OPT_IGNORED_DEVICES is intentionally omitted: it is managed by a dedicated
@@ -1608,6 +1618,7 @@ __all__ = [
     "OPT_ROUNDTRIP_CONFIRM",
     "OPT_ACCURACY_GATE_ENABLED",
     "OPT_OUTLIER_HOLD_ENABLED",
+    "OPT_ZONE_SNAP_ENABLED",
     "OPT_AUTOMATIC_POLLING_DISABLED",
     "OPT_AUTOMATIC_POLLING_ENABLED",
     "OPT_AUTOMATIC_POLLING_CHANGED_AT",
@@ -1621,6 +1632,7 @@ __all__ = [
     "DEFAULT_ROUNDTRIP_CONFIRM",
     "DEFAULT_ACCURACY_GATE_ENABLED",
     "DEFAULT_OUTLIER_HOLD_ENABLED",
+    "DEFAULT_ZONE_SNAP_ENABLED",
     "ZONE_SNAP_EDGE_TOLERANCE_M",
     "ZONE_SNAP_EDGE_TOLERANCE_REL",
     "ROUND_TRIP_TTL_S",
