@@ -1573,7 +1573,7 @@ class GoogleFindMyDeviceTracker(GoogleFindMyDeviceEntity, TrackerEntity, Restore
         except Exception as err:  # noqa: BLE001 - fail-open by contract
             _LOGGER.debug(
                 "Zone snapping failed for %s, publishing the measured point: %s",
-                self.entity_id,
+                self.device_id,
                 type(err).__name__,
             )
             self._zone_snap_last = None
@@ -1678,8 +1678,8 @@ class GoogleFindMyDeviceTracker(GoogleFindMyDeviceEntity, TrackerEntity, Restore
             # Merged last, these keys win over the entity's own coordinates, so
             # they must name the same point. The measurement stays visible next to
             # it, and recorded_position() hands it back to the cache.
-            attributes["measured_latitude"] = attributes.get(ATTR_LATITUDE)
-            attributes["measured_longitude"] = attributes.get(ATTR_LONGITUDE)
+            attributes["measured_latitude"] = attributes.pop(ATTR_LATITUDE, None)
+            attributes["measured_longitude"] = attributes.pop(ATTR_LONGITUDE, None)
             attributes[ATTR_LATITUDE] = snapped.latitude
             attributes[ATTR_LONGITUDE] = snapped.longitude
 

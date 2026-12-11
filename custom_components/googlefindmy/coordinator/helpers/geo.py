@@ -393,16 +393,17 @@ def recorded_position(attributes: Mapping[str, Any]) -> tuple[Any, Any]:
         The recorded values as they are, or ``(None, None)``.
     """
     if "measured_latitude" in attributes or "measured_longitude" in attributes:
-        prefixes: tuple[str, ...] = ("measured_",)
+        pairs = [
+            (attributes.get("measured_latitude"), attributes.get("measured_longitude"))
+        ]
     else:
-        prefixes = ("", "last_")
-    for prefix in prefixes:
-        pair = {
-            "latitude": attributes.get(f"{prefix}latitude"),
-            "longitude": attributes.get(f"{prefix}longitude"),
-        }
-        if has_complete_position(pair):
-            return pair["latitude"], pair["longitude"]
+        pairs = [
+            (attributes.get("latitude"), attributes.get("longitude")),
+            (attributes.get("last_latitude"), attributes.get("last_longitude")),
+        ]
+    for latitude, longitude in pairs:
+        if has_complete_position({"latitude": latitude, "longitude": longitude}):
+            return latitude, longitude
     return None, None
 
 
