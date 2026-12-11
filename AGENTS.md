@@ -239,22 +239,24 @@ Always keep any `from __future__` imports immediately after the module docstring
   **Raising the floor: CI consequences.** The test suite runs against the
   declared minimum in exactly one place: the `declared floor` axis of the
   `test_legacy_python` job in `.github/workflows/ci.yml`, with its step `Verify
-  the pinned floor still matches hacs.json`. The `test` job installs only what
+  the pinned floor still matches hacs.json`. That job runs on pull requests
+  only; the push run on `main` skips it. The `test` job installs only what
   `poetry.lock` resolves. The `check-declared-minimum` job in
   `.github/workflows/ha-dependency-check.yml` and
   `tests/test_pip_audit_security.py` read the minimum, but neither runs the suite
   against it. Core `2026.8.0` requires Python `>=3.14.2`, so the raise makes the
   Python 3.13 job look obsolete. Deleting it removes the only run of the suite on
-  the minimum, and the only check that notices is the job count in
-  `test_every_job_requires_its_needs_explicitly`
-  (`tests/test_ci_approval_gate.py`), which does not know which job carried the
-  floor. Do not lower that count to make the deletion pass; move the axis
-  instead. When the minimum is raised to `2026.8.0`, do all of the following in
+  the minimum. `tests/test_ci_approval_gate.py` notices
+  (`test_floor_job_tests_only_the_declared_floor` and the job named in
+  `PULL_REQUEST_ONLY_JOBS`); do not relax those tests to make the deletion pass,
+  move the axis instead. When the minimum is raised to `2026.8.0`, do all of the following in
   the same PR:
 
   * Move the `declared floor` axis, with its label unchanged, into a lock-free
     Python 3.14 job. Carry over everything the axis depends on: its matrix key
-    `floor: true`, the `hacs.json` check, `Rewrite the stub constraints for this
+    `floor: true`, its pull-request-only condition (and the job id in
+    `FLOOR` and `PULL_REQUEST_ONLY_JOBS` of `tests/test_ci_approval_gate.py`),
+    the `hacs.json` check, `Rewrite the stub constraints for this
     axis` (with its export of `GFMY_STUB_PINS_REWRITTEN`, which the pin checks of
     `tests/test_stub_constraints_contract.py` need), `Install dependencies
     without the Poetry lock` and `Report and verify the resolved Home Assistant
@@ -280,14 +282,15 @@ Always keep any `from __future__` imports immediately after the module docstring
     That test audits every other `ha_package_constraints_*.txt` as an additional
     supported release, so remove the snapshots below the new minimum or keep
     them on purpose.
-  * Drop the `last 3.13 line` axis and the `pycares<5` cap in `Rewrite the stub
+  * Drop the `pycares<5` cap in `Rewrite the stub
     constraints for this axis`. Core `2026.8.0` requires `aiodns==4.0.4`, which
     requires `pycares>=5`, so the cap would make the floor axis unresolvable.
   * Keep the `CI Success` job in step with the job list: its `needs`, the result
     check in `Check all jobs passed` and the row in `Write CI summary`.
-    `test_ci_success_includes_the_gate` requires every job in `needs`, but no
-    test checks the per-job result checks, so a job without one can fail without
-    failing `CI Success`.
+    `test_ci_success_includes_the_gate` requires every job in `needs`, and
+    `test_ci_success_check_accepts_exactly_the_contract` executes the check for
+    every job, both events and every result, so a job without a result check
+    fails that test.
   * Before deleting `custom_components/googlefindmy/constraints-test-stubs.txt`,
     list its readers with `git grep -n constraints-test-stubs` and update or
     remove each one.
@@ -1065,10 +1068,9 @@ artifacts remain exempt when explicitly flagged by repo configuration).
   `homeassistant` and `pytest-homeassistant-custom-component` to the `poetry.lock`
   versions (`tests/test_stub_constraints_contract.py` enforces this; bump both
   together, since each plugin release requires one exact Home Assistant release).
-  The `test_legacy_python` job pins its two Python 3.13 axes exactly
-  (`homeassistant==2025.9.1` with plugin `0.13.278`, and
-  `homeassistant==2026.2.3` with plugin `0.13.316`) and adds the cap
-  `pycares<5` for the declared-floor axis only (an upper bound, not an exact
+  The `test_legacy_python` job pins its Python 3.13 axis, the declared floor,
+  exactly (`homeassistant==2025.9.1` with plugin `0.13.278`) and adds the cap
+  `pycares<5` (an upper bound, not an exact
   pin; the runtime floor `pycares>=4.4.0` lives in `requirements-dev.txt`).
 * Actual coverage today (each claim cites the workflow proving its *effective*
   behaviour):
@@ -1081,8 +1083,11 @@ artifacts remain exempt when explicitly flagged by repo configuration).
     any job starts; where it has no protection rules (GitHub creates a missing
     environment without rules on the first run that references it), the gate
     passes without waiting for approval. Pushes to `main` skip the gate and
-    run all jobs (each job states an explicit `if:` so the skipped
-    gate does not skip them). A run that is not approved, is rejected or
+    run all jobs except the Python 3.13 floor job `test_legacy_python`, which
+    runs on pull requests only (each job states an explicit `if:` so the skipped
+    gate does not skip them). `CI Success` accepts the skipped floor job on
+    `push` and nowhere else; `test_ci_success_check_accepts_exactly_the_contract`
+    executes the check for every job, both events and every result. A run that is not approved, is rejected or
     expires never turns `CI Success` green: `CI Success` depends on the gate
     and fails a pull request run whose gate result is not `success`. Workflow
     `concurrency` keeps one live `CI` run per pull request; a push that starts

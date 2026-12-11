@@ -392,7 +392,7 @@ are installed. **Review this checklist on every single change under
     `tests/helpers/config_entries_stub.py` defines `OptionsFlow` and
     `ConfigFlow` with no-op bodies (`add_suggested_values_to_schema` returns
     its argument unchanged), but those are the **fallback** for an absent core.
-    With `homeassistant` installed — 2026.2.3 in the pinned environment —
+    With `homeassistant` installed (measured on 2026.2.3),
     `config_flow.OptionsFlowHandler.__mro__` runs
     `OptionsFlowHandler → homeassistant.config_entries.OptionsFlow →
     ConfigEntryBaseFlow → homeassistant.data_entry_flow.FlowHandler`, and

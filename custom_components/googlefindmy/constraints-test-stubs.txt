@@ -1,5 +1,5 @@
 # Pins for the Home Assistant test stack, read via `-c` from requirements-dev.txt.
-# The HA compatibility axes in .github/workflows/ci.yml rewrite the two pins per axis.
+# The floor axis in .github/workflows/ci.yml (job test_legacy_python) rewrites the two pins.
 # Keep both pins equal to poetry.lock; tests/test_stub_constraints_contract.py
 # fails otherwise and names the two replacement lines. Dependabot raises both in
 # the lock, in the pip group `ha-test-stack`, towards the newest stable Home
