@@ -521,6 +521,28 @@ async def test_snapped_point_is_inside_the_tolerance_band(
     _assert_measured(_snap(hass, 0, 115, 60.0), 0, 115, anchored=True)
 
 
+@pytest.mark.asyncio
+async def test_shift_beyond_the_accuracy_is_refused(
+    hass: HomeAssistant,
+    use_real_homeassistant_modules: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A wrong plane may not move the point further than the accuracy allows.
+
+    The anchor lies just outside the accuracy circle and well inside the zone, so
+    only the limit on the shift can refuse it here.
+    """
+    await setup_zones(hass)
+    previous = _snap(hass, 39.5, 0, 10.0)
+    result = _snap(hass, 100, 0, 60.0, previous)
+    assert result.snapped
+    assert metres(_point(result), at(100, 0)) <= 60.0 * 1.001 + 0.05
+
+    north, east = zone_snap._plane_scale(LAT, LON)
+    monkeypatch.setattr(zone_snap, "_plane_scale", lambda *_: (north, east * 0.98))
+    _assert_measured(_snap(hass, 100, 0, 60.0, previous), 100, 0, anchored=True)
+
+
 # ---------------------------------------------------------------------------
 # The anchor
 # ---------------------------------------------------------------------------
@@ -782,6 +804,7 @@ def test_recorded_position_prefers_the_measured_pair() -> None:
     ("attributes", "expected"),
     [
         ({"measured_latitude": 3.0}, (None, None)),
+        ({"measured_longitude": 4.0}, (None, None)),
         ({"measured_latitude": 3.0, "measured_longitude": None}, (None, None)),
         ({"measured_latitude": math.nan, "measured_longitude": 4.0}, (None, None)),
         ({"measured_latitude": 91.0, "measured_longitude": 4.0}, (None, None)),

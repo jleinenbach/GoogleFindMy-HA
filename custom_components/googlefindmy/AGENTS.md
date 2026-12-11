@@ -543,7 +543,9 @@ Home Assistant and holds no rule of its own, in parity with `_zone_verdict` in `
 Whoever reads a published position back as a location uses `recorded_position` (`coordinator/helpers/geo.py`), which returns one
 whole pair from one source and the measured one first. Its readers are the tracker's restore, the history and the current-state
 fallback in `coordinator/main.py`, and `location_recorder.py`. The map view shows published points on purpose. Reading `latitude`
-from a tracker state anywhere else would let a moved point into the cache.
+from a tracker state anywhere else would let a moved point into the cache. The `plus_code` attribute stays the code of the
+measurement, equal to the Plus Code sensor, so it can name another place than the moved point next to it. Where the fusion
+invariants above say "shown position", they mean the cached row, before snapping.
 
 ### Authentication failure propagation
 
