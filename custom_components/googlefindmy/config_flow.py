@@ -142,6 +142,7 @@ from .const import (
     DEFAULT_SHOW_LOCATION_AGE,
     DEFAULT_SPEED_GATE_ENABLED,
     DEFAULT_STALE_THRESHOLD,
+    DEFAULT_ZONE_SNAP_ENABLED,
     # Core domain & credential keys
     DOMAIN,
     LITERAL_CORE_KEY_OWNER,
@@ -165,6 +166,7 @@ from .const import (
     OPT_SHOW_LOCATION_AGE,
     OPT_SPEED_GATE_ENABLED,
     OPT_STALE_THRESHOLD,
+    OPT_ZONE_SNAP_ENABLED,
     OPTION_KEYS,
     OPTIONAL_CREDENTIAL_KEYS,
     SECRETS_EXTRA_WATCH_PATHS,
@@ -9669,6 +9671,9 @@ class OptionsFlowHandler(OptionsFlowBase, _OptionsFlowMixin, _ContainerLoginMixi
             OPT_OUTLIER_HOLD_ENABLED: _get(
                 OPT_OUTLIER_HOLD_ENABLED, DEFAULT_OUTLIER_HOLD_ENABLED
             ),
+            OPT_ZONE_SNAP_ENABLED: _get(
+                OPT_ZONE_SNAP_ENABLED, DEFAULT_ZONE_SNAP_ENABLED
+            ),
             # Advanced override (F3): additional secrets.json watch paths, one per
             # line. Empty by default; the zero-config container-data path is
             # watched automatically without this option. Rendered as a text block
@@ -9799,6 +9804,7 @@ class OptionsFlowHandler(OptionsFlowBase, _OptionsFlowMixin, _ContainerLoginMixi
         _register(vol.Optional(OPT_ROUNDTRIP_CONFIRM), bool)
         _register(vol.Optional(OPT_ACCURACY_GATE_ENABLED), bool)
         _register(vol.Optional(OPT_OUTLIER_HOLD_ENABLED), bool)
+        _register(vol.Optional(OPT_ZONE_SNAP_ENABLED), bool)
         # Advanced override (F3): extra secrets.json watch paths (one per line).
         if selector is not None:
             _register(

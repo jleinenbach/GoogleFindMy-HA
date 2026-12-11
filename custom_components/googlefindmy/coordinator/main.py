@@ -91,6 +91,7 @@ from .helpers.geo import (
     ACCURACY_BUCKET_STATS,
     accuracy_bucket,
     recorded_accuracy_pair,
+    recorded_position,
 )
 from .helpers.geo import (
     coerce_float as _coerce_float_impl,
@@ -582,9 +583,9 @@ def _sync_get_last_gps_from_history(
         attrs = getattr(last_state, "attributes", {}) or {}
         # Stale/blank recorded states withhold the plain latitude/longitude keys;
         # the last known fix lives in the recorder-only last_latitude/last_longitude
-        # keys. Fall back to those so history reconstruction still finds a position.
-        lat = attrs.get("latitude", attrs.get("last_latitude"))
-        lon = attrs.get("longitude", attrs.get("last_longitude"))
+        # keys, and a state whose point was moved into its zone names the
+        # measurement separately. recorded_position returns the measured pair.
+        lat, lon = recorded_position(attrs)
         if lat is None or lon is None:
             return None
 
@@ -2506,15 +2507,10 @@ class GoogleFindMyCoordinator(
 
             state = self.hass.states.get(entity_id)
             if state:
-                # Stale/blank states withhold the plain latitude/longitude keys;
-                # fall back to the recorder-only last_latitude/last_longitude so
-                # the snapshot keeps the last known position.
-                lat = state.attributes.get(
-                    "latitude", state.attributes.get("last_latitude")
-                )
-                lon = state.attributes.get(
-                    "longitude", state.attributes.get("last_longitude")
-                )
+                # The measured pair, also for a state whose point was moved into
+                # its zone and for a stale/blank state, which keeps the last known
+                # position in last_latitude/last_longitude only.
+                lat, lon = recorded_position(state.attributes)
                 # Same authoritative read as the history path: take accuracy
                 # from accuracy_m (stable producer attribute) over the volatile
                 # gps_accuracy and carry accuracy_estimated, so a fallback radius
