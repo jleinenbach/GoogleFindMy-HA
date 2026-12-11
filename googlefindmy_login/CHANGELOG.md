@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2
+
+- The image no longer installs `beautifulsoup4`. Neither the add-on nor the
+  integration uses it. No functional change.
+
 ## 0.1.1
 
 - The project link of the add-on points to the upstream repository
