@@ -192,11 +192,15 @@ jobs:
       - name: Find minimum HA version
         id: find
         run: |
+          set +e
           python script/check_ha_compatibility.py --find-minimum --verbose 2>&1 | tee output.txt
+          EXIT_CODE=${PIPESTATUS[0]}
           MIN_VERSION=$(grep -oP 'Minimum compatible HA version: \K[0-9.]+' output.txt || echo "")
           echo "minimum_version=$MIN_VERSION" >> "$GITHUB_OUTPUT"
+          exit "$EXIT_CODE"
 
       - name: Write job summary
+        if: always()
         env:
           MIN: ${{ steps.find.outputs.minimum_version }}
         run: |
@@ -250,7 +254,11 @@ jobs:
             echo "version=$HA_VERSION_INPUT" >> "$GITHUB_OUTPUT"
           else
             pip install --upgrade pip
-            VERSION=$(pip index versions homeassistant 2>/dev/null | grep -oP 'homeassistant \(\K[^)]+' | head -1 || echo "dev")
+            VERSION=$(pip index versions homeassistant 2>/dev/null | grep -oP 'homeassistant \(\K[^)]+' | head -1)
+            if [ -z "$VERSION" ]; then
+              echo "::warning::could not read the latest Home Assistant release, testing dev"
+              VERSION=dev
+            fi
             echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           fi
 
@@ -268,19 +276,27 @@ jobs:
         env:
           HA_VERSION: ${{ steps.ha_version.outputs.version }}
         run: |
-          set +e
           python -m venv test_env
           source test_env/bin/activate
+
+          # Collect every failure instead of stopping at the first one. With
+          # pipefail a pipeline into tee reports the status of pip, not of tee.
+          set +e -o pipefail
+          FAILED=0
           pip install --upgrade pip
 
           if [ "$HA_VERSION" = "dev" ]; then
-            pip install homeassistant --constraint ha_constraints.txt 2>&1 | tee install.log
+            CORE="homeassistant"
           else
-            pip install "homeassistant==$HA_VERSION" --constraint ha_constraints.txt 2>&1 | tee install.log
+            CORE="homeassistant==$HA_VERSION"
+          fi
+          if ! pip install "$CORE" --constraint ha_constraints.txt 2>&1 | tee install.log; then
+            FAILED=1
           fi
 
-          REQUIREMENTS=$(python -c "import json; print(' '.join(json.load(open('custom_components/googlefindmy/manifest.json')).get('requirements', [])))")
-          FAILED=0
+          if ! REQUIREMENTS=$(python -c "import json; print(' '.join(json.load(open('custom_components/googlefindmy/manifest.json')).get('requirements', [])))"); then
+            FAILED=1
+          fi
           for req in $REQUIREMENTS; do
             if ! pip install "$req" --constraint ha_constraints.txt 2>&1 | tee -a install.log; then
               FAILED=1

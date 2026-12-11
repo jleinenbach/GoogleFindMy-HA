@@ -12,6 +12,10 @@ travels through step and job outputs, so none of its ``run:`` blocks contains an
 expression at all. Both steps that read the input check its form first; the
 tests below run those blocks verbatim with ``bash -e`` and stubbed commands.
 
+The same runner starts bash without ``pipefail``, so a pipeline into ``tee``
+reports the status of ``tee``. The last section keeps such a step from passing
+when the command before the pipe failed.
+
 Blind spot: outputs, ``needs`` and ``matrix`` values in the other workflows are
 not checked. They come from the repository's own scripts and matrices.
 
@@ -170,25 +174,16 @@ def _version_step(job: str, name: str) -> dict[str, Any]:
     return step
 
 
-def _run_version_step(
-    tmp_path: Path, job: str, name: str, value: str
+def _run_script(
+    tmp_path: Path, script: str, stubs: dict[str, str], env: dict[str, str]
 ) -> tuple[subprocess.CompletedProcess[str], str, str]:
-    """Run a step as the runner does; return the result, outputs and stub calls."""
-
-    script = _version_step(job, name)["run"]
-    # The runner would substitute an expression, so a verbatim run of such a
-    # block would test something else.
-    assert "${{" not in script
+    """Run a script as the runner does; return the result, outputs and stub calls."""
 
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     # Calls go to a file: inside ``$(...)`` a stdout marker would be captured.
     calls = tmp_path / "calls"
     calls.touch()
-    stubs = {
-        "python": ":",
-        "pip": 'if [ "$1" = index ]; then echo "homeassistant (2026.1.0)"; fi',
-    }
     for command, body in stubs.items():
         stub = bin_dir / command
         stub.write_text(
@@ -204,8 +199,8 @@ def _run_version_step(
         env={
             "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
             "GITHUB_OUTPUT": str(output),
-            "HA_VERSION_INPUT": value,
             "STUB_CALLS": str(calls),
+            **env,
         },
         capture_output=True,
         text=True,
@@ -217,6 +212,22 @@ def _run_version_step(
         output.read_text(encoding="utf-8"),
         calls.read_text(encoding="utf-8"),
     )
+
+
+def _run_version_step(
+    tmp_path: Path, job: str, name: str, value: str
+) -> tuple[subprocess.CompletedProcess[str], str, str]:
+    """Run a step that reads the version input."""
+
+    script = _version_step(job, name)["run"]
+    # The runner would substitute an expression, so a verbatim run of such a
+    # block would test something else.
+    assert "${{" not in script
+    stubs = {
+        "python": ":",
+        "pip": 'if [ "$1" = index ]; then echo "homeassistant (2026.1.0)"; fi',
+    }
+    return _run_script(tmp_path, script, stubs, {"HA_VERSION_INPUT": value})
 
 
 def test_dependency_check_reads_outputs_that_exist() -> None:
@@ -319,3 +330,143 @@ def test_version_step_rejects_anything_else(
     assert "::error::" in result.stdout
     assert calls == ""
     assert output == ""
+
+
+# ------------------------- status of a piped command -------------------------
+
+INSTALL_STEP = ("installation-test", "Create test environment and install")
+MINIMUM_STEP = ("find-minimum-version", "Find minimum HA version")
+
+# ``python`` creates the environment or lists the manifest requirements; ``pip``
+# fails for the one call named in STUB_FAIL.
+_INSTALL_STUBS = {
+    "python": (
+        'case "$*" in\n'
+        '  "$STUB_FAIL") exit 1 ;;\n'
+        '  "-m venv test_env") mkdir -p test_env/bin; : > test_env/bin/activate ;;\n'
+        '  -c*) [ "$STUB_FAIL" = manifest ] && exit 1; echo "alpha>=1 beta==2" ;;\n'
+        "esac"
+    ),
+    "pip": 'case "$*" in "$STUB_FAIL"*) echo "stub failure"; exit 1 ;; esac',
+}
+
+
+def _run_piped_step(
+    tmp_path: Path, step: tuple[str, str], stubs: dict[str, str], **env: str
+) -> tuple[subprocess.CompletedProcess[str], list[str], list[str]]:
+    """Run a step verbatim; return the result, output lines and stub calls."""
+
+    script = _version_step(*step)["run"]
+    assert "${{" not in script
+    result, output, calls = _run_script(tmp_path, script, stubs, env)
+    return result, output.splitlines(), calls.splitlines()
+
+
+@pytest.mark.parametrize("version", ["2026.1.0", "dev"])
+def test_installation_test_passes_when_every_command_succeeds(
+    tmp_path: Path, version: str
+) -> None:
+    """Control: the step installs Core and each requirement, then checks."""
+
+    result, output, calls = _run_piped_step(
+        tmp_path, INSTALL_STEP, _INSTALL_STUBS, HA_VERSION=version, STUB_FAIL="none"
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert output == ["success=true"]
+    core = "homeassistant" if version == "dev" else f"homeassistant=={version}"
+    assert [call for call in calls if call.startswith("pip")] == [
+        "pip install --upgrade pip",
+        f"pip install {core} --constraint ha_constraints.txt",
+        "pip install alpha>=1 --constraint ha_constraints.txt",
+        "pip install beta==2 --constraint ha_constraints.txt",
+        "pip check",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("version", "failing"),
+    [
+        ("2026.1.0", "install homeassistant==2026.1.0"),
+        ("dev", "install homeassistant"),
+        ("2026.1.0", "install alpha"),
+        ("2026.1.0", "install beta"),
+        ("2026.1.0", "check"),
+        ("2026.1.0", "manifest"),
+    ],
+)
+def test_installation_test_fails_with_the_command_before_the_pipe(
+    tmp_path: Path, version: str, failing: str
+) -> None:
+    """Each command the step depends on can turn it red."""
+
+    result, output, _calls = _run_piped_step(
+        tmp_path, INSTALL_STEP, _INSTALL_STUBS, HA_VERSION=version, STUB_FAIL=failing
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert output == ["success=false"]
+
+
+def test_installation_test_stops_without_an_environment(tmp_path: Path) -> None:
+    """Without the environment nothing is installed into the runner's Python."""
+
+    result, output, calls = _run_piped_step(
+        tmp_path,
+        INSTALL_STEP,
+        _INSTALL_STUBS,
+        HA_VERSION="2026.1.0",
+        STUB_FAIL="-m venv test_env",
+    )
+    assert result.returncode != 0
+    assert output == []
+    assert calls == ["python -m venv test_env"]
+
+
+@pytest.mark.parametrize("pip_index", ["exit 1", "echo unexpected"])
+def test_version_step_falls_back_to_dev(tmp_path: Path, pip_index: str) -> None:
+    """An unknown latest release selects ``dev``, not an empty version."""
+
+    stubs = {"pip": f'if [ "$1" = index ]; then {pip_index}; fi'}
+    result, output, _calls = _run_piped_step(
+        tmp_path, VERSION_STEPS[1][:2], stubs, HA_VERSION_INPUT=""
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert output == ["version=dev"]
+    assert "::warning::" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("stub", "returncode", "expected"),
+    [
+        ('echo "Minimum compatible HA version: 2025.9.1"', 0, "2025.9.1"),
+        ("echo boom; exit 1", 1, ""),
+    ],
+)
+def test_minimum_search_reports_a_failed_script(
+    tmp_path: Path, stub: str, returncode: int, expected: str
+) -> None:
+    """The manual search is red when the script fails, and still writes its output."""
+
+    result, output, _calls = _run_piped_step(tmp_path, MINIMUM_STEP, {"python": stub})
+    assert result.returncode == returncode, result.stdout + result.stderr
+    assert output == [f"minimum_version={expected}"]
+
+
+def test_every_block_with_tee_reads_the_status_before_the_pipe() -> None:
+    """``| tee`` needs ``pipefail`` or ``PIPESTATUS`` in the same block.
+
+    Blind spot: the check sees that the block deals with the status, not that it
+    does so for every pipeline; the tests above run the steps that got it wrong.
+    """
+
+    piped = [(where, script) for where, script in ALL_RUN_BLOCKS if "| tee" in script]
+    assert len(piped) > 1
+    offenders = [
+        where
+        for where, script in piped
+        if re.search(r"^\s*set .*-\w*o pipefail\b|\$\{PIPESTATUS\[", script, re.M)
+        is None
+    ]
+    assert not offenders, (
+        "a pipeline reports the status of `tee` (AGENTS.md, Piped commands):\n"
+        + "\n".join(offenders)
+    )
