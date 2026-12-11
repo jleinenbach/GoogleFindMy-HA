@@ -523,6 +523,28 @@ pending hold is resolved or released as usual. The
 functions allowed to name the store are pinned in `_HOLD_STORE_INVENTORY` of `tests/test_cache_outlier_hold.py`; a new one is
 added there with its reason.
 
+**Zone snapping.** `zone_snap.py` moves the *published* point of a tracker into its active zone when Home Assistant assigns it to a
+zone by tolerance while the point lies in no circle of a zone that is not passive. It is display only: `_zone_snapped_position` in
+`device_tracker.py` is the one caller, and the cache, the fusion and every gate keep the measured position
+(`test_cache_rows_are_identical_with_snapping_on_and_off`, `test_restart_differential_matches_with_option_on_and_off`).
+A moved point keeps the active zone **and** the whole set of touched zones, passive ones included, lies within the accuracy of the
+measurement, and is published with the measured accuracy; otherwise the measured point is published
+(`test_moved_point_keeps_the_active_zone_and_every_membership`, `test_shift_never_exceeds_the_accuracy`). `zone_membership` asks
+Home Assistant and holds no rule of its own, in parity with `_zone_verdict` in `coordinator/cache.py`
+(`test_membership_matches_the_cache_zone_verdict`). Three rules guard the anchor, the point shown last:
+
+- Origin before value: an estimated radius, a user-assigned place and the Google Home filter's row are never moved and end the anchor.
+  They are recognised by their source (`is_reliable_fix`, `is_assigned_position`), never by the number 200 or by `location_type`,
+  which does not survive a restart. A row without a whole position leaves the anchor alone.
+- The anchor is as old as its measurement: it carries `geometry_seen(row)`, never `last_seen`, and stops pulling past the stale
+  threshold (`test_a_copied_position_does_not_renew_the_anchor`).
+- Only what was shown moves the anchor: an unavailable entity computes but remembers nothing. The anchor lives in memory only.
+
+Whoever reads a published position back as a location uses `recorded_position` (`coordinator/helpers/geo.py`), which returns one
+whole pair from one source and the measured one first. Its readers are the tracker's restore, the history and the current-state
+fallback in `coordinator/main.py`, and `location_recorder.py`. The map view shows published points on purpose. Reading `latitude`
+from a tracker state anywhere else would let a moved point into the cache.
+
 ### Authentication failure propagation
 
 When a location decrypt/FCM callback encounters `SpotApiEmptyResponseError`, store the exception on the callback context and
