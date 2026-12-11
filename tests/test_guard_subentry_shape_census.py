@@ -121,7 +121,6 @@ FROZEN_PAIRS: frozenset[tuple[str, str]] = frozenset(
     {
         ("SUBENTRY_TYPE_TRACKER", "TRACKER_SUBENTRY_KEY"),
         ("SUBENTRY_TYPE_SERVICE", "SERVICE_SUBENTRY_KEY"),
-        ("SUBENTRY_TYPE_HUB", "SERVICE_SUBENTRY_KEY"),
     }
 )
 
