@@ -12,9 +12,8 @@ from custom_components.googlefindmy.const import SERVICE_DEVICE_TRANSLATION_KEY
 
 # Home Assistant resolves subentry texts by ``subentry_type``: the frontend
 # labels each subentry with ``config_subentries.<subentry_type>.entry_type``
-# (``ha-config-sub-entry-row.ts``), and subentry flows look up their steps, and
-# aborts without a ``translation_domain``, under the same key
-# (``show-dialog-sub-config-flow.ts``, ``handler[1]``).
+# (``ha-config-sub-entry-row.ts``). The integration registers no subentry
+# flows, so ``entry_type`` is the only text users see.
 # Group keys such as ``core_tracking`` are data, not types.
 # Derived from ``const.py`` so that a new type without translations fails here.
 SUBENTRY_TYPES: frozenset[str] = frozenset(

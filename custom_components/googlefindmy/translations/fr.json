@@ -207,54 +207,21 @@
       "initiate_flow": {
         "user": "Ajouter un groupe de fonctionnalités du hub"
       },
-      "step": {
-        "user": {
-          "title": "Ajouter le groupe de fonctionnalités du hub",
-          "description": "Créez ou mettez à jour le groupe de fonctionnalités du hub afin que Home Assistant puisse exposer les services partagés de cette intégration."
-        },
-        "reconfigure": {
-          "title": "Mettre à jour le groupe de fonctionnalités du hub",
-          "description": "Actualisez le groupe de fonctionnalités du hub pour que les fonctions les plus récentes soient disponibles."
-        }
-      },
-      "abort": {},
-      "error": {}
+      "step": {}
     },
     "service": {
       "entry_type": "Groupe de fonctionnalités du service",
       "initiate_flow": {
         "user": "Ajouter un groupe de fonctionnalités du service"
       },
-      "step": {
-        "user": {
-          "title": "Ajouter le groupe de fonctionnalités du service",
-          "description": "Provisionnez le groupe de fonctionnalités du service afin que Home Assistant puisse exposer les diagnostics et services auxiliaires pour ce compte."
-        },
-        "reconfigure": {
-          "title": "Mettre à jour le groupe de fonctionnalités du service",
-          "description": "Actualisez le groupe de fonctionnalités du service pour synchroniser diagnostics et services auxiliaires avec la configuration la plus récente."
-        }
-      },
-      "abort": {},
-      "error": {}
+      "step": {}
     },
     "tracker": {
       "entry_type": "Groupe de fonctionnalités des appareils",
       "initiate_flow": {
         "user": "Ajouter un groupe de fonctionnalités des appareils"
       },
-      "step": {
-        "user": {
-          "title": "Ajouter le groupe de fonctionnalités des appareils",
-          "description": "Créez le groupe de fonctionnalités des appareils pour gérer les traceurs Google Find My détectés pour ce compte."
-        },
-        "reconfigure": {
-          "title": "Mettre à jour le groupe de fonctionnalités des appareils",
-          "description": "Mettez à jour le groupe de fonctionnalités des appareils afin d’actualiser la visibilité et les métadonnées des traceurs."
-        }
-      },
-      "abort": {},
-      "error": {}
+      "step": {}
     }
   },
   "options": {

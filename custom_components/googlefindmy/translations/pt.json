@@ -207,54 +207,21 @@
       "initiate_flow": {
         "user": "Adicionar grupo de recursos de hub"
       },
-      "step": {
-        "user": {
-          "title": "Adicionar grupo de recursos de hub",
-          "description": "Crie ou atualize o grupo de recursos do hub para que o Home Assistant possa expor serviços compartilhados para esta integração."
-        },
-        "reconfigure": {
-          "title": "Atualizar grupo de recursos do hub",
-          "description": "Atualize o grupo de recursos do hub para garantir que o conjunto de recursos mais recente esteja disponível."
-        }
-      },
-      "abort": {},
-      "error": {}
+      "step": {}
     },
     "service": {
       "entry_type": "Grupo de recursos de serviço",
       "initiate_flow": {
         "user": "Adicionar grupo de recursos de serviço"
       },
-      "step": {
-        "user": {
-          "title": "Adicionar grupo de recursos de serviço",
-          "description": "Provisione o grupo de recursos de serviço para que o Home Assistant possa expor diagnósticos e serviços auxiliares para esta conta."
-        },
-        "reconfigure": {
-          "title": "Atualizar grupo de recursos de serviço",
-          "description": "Atualize o grupo de recursos de serviço para sincronizar diagnósticos e serviços auxiliares com a configuração mais recente."
-        }
-      },
-      "abort": {},
-      "error": {}
+      "step": {}
     },
     "tracker": {
       "entry_type": "Grupo de recursos do dispositivo",
       "initiate_flow": {
         "user": "Adicionar grupo de recursos do dispositivo"
       },
-      "step": {
-        "user": {
-          "title": "Adicionar grupo de recursos do dispositivo",
-          "description": "Crie o grupo de recursos do dispositivo para gerenciar os rastreadores Find My do Google descobertos para esta conta."
-        },
-        "reconfigure": {
-          "title": "Atualizar grupo de recursos do dispositivo",
-          "description": "Atualize o grupo de recursos do dispositivo para atualizar a visibilidade e os metadados do rastreador."
-        }
-      },
-      "abort": {},
-      "error": {}
+      "step": {}
     }
   },
   "options": {
