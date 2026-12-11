@@ -555,8 +555,9 @@ jobs:
       matrix:
         # Home Assistant requires Python >=3.14.2 from Core 2026.3.0 onwards, so
         # the Poetry lock resolves the dev/test tree only for 3.14+. Python 3.13
-        # is still what users on Core <=2026.2.x run; that axis is covered by the
-        # lock-free `test_legacy_python` job below, not by this matrix.
+        # is still what users on Core <=2026.2.x run; the lock-free
+        # `test_legacy_python` job below tests it on the declared floor only, and
+        # on pull requests only, not this matrix.
         python-version: ["3.14"]
     steps:
       - name: Check out repository
@@ -679,9 +680,10 @@ jobs:
 
       # Deliberately lock-free: poetry.lock resolves the dev/test tree for
       # Python >=3.14.2 only, because Home Assistant Core requires 3.14.2 from
-      # 2026.3.0 onwards. Installing from the plain requirement files keeps the
-      # Python 3.13 axis under test, which is what users on Core 2025.9.1
-      # through 2026.2.x run and where the backwards-compatibility shims fire.
+      # 2026.3.0 onwards. Installing from the plain requirement files keeps
+      # Python 3.13 under test on the declared floor, which is where the
+      # backwards-compatibility shims fire; users on Core 2025.9.1 through
+      # 2026.2.x run 3.13, but the releases after the floor are not tested here.
       # Guards against silent drift: if someone raises the floor in hacs.json,
       # this axis would keep testing the old one and the label would lie.
       - name: Verify the pinned floor still matches hacs.json
