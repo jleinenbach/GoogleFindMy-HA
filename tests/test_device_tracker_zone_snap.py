@@ -503,14 +503,18 @@ async def test_anchor_is_dropped_on_zone_change_exit_and_option_off(
 ) -> None:
     """A point shown for another zone, or before a gap, does not draw."""
     zones: dict[str, tuple[float, float, float]] = dict(ONE_ZONE)
+    start = ANCHOR
     if reason == "zone_change":
-        zones["test_b"] = (0.0, -80.0, 12.0)
+        # Far enough from the next report that the point drawn towards it does not
+        # touch ``test_b``; otherwise it is refused and the test proves nothing.
+        start = (-70.0, -40.0, 10.0)
+        zones["test_b"] = (-70.0, -40.0, 12.0)
     await setup_zones(hass, zones)
     entity = _entity(hass)
     now = time.time()
     # With the second zone the same point belongs to ``test_b`` and still lies
     # in the circle of ``test_a``, the zone of the next report.
-    first = await _publish(entity, hass, _row(*ANCHOR, now - 120))
+    first = await _publish(entity, hass, _row(*start, now - 120))
     if reason == "zone_change":
         assert first.state == "test_b"
         assert from_centre(shown(first)) < RADIUS_M
