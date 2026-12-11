@@ -848,6 +848,13 @@ DEFAULT_ACCURACY_GATE_ENABLED: bool = True
 # tracker out of its zone until the next report decides. Switches off
 # only this rule; the accuracy gate (#216) above stays as configured.
 DEFAULT_OUTLIER_HOLD_ENABLED: bool = True
+# Margin kept from the rim when a shown point is moved into its zone, in metres
+# and relative to the zone radius; the larger one applies. A calculation
+# tolerance, not a design value: the point is computed in a plane around the
+# zone centre, and the plane differs from Home Assistant's distance by up to
+# 6.7e-4 of the radius (measured for radii up to 5 km and latitudes up to 78).
+ZONE_SNAP_EDGE_TOLERANCE_M: float = 1.0
+ZONE_SNAP_EDGE_TOLERANCE_REL: float = 1e-3
 
 CONTRIBUTOR_MODE_HIGH_TRAFFIC: str = "high_traffic"
 CONTRIBUTOR_MODE_IN_ALL_AREAS: str = "in_all_areas"
@@ -1614,6 +1621,8 @@ __all__ = [
     "DEFAULT_ROUNDTRIP_CONFIRM",
     "DEFAULT_ACCURACY_GATE_ENABLED",
     "DEFAULT_OUTLIER_HOLD_ENABLED",
+    "ZONE_SNAP_EDGE_TOLERANCE_M",
+    "ZONE_SNAP_EDGE_TOLERANCE_REL",
     "ROUND_TRIP_TTL_S",
     "ROUND_TRIP_ANCHOR_RADIUS_M",
     "DEFAULT_LOCATION_POLL_INTERVAL",

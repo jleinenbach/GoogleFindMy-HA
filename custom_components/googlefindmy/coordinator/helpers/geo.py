@@ -372,6 +372,40 @@ def recorded_accuracy_pair(
     return raw, (bool(flag) if flag is not None else None)
 
 
+def recorded_position(attributes: Mapping[str, Any]) -> tuple[Any, Any]:
+    """Read the measured ``(latitude, longitude)`` pair from a recorded state.
+
+    The tracker may publish a point moved into the active zone (``zone_snap``)
+    and then names the measurement in ``measured_latitude`` and
+    ``measured_longitude``. Whoever takes a published position back as a location
+    must use this reader: the restore of the tracker, the history and the
+    current-state fallback of the coordinator, and ``location_recorder``.
+
+    Source precedence, always one whole pair from one source:
+        ``measured_*`` -- as soon as one of the two keys is present. If that pair
+        is not usable there is no position; the published pair next to it is the
+        moved point and no measurement.
+        ``latitude``/``longitude`` -- the published, then measured, point.
+        ``last_latitude``/``last_longitude`` -- the recorder-only pair of a stale
+        or accuracy-less state.
+
+    Returns:
+        The recorded values as they are, or ``(None, None)``.
+    """
+    if "measured_latitude" in attributes or "measured_longitude" in attributes:
+        prefixes: tuple[str, ...] = ("measured_",)
+    else:
+        prefixes = ("", "last_")
+    for prefix in prefixes:
+        pair = {
+            "latitude": attributes.get(f"{prefix}latitude"),
+            "longitude": attributes.get(f"{prefix}longitude"),
+        }
+        if has_complete_position(pair):
+            return pair["latitude"], pair["longitude"]
+    return None, None
+
+
 # ---------------------------------------------------------------------------
 # Display-row selection & staleness
 # ---------------------------------------------------------------------------

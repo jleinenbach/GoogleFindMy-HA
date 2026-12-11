@@ -9,18 +9,11 @@ component of the installed Home Assistant. Zones and points are fictitious, see
 from __future__ import annotations
 
 import math
+from itertools import product
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from custom_components.googlefindmy.zone_snap import (
-    SnapAnchor,
-    SnapResult,
-    is_assigned_position,
-    nearest_lens_point,
-    snap_into_active_zone,
-    zone_membership,
-)
 from homeassistant.core import HomeAssistant
 from hypothesis import assume, given, settings
 from hypothesis import strategies as st
@@ -29,6 +22,14 @@ from custom_components.googlefindmy import zone_snap
 from custom_components.googlefindmy.const import OPT_SEMANTIC_LOCATIONS
 from custom_components.googlefindmy.coordinator import cache
 from custom_components.googlefindmy.coordinator.helpers.geo import recorded_position
+from custom_components.googlefindmy.zone_snap import (
+    SnapAnchor,
+    SnapResult,
+    is_assigned_position,
+    nearest_lens_point,
+    snap_into_active_zone,
+    zone_membership,
+)
 from tests.helpers.config_entries_stub import make_config_entry
 from tests.test_device_tracker_zone_snap import (
     ANCHOR,
@@ -229,7 +230,7 @@ def test_snap_is_the_nearest_lens_point_to_the_anchor() -> None:
                 ):
                     best = min(best, math.hypot(x - ax, y - ay))
         assume(best < math.inf)
-        q = nearest_lens_point(ax, ay, px, py, accuracy, 0.0, 0.0, radius)
+        q = nearest_lens_point((ax, ay), (px, py), accuracy, (0.0, 0.0), radius)
         assert q is not None
         assert math.dist(q, (px, py)) <= accuracy + 1e-6
         assert math.hypot(*q) <= radius + 1e-6
@@ -242,7 +243,7 @@ def test_snap_is_the_nearest_lens_point_to_the_anchor() -> None:
 
 def test_corner_of_the_lens_is_chosen_when_it_is_nearest() -> None:
     """Neither projection lies in both discs here, only the rims' crossing does."""
-    q = nearest_lens_point(7.43, 4.16, 15.0, 0.0, 6.0, 0.0, 0.0, 10.0)
+    q = nearest_lens_point((7.43, 4.16), (15.0, 0.0), 6.0, (0.0, 0.0), 10.0)
     assert q == pytest.approx((9.6333, 2.6833), abs=1e-3)
 
 
@@ -262,18 +263,18 @@ def test_concentric_and_degenerate_geometry(
     accuracy: float,
     expected: tuple[float, float] | None,
 ) -> None:
-    q = nearest_lens_point(*anchor, *point, accuracy, 0.0, 0.0, 94.0)
+    q = nearest_lens_point(anchor, point, accuracy, (0.0, 0.0), 94.0)
     assert q == (None if expected is None else pytest.approx(expected))
 
 
-@pytest.mark.parametrize("radius", [0.5, 1.0, "95", None, math.nan, math.inf])
 @pytest.mark.asyncio
 async def test_unusable_zone_radius_publishes_the_measured_point(
-    hass: HomeAssistant, use_real_homeassistant_modules: None, radius: Any
+    hass: HomeAssistant, use_real_homeassistant_modules: None
 ) -> None:
     await setup_zones(hass)
-    set_zone(hass, "test_a", (LAT, LON), radius)
-    _assert_measured(_snap(hass, 10, 0, 20.0), 10, 0, anchored=False)
+    for radius in (0.5, 1.0, "95", None, math.nan, math.inf):
+        set_zone(hass, "test_a", (LAT, LON), radius)
+        _assert_measured(_snap(hass, 10, 0, 20.0), 10, 0, anchored=False)
 
 
 # ---------------------------------------------------------------------------
@@ -370,22 +371,19 @@ async def test_passive_only_means_no_snap(
     _assert_measured(_snap(hass, 120, 0, 60.0), 120, 0, anchored=False)
 
 
-@pytest.mark.parametrize("radius", [95.0, 300.0, 1000.0, 2000.0])
-@pytest.mark.parametrize("latitude", [0.0, 45.0, 65.0])
 @pytest.mark.asyncio
 async def test_large_zones_snap_in_every_direction(
-    hass: HomeAssistant,
-    use_real_homeassistant_modules: None,
-    latitude: float,
-    radius: float,
+    hass: HomeAssistant, use_real_homeassistant_modules: None
 ) -> None:
     """The plane is calibrated at the zone, so the rim is met all around."""
     await setup_zones(hass)
-    centre = (latitude, LON)
-    set_zone(hass, "test_a", centre, radius)
-    north = metres(centre, (latitude + 1e-4, LON)) / 1e-4
-    east = metres(centre, (latitude, LON + 1e-4)) / 1e-4
-    for step in range(8):
+    for latitude, radius, step in product(
+        (0.0, 45.0, 65.0), (95.0, 300.0, 1000.0, 2000.0), range(8)
+    ):
+        centre = (latitude, LON)
+        set_zone(hass, "test_a", centre, radius)
+        north = metres(centre, (latitude + 1e-4, LON)) / 1e-4
+        east = metres(centre, (latitude, LON + 1e-4)) / 1e-4
         angle = step * math.pi / 4
         point = (
             latitude + (radius + 30) * math.cos(angle) / north,
@@ -394,9 +392,9 @@ async def test_large_zones_snap_in_every_direction(
         result = snap_into_active_zone(
             hass, *point, 60.0, previous=None, seen=SEEN, max_anchor_age=MAX_AGE
         )
-        assert result.snapped, f"direction {step}"
+        assert result.snapped, (latitude, radius, step)
         shortfall = radius - metres(_point(result), centre)
-        assert 0 < shortfall < 2 * max(1.0, 1e-3 * radius)
+        assert 0 < shortfall < 2 * max(1.0, 1e-3 * radius), (latitude, radius, step)
 
 
 # ---------------------------------------------------------------------------
@@ -649,13 +647,14 @@ async def test_zone_change_recomputes_the_point(
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("accuracy", [None, 0.0, -1.0, math.nan, math.inf])
 @pytest.mark.asyncio
 async def test_unusable_accuracy_publishes_the_measured_point(
-    hass: HomeAssistant, use_real_homeassistant_modules: None, accuracy: Any
+    hass: HomeAssistant, use_real_homeassistant_modules: None
 ) -> None:
     await setup_zones(hass)
-    _assert_measured(_snap(hass, *OUTSIDE[:2], accuracy), *OUTSIDE[:2], anchored=False)
+    for accuracy in (None, 0.0, -1.0, math.nan, math.inf):
+        result = _snap(hass, *OUTSIDE[:2], accuracy)
+        _assert_measured(result, *OUTSIDE[:2], anchored=False)
 
 
 @pytest.mark.parametrize(
