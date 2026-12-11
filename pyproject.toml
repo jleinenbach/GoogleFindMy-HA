@@ -27,7 +27,6 @@ packages = [
 [tool.poetry.dependencies]
 python = "^3.14.2"
 aiohttp = ">=3.11.8"
-beautifulsoup4 = ">=4.12.3"
 cryptography = ">=43.0.3"
 ecdsa = ">=0.19.2"
 gpsoauth = ">=2.0.0"
@@ -360,7 +359,6 @@ follow_imports = "skip"
 
 [[tool.mypy.overrides]]
 module = [
-    "bs4",
     "cmarkgfm",
     "cmarkgfm.*",
     "Cryptodome.*",

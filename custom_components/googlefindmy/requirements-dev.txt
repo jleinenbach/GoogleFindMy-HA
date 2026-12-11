@@ -5,7 +5,6 @@
 # please do not add a local wrapper or dependency for it here.
 bandit>=1.7
 homeassistant>=2025.9.1
-beautifulsoup4>=4.12.3
 certifi>=2024.7.4
 cmarkgfm>=2025.10.22
 defusedxml>=0.7.1
