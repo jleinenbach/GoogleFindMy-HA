@@ -19,8 +19,10 @@ MANIFEST_FILE=${SSOT_MANIFEST:-"${SCRIPT_DIR}/ssot_wheel_manifest.txt"}
 # (the declared floor) only have the retired custom-component plugin.
 if "${PYTHON_BIN}" -c 'import sys; sys.exit(sys.version_info < (3, 14, 2))'; then
   HA_TEST_PLUGIN="pytest-homeassistant"
+  OTHER_TEST_PLUGIN="pytest-homeassistant-custom-component"
 else
   HA_TEST_PLUGIN="pytest-homeassistant-custom-component"
+  OTHER_TEST_PLUGIN="pytest-homeassistant"
 fi
 
 SSOT_REQUIREMENTS=(
@@ -64,6 +66,11 @@ if [[ -f "${MANIFEST_FILE}" ]]; then
     fi
   fi
 fi
+
+# pip upgrades the packages it is given and never removes a differently named
+# one; an environment from an earlier run would keep the other plugin, and
+# tests/helpers/ha_plugin.py stops the run when both are installed.
+"${PYTHON_BIN}" -m pip uninstall --yes "${OTHER_TEST_PLUGIN}"
 
 echo "[bootstrap_ssot_cached] Installing SSoT requirements from ${WHEELHOUSE_DIR}" >&2
 "${PYTHON_BIN}" -m pip install \

@@ -62,13 +62,23 @@ COMMON = f"{PLUGIN}.common"
 
 
 def common() -> ModuleType:
-    """Import and return the ``common`` module of the installed plugin."""
+    """Import and return the ``common`` module of the installed plugin.
 
-    if not AVAILABLE:
-        raise ModuleNotFoundError(
-            f"Neither {CURRENT} nor {LEGACY} is installed.", name=CURRENT
-        )
-    return importlib.import_module(COMMON)
+    One literal ``import`` per plugin instead of ``importlib.import_module``:
+    readers, linters and SAST tools see exactly which two modules can load.
+    """
+
+    if SELECTED == CURRENT:
+        import pytest_homeassistant.common as current_common
+
+        return current_common
+    if SELECTED == LEGACY:
+        import pytest_homeassistant_custom_component.common as legacy_common
+
+        return legacy_common
+    raise ModuleNotFoundError(
+        f"Neither {CURRENT} nor {LEGACY} is installed.", name=CURRENT
+    )
 
 
 def __getattr__(name: str) -> Any:

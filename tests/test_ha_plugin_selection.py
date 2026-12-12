@@ -53,7 +53,7 @@ def test_no_plugin_selects_none() -> None:
 def test_common_without_plugin_names_both_packages(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(ha_plugin, "AVAILABLE", False)
+    monkeypatch.setattr(ha_plugin, "SELECTED", None)
     with pytest.raises(ModuleNotFoundError) as excinfo:
         ha_plugin.common()
     assert ha_plugin.CURRENT in str(excinfo.value)
