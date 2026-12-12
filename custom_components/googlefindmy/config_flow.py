@@ -1369,8 +1369,6 @@ class _ConfigFlowMixin:
         reload_on_update: bool = True,
     ) -> None: ...
 
-    def _set_confirm_only(self) -> None: ...
-
     def add_suggested_values_to_schema(
         self, schema: vol.Schema, suggested_values: Mapping[str, Any]
     ) -> vol.Schema:
@@ -4328,7 +4326,7 @@ class ConfigFlow(
             # the declared minimum by years. Line 85 binds the *package
             # attribute* (`from homeassistant import config_entries`), and in an
             # ordinary test run that attribute is the installed module, because
-            # `pytest_homeassistant_custom_component` imports it before
+            # the Home Assistant pytest plugin imports it before
             # `tests/conftest.py` swaps the `sys.modules` entry for its stub and
             # the attribute survives the swap. There the constant is present and
             # the default never fires. It fires where that attribute is absent
@@ -4770,18 +4768,13 @@ class ConfigFlow(
     def _clear_discovery_confirmation_state(self) -> None:
         """Reset cached discovery confirmation state.
 
-        The base `ConfigFlow` helper `_set_confirm_only()` toggles the
-        `context["confirm_only"]` flag so the UI renders a confirmation form.
-        This reset helper must clear the same flag whenever we dismiss the
-        prompt to keep the state machine in sync with subsequent submissions.
+        Called whenever the prompt is dismissed or superseded, so a later
+        submission never answers a card the user no longer sees.
         """
 
         self._pending_discovery_payload = None
         self._pending_discovery_auth = None
         self._pending_discovery_entry_exists = False
-        context = getattr(self, "context", None)
-        if isinstance(context, dict):
-            context.pop("confirm_only", None)
 
     @staticmethod
     @_typed_callback
@@ -5097,8 +5090,7 @@ class ConfigFlow(
 
         # A fresh payload supersedes a confirmation that is still pending: the
         # user has not answered the old card, and the new payload is the more
-        # recent truth. Clearing here also drops ``confirm_only`` from the
-        # context, which _set_confirm_only re-arms below for the new card.
+        # recent truth.
         self._clear_discovery_confirmation_state()
 
         try:
@@ -5184,7 +5176,6 @@ class ConfigFlow(
         self._pending_discovery_auth = dict(auth_data)
         self._pending_discovery_entry_exists = updates is not None
         self._discovery_card_not_before = not_before
-        self._set_confirm_only()
         return self.async_show_form(
             step_id="discovery_confirm",
             description_placeholders=placeholders,

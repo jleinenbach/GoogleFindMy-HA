@@ -15,7 +15,7 @@ to the real Home Assistant modules stays behind for later stub-world tests.
 
 Home Assistant itself is built here as well (``hass`` and the three user
 fixtures below override the plugin's), from a fresh import of
-``pytest_homeassistant_custom_component.common``. The plugin's own ``hass``
+the plugin's ``common`` (``tests.helpers.ha_plugin.COMMON``). The plugin's own ``hass``
 fixture builds Home Assistant from the modules imported when the plugin was
 loaded, while ``use_real_homeassistant_modules`` imports fresh copies; with two
 copies, enums such as ``HassJobType`` differ by identity, and the job of an
@@ -43,15 +43,16 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from tests.helpers import ha_plugin
+
 if (
-    importlib.util.find_spec("pytest_homeassistant_custom_component") is None
+    importlib.util.find_spec(ha_plugin.PLUGIN) is None
 ):  # pragma: no cover - optional dependency
     pytest.skip(
-        "pytest-homeassistant-custom-component is required for the permission tests",
+        "a Home Assistant pytest plugin is required for the permission tests",
         allow_module_level=True,
     )
 
-pytest_plugins = ("pytest_homeassistant_custom_component",)
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -109,8 +110,8 @@ def ha_common(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
 
     return _fresh_import(
         monkeypatch,
-        "pytest_homeassistant_custom_component.common",
-        "pytest_homeassistant_custom_component.common",
+        ha_plugin.COMMON,
+        ha_plugin.COMMON,
     )
 
 
@@ -167,7 +168,7 @@ async def hass_user(hass: HomeAssistant, ha_common: ModuleType) -> Any:
 def _mock_user(hass: HomeAssistant) -> Any:
     """Return a non-admin user without groups; tests give it a policy."""
 
-    common = sys.modules["pytest_homeassistant_custom_component.common"]
+    common = sys.modules[ha_plugin.COMMON]
     return common.MockUser().add_to_hass(hass)
 
 
@@ -284,7 +285,7 @@ async def _build_world(
     second_account: bool = False,
     title: str = "Account",
 ) -> _World:
-    common = sys.modules["pytest_homeassistant_custom_component.common"]
+    common = sys.modules[ha_plugin.COMMON]
     entry = common.MockConfigEntry(domain=DOMAIN, entry_id="entry1", title=title)
     entry.add_to_hass(hass)
     canon1 = _add_device(hass, entry, "CANON1", enabled=2, disabled=1, foreign=1)

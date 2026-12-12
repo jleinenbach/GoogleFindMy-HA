@@ -19,6 +19,8 @@ from unittest.mock import patch
 import pytest
 import pytest_socket
 
+from tests.helpers import ha_plugin
+
 
 def pytest_configure(config: pytest.Config) -> None:
     """Allow sockets globally and register asyncio markers for coroutine tests."""
@@ -400,25 +402,36 @@ def _redirect_ha_test_storage(
     """
 
     import os
+    import pathlib
     import shutil
 
-    import pytest_homeassistant_custom_component.common as _ph
+    from tests.helpers.ha_plugin import common as _load_common
+
+    _ph = _load_common()
 
     original = _ph.get_test_config_dir
     bundled = original()
     target = str(tmp_path_factory.mktemp("ha_testing_config"))
     # Preserve the bundled assets (configuration.yaml, etc.) other tests read,
     # while making the directory — and thus .storage — writable.
+    if not os.path.isdir(bundled):
+        bundled = os.path.join(os.path.dirname(str(_ph.__file__)), "testing_config")
     shutil.copytree(bundled, target, dirs_exist_ok=True)
 
     def _writable_test_config_dir(*add: str) -> str:
         return os.path.join(target, *add)
 
     _ph.get_test_config_dir = _writable_test_config_dir
+    paths = getattr(_ph, "_paths", None)
+    previous = getattr(paths, "CONFIG_DIR", None)
+    if paths is not None:
+        paths.CONFIG_DIR = pathlib.Path(target)
     try:
         yield
     finally:
         _ph.get_test_config_dir = original
+        if paths is not None:
+            paths.CONFIG_DIR = previous
 
 
 @pytest.hookimpl(trylast=True)
@@ -445,8 +458,7 @@ ConfigEntryAuthFailed: type[Exception] = Exception
 if importlib.util.find_spec("homeassistant") is None:
     raise RuntimeError(
         "The real 'homeassistant' package must be installed for the Google Find My Device "
-        "test suite. Run 'pip install homeassistant pytest-homeassistant-custom-component' "
-        "before executing pytest."
+        "test suite. Run 'make install-dev' before executing pytest."
     )
 
 import homeassistant.components.http as ha_http
@@ -460,14 +472,13 @@ if not hasattr(ha_http, "start_http_server_and_save_config"):
 
     ha_http.start_http_server_and_save_config = start_http_server_and_save_config
 
-_PYTEST_HOMEASSISTANT_PLUGIN_AVAILABLE = (
-    importlib.util.find_spec("pytest_homeassistant_custom_component") is not None
-)
+_PYTEST_HOMEASSISTANT_PLUGIN_AVAILABLE = ha_plugin.AVAILABLE
 
 if not _PYTEST_HOMEASSISTANT_PLUGIN_AVAILABLE:
     raise RuntimeError(
-        "Missing dependency: pytest-homeassistant-custom-component. Install it together "
-        "with homeassistant before running the test suite."
+        "Missing dependency: a Home Assistant pytest plugin (pytest-homeassistant on "
+        "Python 3.14 and later, pytest-homeassistant-custom-component for the declared "
+        "floor). Run 'make install-dev' before running the test suite."
     )
 
 
@@ -665,7 +676,7 @@ if _PYTEST_HOMEASSISTANT_PLUGIN_AVAILABLE:
                 loop = asyncio.get_running_loop()
             except RuntimeError:
                 loop = asyncio.new_event_loop()
-                # pytest-homeassistant-custom-component calls get_event_loop()
+                # The Home Assistant pytest plugin calls get_event_loop()
                 # internally, so we must register the loop for compatibility.
                 asyncio.set_event_loop(loop)  # noqa: ASYNC110
                 created_loop = True
@@ -2059,6 +2070,10 @@ def _stub_homeassistant() -> None:
             self._data = None
 
     storage_module.Store = Store
+    storage_module._FileStoreIO = type("_FileStoreIO", (), {})
+    storage_module.json_helper = SimpleNamespace(
+        prepare_save_json=lambda value, *, encoder=None: ("w", "{}")
+    )
     sys.modules["homeassistant.helpers.storage"] = storage_module
     setattr(helpers_pkg, "storage", storage_module)
 
@@ -2322,6 +2337,7 @@ def _stub_homeassistant() -> None:
         return _StubEntityRegistry()
 
     entity_registry_module.RegistryEntry = _StubEntityRegistryEntry
+    entity_registry_module.EVENT_ENTITY_REGISTRY_UPDATED = "entity_registry_updated"
     entity_registry_module.async_get = _entity_registry_for
 
     def _async_entries_for_config_entry(
@@ -3052,7 +3068,7 @@ gf_pkg = importlib.import_module("custom_components.googlefindmy")
 setattr(components_pkg, "googlefindmy", gf_pkg)
 
 
-#: Session patches of pytest-homeassistant-custom-component that keep tests off
+#: Session patches of the Home Assistant pytest plugin that keep tests off
 #: the network and target a ``homeassistant.*`` module.  They are started once
 #: per session against the module objects of that moment, so a fresh import
 #: does not carry them; :func:`use_real_homeassistant_modules` re-applies them.
@@ -3070,7 +3086,7 @@ def _release_generation(modules: Iterable[object]) -> None:
     Every test under :func:`use_real_homeassistant_modules` imports its own
     generation of the real ``homeassistant*`` modules and drops it on teardown.
     A dropped generation stays reachable for a while (the module-scoped mock of
-    ``evict_faked_translations`` in pytest-homeassistant-custom-component records
+    ``evict_faked_translations`` in the Home Assistant pytest plugin records
     every ``hass`` it sees, and cache keys of the standard library hold module
     globals), and its ``lru_cache`` helpers such as ``entity_registry.async_get``
     hold the last ``hass`` with all its registries.  Measured on Python 3.14:
@@ -3106,7 +3122,7 @@ def use_real_homeassistant_modules(
     """Temporarily replace the stubbed Home Assistant modules with the real ones.
 
     Use this fixture in tests that require the real Home Assistant implementation
-    provided by pytest-homeassistant-custom-component instead of the lightweight
+    provided by the Home Assistant pytest plugin instead of the lightweight
     stubs installed by conftest.py.
 
     Example:
@@ -3134,7 +3150,7 @@ def use_real_homeassistant_modules(
     # Ensure timezone is set for HA fixtures
     dt_util.DEFAULT_TIME_ZONE = dt_util.UTC
 
-    # Some pytest-homeassistant-custom-component versions require this shim
+    # Some versions of the Home Assistant pytest plugin require this shim
     if not hasattr(_aiohttp_client, "_async_make_resolver"):
 
         async def _async_make_resolver(

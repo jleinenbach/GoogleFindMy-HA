@@ -21,13 +21,15 @@ from unittest.mock import AsyncMock
 import pytest
 from pytest import importorskip
 
+from tests.helpers import ha_plugin
+
 importorskip(
     "homeassistant",
     reason="homeassistant test stubs must be installed",
 )
 importorskip(
-    "pytest_homeassistant_custom_component",
-    reason="pytest-homeassistant-custom-component must be installed",
+    ha_plugin.PLUGIN,
+    reason="a Home Assistant pytest plugin must be installed",
 )
 
 from homeassistant.config_entries import ConfigEntryState, ConfigSubentry
@@ -457,6 +459,21 @@ def _prepare_async_setup_entry_harness(
     # ordering below) and at runtime by ``detect_coordinator_identity_leaks()``
     # in ``tests/conftest.py``.
     import_coordinator_consumers()
+
+    # ``async_setup`` starts the discovery runtime, whose secrets.json watcher
+    # polls through ``async_track_time_interval``.  ``discovery`` binds that
+    # helper at import time: the conftest stub while it is first imported here,
+    # the real helper once an earlier test re-imported the module with Home
+    # Assistant in place.  The real one leaves an interval timer on the test's
+    # event loop that no harness test tears down, and the Home Assistant pytest
+    # plugin's ``verify_cleanup`` fails on it.  Pin the no-op so the outcome does
+    # not depend on test order; the watch-path tests below patch it the same way.
+    discovery_module = importlib.import_module(
+        "custom_components.googlefindmy.discovery"
+    )
+    monkeypatch.setattr(
+        discovery_module, "async_track_time_interval", lambda *_: lambda: None
+    )
 
     cache = _StubCache()
     monkeypatch.setattr(integration.TokenCache, "create", AsyncMock(return_value=cache))
