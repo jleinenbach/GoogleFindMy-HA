@@ -17,7 +17,7 @@ MANIFEST_FILE=${SSOT_MANIFEST:-"${SCRIPT_DIR}/ssot_wheel_manifest.txt"}
 
 SSOT_REQUIREMENTS=(
   "homeassistant"
-  "pytest-homeassistant-custom-component"
+  "pytest-homeassistant"
 )
 
 SUPPORT_PACKAGES=(

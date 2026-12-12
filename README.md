@@ -26,7 +26,7 @@ A comprehensive Home Assistant custom integration for Google's FindMy Device net
 
 ### Continuous integration checks
 
-Our GitHub Actions pipeline now validates manifests with hassfest, runs the HACS integration checker, and executes Ruff, Codespell, Bandit, `mypy --strict`, and `pytest -q --cov` on Python 3.14 to protect code quality before merges. Python 3.14 is the axis Home Assistant Core itself requires from 2026.3.0 onwards. Python 3.13 stays covered by a second, lock-free test job on the floor declared in `hacs.json` (2025.9.1); it pins that release exactly and fails if a different one gets installed. CI therefore tests the two ends of the supported range, the floor and the release in `poetry.lock`; releases in between are not tested on their own. The floor job runs on pull requests only: after a merge, the push run on `main` tests the `poetry.lock` release alone, so a break on the floor that only two merged pull requests cause together shows up in the next pull request. The language level the code is written against remains 3.13 (`ruff target-version = "py313"`, `mypy python_version = "3.13"`).
+Our GitHub Actions pipeline now validates manifests with hassfest, runs the HACS integration checker, and executes Ruff, Codespell, Bandit, `mypy --strict`, and `pytest -q --cov` on Python 3.14 to protect code quality before merges. Python 3.14 is the axis Home Assistant Core itself requires from 2026.3.0 onwards. Python 3.13 stays covered by a second, lock-free test job on the floor declared in `hacs.json` (2025.9.1); it pins that release exactly and fails if a different one gets installed. CI therefore tests the two ends of the supported range, the floor and the release in `poetry.lock`; releases in between are not tested on their own. Dependabot raises the `poetry.lock` release once a week, after a seven-day cooldown, together with `pytest-homeassistant`, Home Assistant's own test harness, which requires exactly that release; the floor job keeps the retired `pytest-homeassistant-custom-component`. The floor job runs on pull requests only: after a merge, the push run on `main` tests the `poetry.lock` release alone, so a break on the floor that only two merged pull requests cause together shows up in the next pull request. The language level the code is written against remains 3.13 (`ruff target-version = "py313"`, `mypy python_version = "3.13"`).
 
 On pull requests, the `CI` workflow first runs the job `CI approval gate`, bound to the environment `home-assistant-tests`. Where that environment has a required reviewer (as in `jleinenbach/GoogleFindMy-HA`), the remaining jobs only start once the reviewer approves the run; until then `CI Success` does not pass, and a rejected or expired run fails it. Where it has no protection rules (GitHub creates a missing environment without rules on the first run that references it), the gate passes without waiting for approval. Pushes to `main` run without the gate. The gate saves runner load; it is not a security boundary, because a pull request that edits `ci.yml` can remove it. Details and the guard tests are listed in [AGENTS.md](AGENTS.md) under "Actual coverage today".
 
@@ -36,7 +36,7 @@ For the quickest way to bootstrap Home Assistant test stubs before running `pyte
 
 - **Clean caches**: Run `make clean` (or the equivalent `find … '__pycache__' -prune` command from [AGENTS.md](AGENTS.md#environment-verification)) after test runs to avoid stale bytecode interfering with CI results.
 - **Connectivity probe**: Capture a quick HTTP/HTTPS check (for example, `python -m pip install --dry-run --no-deps pip`) before longer installs so summaries document network status.
-- **Home Assistant stubs**: Run `make install-dev` to install Poetry dev/test dependencies (including `homeassistant` and `pytest-homeassistant-custom-component`) before running `pytest -q`.
+- **Home Assistant stubs**: Run `make install-dev` to install Poetry dev/test dependencies (including `homeassistant` and `pytest-homeassistant`) before running `pytest -q`.
 
 #### Local verification commands
 
@@ -56,7 +56,7 @@ For the quickest way to bootstrap Home Assistant test stubs before running `pyte
 
 The repository uses [Poetry](https://python-poetry.org/) to manage all
 development and test dependencies. Run `make install-dev` from the project root
-to install `homeassistant`, `pytest-homeassistant-custom-component`, and the
+to install `homeassistant`, `pytest-homeassistant`, and the
 remaining dev/test packages into your Poetry-managed environment. This is the
 quickest way to unblock `pytest` after cloning the repository or when a CI run
 reports missing Home Assistant packages.
@@ -68,7 +68,7 @@ narrow the test selection.
 #### Wheelhouse cache management
 
 The `script/bootstrap_ssot_cached.sh` helper stages heavy wheels (e.g.
-`homeassistant`, `pytest-homeassistant-custom-component`) in `.wheelhouse/ssot`
+`homeassistant`, `pytest-homeassistant`) in `.wheelhouse/ssot`
 for offline or cached installs. Delete the directory whenever you need to rebuild
 the cache for a clean-room test of updated dependencies, or pass
 `SKIP_WHEELHOUSE_REFRESH=1` to reuse the existing cache.
@@ -97,7 +97,7 @@ When a dependency pin changes, delete the archive (and `.wheelhouse/`) or rerun
 #### Running Home Assistant integration tests locally
 
 1. Install Poetry if not already available: `pip install poetry`
-2. Install the full development toolchain (linting, typing, tests): `make install-dev` (or `poetry install --with dev,test`)
+2. Install the full development toolchain (linting, typing, tests): `make install-dev` (or `poetry sync --with dev,test`)
    - Minimal options-flow test stack (`homeassistant`, pytest helpers, and `bcrypt` only): `./script/install_options_flow_test_deps.sh`
 3. Execute the regression suite, for example: `poetry run pytest tests/test_entity_recovery_manager.py tests/test_homeassistant_callback_stub_helper.py` or simply `make test-ha` (override pytest flags with `make test-ha PYTEST_ARGS="--maxfail=1 -k callback"` as needed)
 
@@ -1364,7 +1364,7 @@ Contributions are welcome and encouraged!
 To contribute, please:
 1. Fork the repository
 2. Create a feature branch
-3. Install the development dependencies with `make install-dev` (or `poetry install --with dev,test`)
+3. Install the development dependencies with `make install-dev` (or `poetry sync --with dev,test`)
 4. Install the development hooks with `pre-commit install` and ensure `pre-commit run --all-files` passes before submitting changes. If the CLI entry points are unavailable, use the `python -m` fallbacks from the [module invocation primer](AGENTS.md#module-invocation-primer) to run the same commands reliably.
 5. Run `python script/local_verify.py` to execute the required `ruff format --check` and `pytest -q` commands together (or invoke `python script/precommit_hooks/ruff_format.py --check ...` and `pytest -q` manually if you need custom arguments). Before opening a pull request, `python script/local_verify.py --all` runs the wider preflight (format, lint, types, spelling, suite plus project coverage, patch coverage) and reports every stage as `OK`, `FAILED`, `NOTE` or `NOT CHECKED` with a reason; see `script/AGENTS.md`.
 6. When running pytest (either through the helper script or directly) fix any failures and address every `DeprecationWarning` you encounter—rerun with `PYTHONWARNINGS=error::DeprecationWarning pytest -q` if you need help spotting new warnings.

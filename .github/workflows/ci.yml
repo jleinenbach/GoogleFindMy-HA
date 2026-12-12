@@ -372,7 +372,7 @@ jobs:
       # cached artefact is a complete virtualenv, so an interpreter-agnostic
       # prefix can restore a 3.13 `.venv` built before the lock moved to
       # `^3.14.2`; Poetry then adopts that interpreter as the project
-      # environment and `poetry install` refuses it, taking all five lint jobs
+      # environment and `poetry sync` refuses it, taking all five lint jobs
       # down before they run. The `test` job already keys this way.
       - name: Cache Poetry dependencies
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -391,8 +391,11 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-pre-commit-
 
+      # `sync`, not `install`: a cache restored through the prefix above can
+      # hold packages the lock no longer lists, such as the retired
+      # pytest-homeassistant-custom-component next to pytest-homeassistant.
       - name: Install dependencies
-        run: poetry install --with dev,test
+        run: poetry sync --with dev,test
 
       # Runs every hook of .pre-commit-config.yaml except mypy and pytest, which
       # have jobs of their own, so a broken hook entry turns this check red.
@@ -590,8 +593,10 @@ jobs:
         timeout-minutes: 5
         run: sudo apt-get update && sudo apt-get install -y libc-ares-dev
 
+      # `sync` removes packages the lock no longer lists from a cache restored
+      # through the prefix above (see the lint job).
       - name: Install dependencies
-        run: poetry install --with dev,test
+        run: poetry sync --with dev,test
 
       - name: Run pytest with coverage
         env:
@@ -645,16 +650,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The floor hacs.json actually declares. The stub constraints in the
-          # repository follow poetry.lock (enforced by
-          # tests/test_stub_constraints_contract.py; those releases need
-          # Python 3.14), which is a speed-up for local runs and not a
-          # compatibility claim;
-          # testing there would leave the pre-2025.11
-          # paths -- such as the `EntityCategory` import fallback in button.py --
-          # unexercised by every axis. 0.13.278 is the plugin release that
-          # carries Home Assistant 2025.9.1. `floor` marks the axis that is
-          # checked against hacs.json and that needs the `pycares<5` cap.
+          # The floor hacs.json actually declares. poetry.lock carries the
+          # newest release Dependabot raised it to (Python 3.14 only); testing
+          # there alone would leave the pre-2025.11 paths -- such as the
+          # `EntityCategory` import fallback in button.py -- unexercised.
+          # 0.13.278 is the release of the retired
+          # pytest-homeassistant-custom-component that carries Home Assistant
+          # 2025.9.1; requirements-dev.txt selects that package below Python
+          # 3.14. `floor` marks the axis that is checked against hacs.json and
+          # that needs the `pycares<5` cap.
           - label: "declared floor"
             ha_pin: "2025.9.1"
             plugin_pin: "0.13.278"
@@ -697,43 +701,37 @@ jobs:
           fi
           echo "hacs.json floor: $declared"
 
-      - name: Rewrite the stub constraints for this axis
+      # The pins live in a file outside the checkout, so no repository file
+      # changes and the tests read the same files as everywhere else.
+      - name: Write the constraints for this axis
         run: |
           set -euo pipefail
           if [ -z "${{ matrix.ha_pin }}" ] || [ -z "${{ matrix.plugin_pin }}" ]; then
             echo "::error::Every axis must pin both homeassistant and pytest-homeassistant-custom-component; an unpinned axis tests whatever pip happens to resolve."
             exit 1
           fi
-          constraints=custom_components/googlefindmy/constraints-test-stubs.txt
-          sed -i -E '/^(homeassistant|pytest-homeassistant-custom-component)==/d' "$constraints"
-          # The plugin release that carries an older Home Assistant also
-          # carries the pytest stack of its own era and pins it exactly:
-          # 0.13.278 requires pytest-asyncio==1.1.0, while requirements-dev.txt
-          # pins the poetry.lock version (1.4.0). Keeping both makes the
-          # resolution impossible, so the local pin steps aside and the plugin
-          # pin decides.
-          sed -i -E '/^pytest-asyncio==/d' \
-            custom_components/googlefindmy/requirements-dev.txt
+          constraints="$RUNNER_TEMP/axis-constraints.txt"
+          : > "$constraints"
           # Home Assistant 2025.9.1 pulls aiodns 3.5.0, which annotates with
           # pycares 4 result types but sets no upper bound on pycares, so the
           # floor axis caps it. Only the floor: later releases require
-          # aiodns>=4.0.0, which requires pycares>=5, as does the poetry.lock
-          # release in the repository file.
+          # aiodns>=4.0.0, which requires pycares>=5.
           if [ "${{ matrix.floor }}" = "true" ]; then
             printf 'pycares<5\n' >> "$constraints"
           fi
+          # The plugin release also pins the pytest stack of its era exactly
+          # (0.13.278 requires pytest-asyncio==1.1.0); requirements-dev.txt only
+          # sets lower bounds, so the plugin pin decides.
           printf 'homeassistant==%s\n' "${{ matrix.ha_pin }}" >> "$constraints"
           printf 'pytest-homeassistant-custom-component==%s\n' "${{ matrix.plugin_pin }}" >> "$constraints"
           echo "Constraints for this axis:"
           cat "$constraints"
-          # The pins now differ from poetry.lock on purpose; the pin checks of
-          # tests/test_stub_constraints_contract.py skip for the rest of the job.
-          echo "GFMY_STUB_PINS_REWRITTEN=1" >> "$GITHUB_ENV"
 
       - name: Install dependencies without the Poetry lock
         run: |
           python -m pip install --upgrade pip
-          pip install -r custom_components/googlefindmy/requirements-dev.txt
+          pip install -r custom_components/googlefindmy/requirements-dev.txt \
+            -c "$RUNNER_TEMP/axis-constraints.txt"
 
       # Printed, and asserted, so this job's claim about which Home Assistant
       # release it exercised is measured rather than inferred from the matrix

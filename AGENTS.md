@@ -111,7 +111,7 @@
 > fragment; and Markdown is out of its scope, because this file itself quotes a German translation
 > guideline.
 
-> **Environment reset reminder:** After a container or virtualenv reset, rerun `make install-dev` (or `poetry install --with dev,test`)
+> **Environment reset reminder:** After a container or virtualenv reset, rerun `make install-dev` (or `poetry sync --with dev,test`)
 > so Home Assistant and the pytest plugin are reinstalled before invoking linting or pytest commands.
 
 ## Start here — platinum essentials (front page)
@@ -256,17 +256,24 @@ Always keep any `from __future__` imports immediately after the module docstring
     Python 3.14 job. Carry over everything the axis depends on: its matrix key
     `floor: true`, its pull-request-only condition (and the job id in
     `FLOOR` and `PULL_REQUEST_ONLY_JOBS` of `tests/test_ci_approval_gate.py`),
-    the `hacs.json` check, `Rewrite the stub constraints for this
-    axis` (with its export of `GFMY_STUB_PINS_REWRITTEN`, which the pin checks of
-    `tests/test_stub_constraints_contract.py` need), `Install dependencies
-    without the Poetry lock` and `Report and verify the resolved Home Assistant
-    and plugin versions`. The `hacs.json` check runs
+    the `hacs.json` check, `Write the constraints for this axis`, `Install
+    dependencies without the Poetry lock` and `Report and verify the resolved
+    Home Assistant and plugin versions`. The `hacs.json` check runs
     only under `if: matrix.floor`, so dropping the key together with the
     `pycares<5` cap would skip that check without failing. Pin
     `homeassistant==2026.8.0` and `pytest-homeassistant-custom-component==0.13.354`,
     the plugin release that requires exactly `2026.8.0`; releases `0.13.349` to
     `0.13.353` require the betas `2026.8.0b0` to `2026.8.0b5` instead. Confirm
-    both pins on PyPI before committing.
+    both pins on PyPI before committing. On Python 3.14,
+    `custom_components/googlefindmy/requirements-dev.txt` selects
+    `pytest-homeassistant`, which exists from Core `2026.11.0` on and requires
+    exactly the release of its own version, so with a minimum below `2026.11.0`
+    the install cannot resolve. The job then installs from a copy of the file
+    under `$RUNNER_TEMP` whose `pytest-homeassistant` line names
+    `pytest-homeassistant-custom-component` instead (never both: importing
+    `tests/helpers/ha_plugin.py` fails with both installed). From a minimum of
+    `2026.11.0` on, pin `pytest-homeassistant==<minimum>` and drop the retired
+    plugin from the axis.
   * Raise `hacs.json`, `pyproject.toml`, the `homeassistant>=` line in
     `custom_components/googlefindmy/requirements-dev.txt`, the axis pin and the
     plugin pin together. The `hacs.json` check compares only `hacs.json` with the
@@ -282,8 +289,8 @@ Always keep any `from __future__` imports immediately after the module docstring
     That test audits every other `ha_package_constraints_*.txt` as an additional
     supported release, so remove the snapshots below the new minimum or keep
     them on purpose.
-  * Drop the `pycares<5` cap in `Rewrite the stub
-    constraints for this axis`. Core `2026.8.0` requires `aiodns==4.0.4`, which
+  * Drop the `pycares<5` cap in `Write the constraints
+    for this axis`. Core `2026.8.0` requires `aiodns==4.0.4`, which
     requires `pycares>=5`, so the cap would make the floor axis unresolvable.
   * Keep the `CI Success` job in step with the job list: its `needs`, the result
     check in `Check all jobs passed` and the row in `Write CI summary`.
@@ -291,16 +298,12 @@ Always keep any `from __future__` imports immediately after the module docstring
     `test_ci_success_check_accepts_exactly_the_contract` executes the check for
     every job, both events and every result, so a job without a result check
     fails that test.
-  * Before deleting `custom_components/googlefindmy/constraints-test-stubs.txt`,
-    list its readers with `git grep -n constraints-test-stubs` and update or
-    remove each one.
   * Update every text that describes the Python 3.13 axes. Find them with
     `git grep -n -E 'test_legacy_python|3\.13'`, which also lists mentions of
     the language level that stay; among the axis texts are the CI paragraph in
     `README.md`, the `Pinned stub constraints` bullet, the "Two separate axes"
     note at the start of section 11, the `test_legacy_python` pin paragraph in
-    section 11.2, the header comment of `constraints-test-stubs.txt` and the
-    matrix comment of the `test` job. The language level (`py313` for ruff and
+    section 11.2 and the matrix comment of the `test` job. The language level (`py313` for ruff and
     mypy) is a separate decision, as that section 11 note states.
 
   **Before and after.**
@@ -460,7 +463,7 @@ Use the following patterns whenever a module only exists as a `.pyi` stub or whe
 ### Quick-reference (per-task checklist)
 
 * Connectivity probe: follow the [connectivity probe](#connectivity-probe) before each implementation cycle.
-* Dependency bootstrap: run `make install-dev` (or `poetry install --with dev,test`) before linting or tests; it installs `homeassistant`, `pytest-homeassistant-custom-component` and the rest of the dev/test toolchain from `poetry.lock`.
+* Dependency bootstrap: run `make install-dev` (or `poetry sync --with dev,test`) before linting or tests; it installs `homeassistant`, `pytest-homeassistant` and the rest of the dev/test toolchain from `poetry.lock`.
 * Dependency primer (fresh environments): `make install-dev` already installs core extras such as `httpx[http2]`, `ecdsa`, and `selenium` (runtime dependencies in `pyproject.toml`); install them by hand only in pip-based setups so coverage and flow tests do not stall on missing HTTP/crypto/browser drivers.
 * Cache accelerators: preserve the download caches (for example, mount/retain `~/.cache/pypoetry` for Poetry and `.cache/pip` for pip) so repeated `make install-dev` and `pip install -r custom_components/googlefindmy/requirements-dev.txt` runs reuse the built wheels instead of redownloading them on every validation cycle.
 * Optional driver preload: `make install-dev` installs the runtime dependencies from `pyproject.toml` together with the `dev` and `test` groups, so optional clients (for example, `gpsoauth`) are ready for `pytest --cov -q` without extra commands.
@@ -468,11 +471,11 @@ Use the following patterns whenever a module only exists as a `.pyi` stub or whe
 * Registry helpers: when adjusting device/entity relink logic, reuse the shared helper contract documented near `_async_relink_entities_for_entry` instead of adding new lookup paths so registry fallbacks stay consistent.
 
 > **`make install-dev` refresh (fresh checkout quick how-to):**
-> 1. Run `make install-dev` once after cloning to install Home Assistant, `pytest-homeassistant-custom-component` and the dev/test toolchain into the Poetry environment.
+> 1. Run `make install-dev` once after cloning to install Home Assistant, `pytest-homeassistant` and the dev/test toolchain into the Poetry environment.
 > 2. If the command reports a missing `poetry`, install it first (`pip install poetry`, see the README) and rerun it.
 > 3. Reuse the same command whenever mypy/pytest import errors resurface after environment resets; Poetry skips packages that are already installed at the locked version.
 
-> **Quickstart:** Run `make install-dev` once per fresh environment to install `homeassistant` and `pytest-homeassistant-custom-component` before `pytest -q`, `mypy --strict`, or `ruff check`; the download/build step typically finishes in about five minutes, so plan lint/test runs with that buffer in mind.
+> **Quickstart:** Run `make install-dev` once per fresh environment to install `homeassistant` and `pytest-homeassistant` before `pytest -q`, `mypy --strict`, or `ruff check`; the download/build step typically finishes in about five minutes, so plan lint/test runs with that buffer in mind.
 
 ### Connectivity probe
 
@@ -485,15 +488,15 @@ Use the following patterns whenever a module only exists as a `.pyi` stub or whe
 
 * **Cache cleanup:** Run `make clean` to prune `__pycache__` directories and stale bytecode before rerunning tests.
 * **Connectivity probe:** Follow the [connectivity probe](#connectivity-probe) and capture the output before running tests.
-* **Test dependency install:** Use `make install-dev` to install `homeassistant`, `pytest-homeassistant-custom-component` and the remaining dev/test packages before `pytest -q`. Plan for several minutes of download time in the hosted environment because the Home Assistant wheels are large.
+* **Test dependency install:** Use `make install-dev` to install `homeassistant`, `pytest-homeassistant` and the remaining dev/test packages before `pytest -q`. Plan for several minutes of download time in the hosted environment because the Home Assistant wheels are large.
 * **Lint-in-test requirement:** Every testing cycle must include `python -m ruff check --fix .` so lint autofixes run alongside the rest of the suite.
-* **Pinned stub constraints:** `make install-dev` resolves Home Assistant and the pytest plugin from `poetry.lock`. `custom_components/googlefindmy/constraints-test-stubs.txt` only applies to pip-based installs: `custom_components/googlefindmy/requirements-dev.txt` includes it via `-c`, and the `test_legacy_python` job in `.github/workflows/ci.yml` rewrites its pins for each Home Assistant axis. Its two pins follow `poetry.lock`: `tests/test_stub_constraints_contract.py` fails until they match, except in that job, whose rewrite step exports `GFMY_STUB_PINS_REWRITTEN=1`. Reuse it when installing Home Assistant with pip outside Poetry.
+* **One pin for the newest release:** `make install-dev` resolves Home Assistant and `pytest-homeassistant` from `poetry.lock`, the only place that pins the newest release; Dependabot raises the pair (group `ha-test-stack`). `pytest-homeassistant` carries the version of the Home Assistant release it requires exactly, and `tests/test_ha_test_stack_contract.py` checks that the lock holds such a pair. `custom_components/googlefindmy/requirements-dev.txt` pins nothing for pip-based installs; it selects `pytest-homeassistant` on Python 3.14 and later and the retired `pytest-homeassistant-custom-component` below, and the `test_legacy_python` job adds its pins through a constraints file under `$RUNNER_TEMP`. `tests/helpers/ha_plugin.py` stops the run when both plugins are installed.
 * **DocToc preinstall:** Run `make bootstrap-doctoc` once per environment to install the DocToc dev dependency non-interactively (cached under `.npm-cache`); subsequent `make doctoc` calls reuse the installation to refresh the AGENTS.md table of contents.
 > **Connectivity Probes in Final Reports:** Clarify that a "connectivity probe" (manual verification of API/FCM reachability) counts as a valid required "test" step for the final report when automated integration tests cannot simulate the specific network outage scenario. This reduces ambiguity regarding documentation of probes versus traditional test runs.
 * **Strict mypy prep:** In a fresh environment, run `make install-dev` before `mypy --install-types --non-interactive --strict` so the Home Assistant stubs are already present and strict type checking doesn't trip over missing packages.
 * **Coverage reminder:** After adjusting registry helper fallbacks, rerun `pytest --cov -q` to confirm coverage stays intact before committing.
 * **Pytest coverage guard:** `pytest -q --cov` will raise the conftest bootstrap error if the Home Assistant stubs are missing. Run `make install-dev` first so coverage runs complete without runtime import failures.
-* **Pytest-homeassistant HTTP stub:** When `pytest-homeassistant-custom-component` is installed (for example via `make install-dev` or `pip install -r custom_components/googlefindmy/requirements-dev.txt`), keep the autouse `disable_http_server` fixture in `tests/conftest.py` enabled. The plugin accesses `homeassistant.helpers.http` during startup in HA 2025.12.0; the fixture patches that helper so imports succeed under the lightweight stub environment.
+* **Pytest-homeassistant HTTP stub:** When a Home Assistant pytest plugin is installed (for example via `make install-dev` or `pip install -r custom_components/googlefindmy/requirements-dev.txt`), keep the autouse `disable_http_server` fixture in `tests/conftest.py` enabled. The plugin accesses `homeassistant.helpers.http` during startup in HA 2025.12.0; the fixture patches that helper so imports succeed under the lightweight stub environment.
 * **Import normalization:** Run `python -m ruff check --select I --fix` to auto-sort import blocks (especially in `tests/`) instead of rearranging them manually. Import coroutine annotations (for example, `Coroutine`) from `collections.abc` alongside other container ABCs to avoid duplicate-definition lint errors when `typing` re-exports overlap.
 * **Pytest log capture for citations:** Pipe full coverage runs to a log file (for example, `python -m pytest --cov -q | tee pytest-full.log`) and cite the relevant tail snippet instead of rerunning the suite when only the output is needed.
 
@@ -513,7 +516,7 @@ Use the following patterns whenever a module only exists as a `.pyi` stub or whe
 ### Cleanup shortcuts
 
 * **DocToc reinstall:** Run `make clean` to delete `.bootstrap/doctoc-preinstall.stamp` when you need to force a fresh DocToc install before rerunning `make doctoc`.
-* **Home Assistant reinstall:** After a dependency change, rerun `make install-dev`; Poetry reinstalls the changed `homeassistant`/`pytest-homeassistant-custom-component` versions from `poetry.lock`. There is no sentinel file to delete.
+* **Home Assistant reinstall:** After a dependency change, rerun `make install-dev`; `poetry sync` installs the changed `homeassistant`/`pytest-homeassistant` versions from `poetry.lock` and removes packages the lock no longer lists. There is no sentinel file to delete.
 
 ### Module invocation primer
 
@@ -656,7 +659,7 @@ The repository root is also a Home Assistant add-on repository (`repository.yaml
 * **Coverage-driven follow-up:** Treat the maintenance-run coverage data as the prioritization source for test improvements, and schedule exactly one follow-up task per cycle that targets the highest-risk coverage gap highlighted by the report so the next increment closes the most critical hole first.
 * **Error-to-test mandate:** When either I or the user encounters a defect, misbehavior, or regression during maintenance, treat it as a mandatory opportunity to extend an existing pytest or add a new one that captures the scenario before the cycle closes.
 * **Connectivity caveat:** The managed environment occasionally blocks TLS handshakes for PyPI-hosted metadata, which causes `pip-audit` (and other HTTPS-dependent checks) to fail with `SSLError: CERTIFICATE_VERIFY_FAILED`. When this happens, document the failure in the PR/testing summary, capture the offending package URL, and proceed with the remaining maintenance tasks instead of repeatedly retrying the audit.
-* **Configuration alignment:** Ensure configuration files (`pyproject.toml`, `.pre-commit-config.yaml`, `manifest.json`, requirement files) reflect the same dependency versions and document the synchronization. Ruff, codespell and bandit follow `poetry.lock`: when a dependency update raises one of them, the same PR bumps the matching `rev:` in `.pre-commit-config.yaml` and the pin in `script/local_verify.py`, and `tests/test_precommit_config_contract.py` fails until both match. Dependabot's `pre-commit` ecosystem stays disabled for these three hooks. In `.github/dependabot.yml` the three tools form the pip group `pre-commit-tools` above `python-minor`, because Dependabot puts a dependency into the first group that matches; their update therefore arrives as a PR of its own instead of turning the `python-minor` group PR red, and `tests/test_precommit_config_contract.py` fails when a tool from `LOCKED_HOOK_REPOS` falls into another group, when that group also matches other packages, or when that group sets `update-types`, `applies-to` or `dependency-type`. In the same way `homeassistant` and `pytest-homeassistant-custom-component` form the pip group `ha-test-stack` above `python-minor`, and the pins in `custom_components/googlefindmy/constraints-test-stubs.txt` follow `poetry.lock`; `tests/test_stub_constraints_contract.py` checks both and names the two replacement lines.
+* **Configuration alignment:** Ensure configuration files (`pyproject.toml`, `.pre-commit-config.yaml`, `manifest.json`, requirement files) reflect the same dependency versions and document the synchronization. Ruff, codespell and bandit follow `poetry.lock`: when a dependency update raises one of them, the same PR bumps the matching `rev:` in `.pre-commit-config.yaml` and the pin in `script/local_verify.py`, and `tests/test_precommit_config_contract.py` fails until both match. Dependabot's `pre-commit` ecosystem stays disabled for these three hooks. In `.github/dependabot.yml` the three tools form the pip group `pre-commit-tools` above `python-minor`, because Dependabot puts a dependency into the first group that matches; their update therefore arrives as a PR of its own instead of turning the `python-minor` group PR red, and `tests/test_precommit_config_contract.py` fails when a tool from `LOCKED_HOOK_REPOS` falls into another group, when that group also matches other packages, or when that group sets `update-types`, `applies-to` or `dependency-type`. In the same way `homeassistant` and `pytest-homeassistant` form the pip group `ha-test-stack` above `python-minor`, so the pair arrives in one PR; `tests/test_ha_test_stack_contract.py` checks the group and that `poetry.lock` holds a matching pair.
 * **Completion notice:** When finished, report whether another maintenance run is required (for example, due to pending upstream fixes) or maintenance mode can be closed. Capture any remaining TODOs or follow-up tasks.
 
 ### Config subentry maintenance helper
@@ -1061,13 +1064,12 @@ artifacts remain exempt when explicitly flagged by repo configuration).
   the runtime stack (for example `bandit>=1.7`, `mypy>=1.11`, `pytest>=8.3` and
   `ruff>=0.14.1` in `custom_components/googlefindmy/requirements-dev.txt`, and the
   Poetry `dev`/`test` groups in `pyproject.toml`), so they are **not** reproducibly
-  pinned either. Only a small **explicitly constrained** subset is exact-pinned and
-  must not be relaxed under the Chrome-currency rationale:
-  `custom_components/googlefindmy/requirements-dev.txt` pins `pytest-asyncio==1.4.0`,
-  and `custom_components/googlefindmy/constraints-test-stubs.txt` pins
-  `homeassistant` and `pytest-homeassistant-custom-component` to the `poetry.lock`
-  versions (`tests/test_stub_constraints_contract.py` enforces this; bump both
-  together, since each plugin release requires one exact Home Assistant release).
+  pinned either. `poetry.lock` is the one exact pin of the newest Home Assistant
+  release and its `pytest-homeassistant`, which requires exactly the release of its
+  own version (`tests/test_ha_test_stack_contract.py` checks the pair; Dependabot
+  raises both in one PR). `requirements-dev.txt` holds no exact pin for them or
+  for `pytest-asyncio`, so a pip install outside the lock and the floor job can
+  resolve their own pair.
   The `test_legacy_python` job pins its Python 3.13 axis, the declared floor,
   exactly (`homeassistant==2025.9.1` with plugin `0.13.278`) and adds the cap
   `pycares<5` (an upper bound, not an exact
@@ -1285,7 +1287,7 @@ artifacts remain exempt when explicitly flagged by repo configuration).
 * [ ] Archive extraction is traversal-safe; paths validated with `pathlib`.
 * [ ] `secrets` used for tokens; cryptography aligns with BSI TR-02102-1 guidance.
 * [ ] Logs redact tokens, PII, coordinates and class (c) identifiers (section 5) at every level, and derived identifiers (user-provided names, `entity_id`) from records that can repeat unattended at INFO and above; diagnostics redact device, canonical and EID keys through `TO_REDACT` (the instance's own `entry_id` is class (b) and stays).
-* [ ] The **whole runtime stack** uses `>=` floors (the Chrome/ChromeDriver-currency rationale is what is scoped to the browser packages, not hard pins across the stack); **most test/tooling** deps also use `>=` floors, only a constrained subset is exact-pinned (`pytest-asyncio==1.4.0`, `constraints-test-stubs.txt`); the `test` job (behind the required `CI Success` check of the `main` ruleset) enforces a **narrow** manifest CVE gate (`test_no_fixable_integration_owned_vulnerability`), the separate `pip-audit` workflow runs report-only on PRs + weekly auto-update PRs; Semgrep SAST runs on PRs only (workflow triggers on `pull_request` alone, baseline scan against the PR base, gate fails on new `ERROR`/`HIGH`/`CRITICAL` findings); CodeQL scans the full tree (PR merge ref, push to `main`, weekly) and blocks merges into `main` via the ruleset's `code_scanning` rule; not every change is human-reviewed (release-stamp/hassfest-auto-fix auto-commit); a broad full-tree CVE scan and an SBOM scan remain hardening targets.
+* [ ] The **whole runtime stack** uses `>=` floors (the Chrome/ChromeDriver-currency rationale is what is scoped to the browser packages, not hard pins across the stack); **most test/tooling** deps also use `>=` floors, only `poetry.lock` pins exactly (the Home Assistant pair included), and the floor job pins its axis; the `test` job (behind the required `CI Success` check of the `main` ruleset) enforces a **narrow** manifest CVE gate (`test_no_fixable_integration_owned_vulnerability`), the separate `pip-audit` workflow runs report-only on PRs + weekly auto-update PRs; Semgrep SAST runs on PRs only (workflow triggers on `pull_request` alone, baseline scan against the PR base, gate fails on new `ERROR`/`HIGH`/`CRITICAL` findings); CodeQL scans the full tree (PR merge ref, push to `main`, weekly) and blocks merges into `main` via the ruleset's `code_scanning` rule; not every change is human-reviewed (release-stamp/hassfest-auto-fix auto-commit); a broad full-tree CVE scan and an SBOM scan remain hardening targets.
 * [ ] Async: no loop blockers; `to_thread`/`TaskGroup`; proper cancel handling.
 * [ ] I/O optimized (batch/atomic); caches with clear TTL/invalidations.
 * [ ] HA-specific: Coordinator, injected session, `get_url`, config-flow test, Repairs/Diagnostics, HA Store.
@@ -1424,7 +1426,7 @@ Before proposing a change Codex must:
 
 #### Home Assistant regression helper
 
-* Use `make test-ha` to provision the `.venv` environment, install `custom_components/googlefindmy/requirements-dev.txt` (including `homeassistant` and `pytest-homeassistant-custom-component`), and execute the regression suite in one step.
+* Use `make test-ha` to provision the `.venv` environment, install `custom_components/googlefindmy/requirements-dev.txt` (including `homeassistant` and the Home Assistant pytest plugin for the interpreter), and execute the regression suite in one step.
 * Append custom pytest flags with `make test-ha PYTEST_ARGS="…"` when you need markers, selection filters, or verbosity tweaks without editing the recipe.
 * The `README.md` section ["Running Home Assistant integration tests locally"](#running-home-assistant-integration-tests-locally) mirrors this workflow so external contributors can follow the same command.
 
