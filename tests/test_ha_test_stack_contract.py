@@ -11,7 +11,7 @@ Dependabot PR for Home Assistant stayed red until someone updated it.
 ``custom_components/googlefindmy/requirements-dev.txt`` serves pip-based
 installs and the lock-free ``test_legacy_python`` job (Python 3.13, declared
 floor). It pins none of the stack and selects the plugin by Python version:
-``pytest-homeassistant`` from 3.14 on, the retired
+``pytest-homeassistant`` from 3.14.2 on, the retired
 ``pytest-homeassistant-custom-component`` below. The floor job adds its pins
 from a constraints file under ``$RUNNER_TEMP`` and changes no repository file.
 
@@ -133,7 +133,13 @@ def _requirements() -> list[Requirement]:
 
 @pytest.mark.parametrize(
     ("python_version", "plugin"),
-    [("3.13", LEGACY_PLUGIN), ("3.14", CURRENT_PLUGIN), ("3.15", CURRENT_PLUGIN)],
+    [
+        ("3.13.9", LEGACY_PLUGIN),
+        # pytest-homeassistant requires Python >=3.14.2 (its Requires-Python).
+        ("3.14.1", LEGACY_PLUGIN),
+        ("3.14.2", CURRENT_PLUGIN),
+        ("3.15.0", CURRENT_PLUGIN),
+    ],
 )
 def test_requirements_select_one_plugin_per_python(
     python_version: str, plugin: str
@@ -146,7 +152,12 @@ def test_requirements_select_one_plugin_per_python(
         if req.name in (CURRENT_PLUGIN, LEGACY_PLUGIN)
         and (
             req.marker is None
-            or req.marker.evaluate({"python_version": python_version})
+            or req.marker.evaluate(
+                {
+                    "python_version": python_version.rsplit(".", 1)[0],
+                    "python_full_version": python_version,
+                }
+            )
         )
     )
 
@@ -154,7 +165,9 @@ def test_requirements_select_one_plugin_per_python(
 
 
 def test_requirements_pin_nothing_of_the_stack() -> None:
-    options = [line for line in _requirement_lines() if line.startswith("-c")]
+    options = [
+        line for line in _requirement_lines() if line.startswith(("-c", "--constraint"))
+    ]
     pinned = [
         str(req)
         for req in _requirements()
@@ -195,14 +208,75 @@ def test_pyproject_sets_no_upper_bound(package: str) -> None:
     )
 
 
-def floor_job_repository_writes(workflow: dict[str, Any]) -> list[str]:
-    """Return the steps of the floor job that edit files in place."""
+#: Write targets outside the checkout: runner scratch space, step outputs, devices.
+_SCRATCH_PREFIXES = ("$RUNNER_TEMP", "${RUNNER_TEMP}", "$GITHUB_", "${GITHUB_", "/dev/")
+_ASSIGNMENT = re.compile(r"^\s*(?:export\s+|local\s+)?([A-Za-z_]\w*)=(\S+)")
+_REDIRECT = re.compile(r"(?<![<>&])>>?(?!&)\s*([^\s;|&)]+)")
+_COMMAND_SPLIT = re.compile(r"\|\|?|&&|;")
+_IN_PLACE_FLAG = re.compile(r"^(?:--in-place\S*|-[A-Za-z]*i\S*)$")
 
+
+def _repository_names() -> set[str]:
+    """Paths and bare names of the committed files a floor step could hit."""
+
+    names: set[str] = set()
+    for directory in (REPO_ROOT, REQUIREMENTS_DEV_PATH.parent, REPO_ROOT / "tests"):
+        for path in directory.iterdir():
+            if path.is_file():
+                names.add(path.name)
+                names.add(path.relative_to(REPO_ROOT).as_posix())
+    return names
+
+
+def _resolve(target: str, variables: dict[str, str]) -> str:
+    target = target.strip("\"'")
+    match = re.fullmatch(r"\$\{?([A-Za-z_]\w*)\}?", target)
+    if match and match.group(1) in variables:
+        return variables[match.group(1)].strip("\"'")
+    return target
+
+
+def _step_write_targets(script: str) -> list[str]:
+    """Files a shell step writes: in-place edits, redirections and ``tee``."""
+
+    variables: dict[str, str] = {}
+    targets: list[str] = []
+    for line in script.splitlines():
+        if line.lstrip().startswith("#"):
+            continue
+        if assignment := _ASSIGNMENT.match(line):
+            variables[assignment.group(1)] = assignment.group(2)
+        targets.extend(_REDIRECT.findall(line))
+        for command in _COMMAND_SPLIT.split(line):
+            words = command.split()
+            if not words:
+                continue
+            if words[0] == "tee":
+                targets.extend(word for word in words[1:] if not word.startswith("-"))
+            elif words[0] in ("sed", "perl") and any(
+                _IN_PLACE_FLAG.match(word) for word in words[1:]
+            ):
+                targets.append(words[-1])
+    return [_resolve(target, variables) for target in targets]
+
+
+def floor_job_repository_writes(
+    workflow: dict[str, Any], repository: set[str] | None = None
+) -> list[str]:
+    """Return ``step: target`` for every committed file the floor job writes.
+
+    Blind spot: a write from inside an interpreter (``python -c``, a script
+    file) names no target in the shell text and is not seen.
+    """
+
+    names = _repository_names() if repository is None else repository
     job = (workflow.get("jobs") or {}).get(FLOOR_JOB) or {}
     return [
-        str(step.get("name"))
+        f"{step.get('name')}: {target}"
         for step in job.get("steps") or []
-        if re.search(r"\bsed\s+(-\w*\s+)*-i", str(step.get("run", "")))
+        for target in _step_write_targets(str(step.get("run", "")))
+        if not target.startswith(_SCRATCH_PREFIXES)
+        and (target in names or target.removeprefix("./") in names)
     ]
 
 
@@ -214,20 +288,40 @@ def test_floor_job_writes_no_repository_file() -> None:
     assert floor_job_repository_writes(workflow) == []
 
 
-def test_floor_job_repository_writes_sees_sed_in_place() -> None:
-    workflow = {
-        "jobs": {
-            FLOOR_JOB: {
-                "steps": [
-                    {"name": "a", "run": "sed -i -E '/x/d' f"},
-                    {"name": "b", "run": "sed -E -i 's/a/b/' f"},
-                    {"name": "c", "run": "sed -n 1p f"},
-                ]
-            }
-        }
-    }
+_REQS = "custom_components/googlefindmy/requirements-dev.txt"
 
-    assert floor_job_repository_writes(workflow) == ["a", "b"]
+
+@pytest.mark.parametrize(
+    ("run", "expected"),
+    [
+        (f"sed -i -E '/x/d' {_REQS}", [_REQS]),
+        (f"sed -E -i 's/a/b/' {_REQS}", [_REQS]),
+        (f"sed -Ei 's/a/b/' {_REQS}", [_REQS]),
+        (f"sed --in-place 's/a/b/' {_REQS}", [_REQS]),
+        (f"perl -pi -e 's/a/b/' {_REQS}", [_REQS]),
+        (f"echo 'x==1' >> {_REQS}", [_REQS]),
+        (f'printf "x\\n" > "./{_REQS}"', [f"./{_REQS}"]),
+        ("echo x | tee -a pyproject.toml", ["pyproject.toml"]),
+        (f't="{_REQS}"\necho x >> "$t"', [_REQS]),
+        ('echo x >> "$RUNNER_TEMP/axis-constraints.txt"', []),
+        ('c="$RUNNER_TEMP/c.txt"\n: > "$c"\nprintf "a\\n" >> "$c"', []),
+        (f'sed -i "s/a/b/" "$RUNNER_TEMP/{_REQS}"', []),
+        ("pytest 2>&1 | tee pytest_legacy_output.log", []),
+        ('{ echo x; } >> "$GITHUB_STEP_SUMMARY"', []),
+        (f"sed -n 1p {_REQS} >&2", []),
+        (f"# echo x >> {_REQS}", []),
+    ],
+)
+def test_floor_job_repository_writes_sees_each_write_form(
+    run: str, expected: list[str]
+) -> None:
+    workflow = {"jobs": {FLOOR_JOB: {"steps": [{"name": "s", "run": run}]}}}
+
+    found = floor_job_repository_writes(
+        workflow, repository={_REQS, "pyproject.toml", "requirements-dev.txt"}
+    )
+
+    assert found == [f"s: {target}" for target in expected]
 
 
 def _dependabot() -> dict[str, Any]:

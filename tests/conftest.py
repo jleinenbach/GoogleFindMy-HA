@@ -477,7 +477,7 @@ _PYTEST_HOMEASSISTANT_PLUGIN_AVAILABLE = ha_plugin.AVAILABLE
 if not _PYTEST_HOMEASSISTANT_PLUGIN_AVAILABLE:
     raise RuntimeError(
         "Missing dependency: a Home Assistant pytest plugin (pytest-homeassistant on "
-        "Python 3.14 and later, pytest-homeassistant-custom-component for the declared "
+        "Python 3.14.2 and later, pytest-homeassistant-custom-component for the declared "
         "floor). Run 'make install-dev' before running the test suite."
     )
 

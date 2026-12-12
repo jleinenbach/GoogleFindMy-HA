@@ -15,9 +15,17 @@ SKIP_REFRESH=${SKIP_WHEELHOUSE_REFRESH:-0}
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 MANIFEST_FILE=${SSOT_MANIFEST:-"${SCRIPT_DIR}/ssot_wheel_manifest.txt"}
 
+# pytest-homeassistant requires Python 3.14.2 or later; older interpreters
+# (the declared floor) only have the retired custom-component plugin.
+if "${PYTHON_BIN}" -c 'import sys; sys.exit(sys.version_info < (3, 14, 2))'; then
+  HA_TEST_PLUGIN="pytest-homeassistant"
+else
+  HA_TEST_PLUGIN="pytest-homeassistant-custom-component"
+fi
+
 SSOT_REQUIREMENTS=(
   "homeassistant"
-  "pytest-homeassistant"
+  "${HA_TEST_PLUGIN}"
 )
 
 SUPPORT_PACKAGES=(

@@ -264,14 +264,16 @@ Always keep any `from __future__` imports immediately after the module docstring
     `homeassistant==2026.8.0` and `pytest-homeassistant-custom-component==0.13.354`,
     the plugin release that requires exactly `2026.8.0`; releases `0.13.349` to
     `0.13.353` require the betas `2026.8.0b0` to `2026.8.0b5` instead. Confirm
-    both pins on PyPI before committing. On Python 3.14,
+    both pins on PyPI before committing. On Python 3.14.2 and later,
     `custom_components/googlefindmy/requirements-dev.txt` selects
     `pytest-homeassistant`, which exists from Core `2026.11.0` on and requires
     exactly the release of its own version, so with a minimum below `2026.11.0`
     the install cannot resolve. The job then installs from a copy of the file
     under `$RUNNER_TEMP` whose `pytest-homeassistant` line names
     `pytest-homeassistant-custom-component` instead (never both: importing
-    `tests/helpers/ha_plugin.py` fails with both installed). From a minimum of
+    `tests/helpers/ha_plugin.py` fails with both installed). pip resolves the
+    copy's `-r requirements.txt` relative to the copy, so that line has to name
+    `$GITHUB_WORKSPACE/custom_components/googlefindmy/requirements.txt`. From a minimum of
     `2026.11.0` on, pin `pytest-homeassistant==<minimum>` and drop the retired
     plugin from the axis.
   * Raise `hacs.json`, `pyproject.toml`, the `homeassistant>=` line in
@@ -301,7 +303,7 @@ Always keep any `from __future__` imports immediately after the module docstring
   * Update every text that describes the Python 3.13 axes. Find them with
     `git grep -n -E 'test_legacy_python|3\.13'`, which also lists mentions of
     the language level that stay; among the axis texts are the CI paragraph in
-    `README.md`, the `Pinned stub constraints` bullet, the "Two separate axes"
+    `README.md`, the `One pin for the newest release` bullet, the "Two separate axes"
     note at the start of section 11, the `test_legacy_python` pin paragraph in
     section 11.2 and the matrix comment of the `test` job. The language level (`py313` for ruff and
     mypy) is a separate decision, as that section 11 note states.
@@ -490,7 +492,7 @@ Use the following patterns whenever a module only exists as a `.pyi` stub or whe
 * **Connectivity probe:** Follow the [connectivity probe](#connectivity-probe) and capture the output before running tests.
 * **Test dependency install:** Use `make install-dev` to install `homeassistant`, `pytest-homeassistant` and the remaining dev/test packages before `pytest -q`. Plan for several minutes of download time in the hosted environment because the Home Assistant wheels are large.
 * **Lint-in-test requirement:** Every testing cycle must include `python -m ruff check --fix .` so lint autofixes run alongside the rest of the suite.
-* **One pin for the newest release:** `make install-dev` resolves Home Assistant and `pytest-homeassistant` from `poetry.lock`, the only place that pins the newest release; Dependabot raises the pair (group `ha-test-stack`). `pytest-homeassistant` carries the version of the Home Assistant release it requires exactly, and `tests/test_ha_test_stack_contract.py` checks that the lock holds such a pair. `custom_components/googlefindmy/requirements-dev.txt` pins nothing for pip-based installs; it selects `pytest-homeassistant` on Python 3.14 and later and the retired `pytest-homeassistant-custom-component` below, and the `test_legacy_python` job adds its pins through a constraints file under `$RUNNER_TEMP`. `tests/helpers/ha_plugin.py` stops the run when both plugins are installed.
+* **One pin for the newest release:** `make install-dev` resolves Home Assistant and `pytest-homeassistant` from `poetry.lock`, the only place that pins the newest release; Dependabot raises the pair (group `ha-test-stack`). `pytest-homeassistant` carries the version of the Home Assistant release it requires exactly, and `tests/test_ha_test_stack_contract.py` checks that the lock holds such a pair. `custom_components/googlefindmy/requirements-dev.txt` pins nothing for pip-based installs; it selects `pytest-homeassistant` on Python 3.14.2 and later (its `Requires-Python`) and the retired `pytest-homeassistant-custom-component` below, and the `test_legacy_python` job adds its pins through a constraints file under `$RUNNER_TEMP`. `tests/helpers/ha_plugin.py` stops the run when both plugins are installed.
 * **DocToc preinstall:** Run `make bootstrap-doctoc` once per environment to install the DocToc dev dependency non-interactively (cached under `.npm-cache`); subsequent `make doctoc` calls reuse the installation to refresh the AGENTS.md table of contents.
 > **Connectivity Probes in Final Reports:** Clarify that a "connectivity probe" (manual verification of API/FCM reachability) counts as a valid required "test" step for the final report when automated integration tests cannot simulate the specific network outage scenario. This reduces ambiguity regarding documentation of probes versus traditional test runs.
 * **Strict mypy prep:** In a fresh environment, run `make install-dev` before `mypy --install-types --non-interactive --strict` so the Home Assistant stubs are already present and strict type checking doesn't trip over missing packages.
@@ -1426,7 +1428,7 @@ Before proposing a change Codex must:
 
 #### Home Assistant regression helper
 
-* Use `make test-ha` to provision the `.venv` environment, install `custom_components/googlefindmy/requirements-dev.txt` (including `homeassistant` and the Home Assistant pytest plugin for the interpreter), and execute the regression suite in one step.
+* Use `make test-ha` to run the targeted Home Assistant smoke tests and then the full suite with coverage in the Poetry environment; it installs nothing, so run `make install-dev` first.
 * Append custom pytest flags with `make test-ha PYTEST_ARGS="…"` when you need markers, selection filters, or verbosity tweaks without editing the recipe.
 * The `README.md` section ["Running Home Assistant integration tests locally"](#running-home-assistant-integration-tests-locally) mirrors this workflow so external contributors can follow the same command.
 
@@ -1476,7 +1478,7 @@ After completing each task, Codex must finish with a brief, constructive note pr
 
 ## X. PROTOCOL: Runtime API Validation (Single Source of Truth - SSoT)
 
-**Core Principle:** AI training data is inherently outdated. Test stubs (e.g., in `conftest.py` or `tests/helpers/`) may be incorrect or obsolete. The only immutable "Single Source of Truth" (SSoT) for API contracts is the **runtime behavior of the packages installed in the `.venv`** (e.g., `homeassistant`, `pytest-homeassistant-custom-component`).
+**Core Principle:** AI training data is inherently outdated. Test stubs (e.g., in `conftest.py` or `tests/helpers/`) may be incorrect or obsolete. The only immutable "Single Source of Truth" (SSoT) for API contracts is the **runtime behavior of the packages installed in the `.venv`** (e.g., `homeassistant`, `pytest-homeassistant`).
 
 **Mandate:** Runtime errors encountered during validation (`TypeError`, `AttributeError`, `ImportError`, `NotImplementedError`) that contradict the AI's internal model *must* be treated as a failure of the AI's model, not a failure of the code or environment.
 

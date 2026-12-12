@@ -40,7 +40,7 @@ def select_plugin(
     if current and legacy:
         raise BothPluginsInstalledError(
             f"Both {CURRENT} and {LEGACY} are installed. Keep exactly one: "
-            "pytest-homeassistant on Python 3.14 and later, "
+            "pytest-homeassistant on Python 3.14.2 and later, "
             "pytest-homeassistant-custom-component for the declared floor. "
             "A stale dependency cache is the usual cause; rebuild the "
             "environment with 'poetry sync --with dev,test'."

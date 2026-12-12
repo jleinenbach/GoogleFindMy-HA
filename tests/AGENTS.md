@@ -100,7 +100,7 @@ When a test module depends on the Home Assistant pytest plugin, import it
 through `tests/helpers/ha_plugin.py` (for example
 `from tests.helpers.ha_plugin import MockConfigEntry`), never by package name,
 and wrap the import in `pytest.skip(..., allow_module_level=True)` to keep
-import ordering intact. The helper picks `pytest-homeassistant` (Python 3.14
+import ordering intact. The helper picks `pytest-homeassistant` (Python 3.14.2
 and later) or the retired `pytest-homeassistant-custom-component` (declared
 floor) and refuses to import when both are installed, because pytest would
 then load two plugins with the same fixtures; `tests/test_ha_plugin_selection.py`
