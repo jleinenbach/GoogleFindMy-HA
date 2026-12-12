@@ -15,7 +15,6 @@ dependency cache), so importing this module fails instead.
 
 from __future__ import annotations
 
-import importlib
 import importlib.util
 from collections.abc import Callable
 from importlib.machinery import ModuleSpec

@@ -67,11 +67,6 @@ if [[ -f "${MANIFEST_FILE}" ]]; then
   fi
 fi
 
-# pip upgrades the packages it is given and never removes a differently named
-# one; an environment from an earlier run would keep the other plugin, and
-# tests/helpers/ha_plugin.py stops the run when both are installed.
-"${PYTHON_BIN}" -m pip uninstall --yes "${OTHER_TEST_PLUGIN}"
-
 echo "[bootstrap_ssot_cached] Installing SSoT requirements from ${WHEELHOUSE_DIR}" >&2
 "${PYTHON_BIN}" -m pip install \
   --no-index \
@@ -79,3 +74,9 @@ echo "[bootstrap_ssot_cached] Installing SSoT requirements from ${WHEELHOUSE_DIR
   --upgrade \
   "${SUPPORT_PACKAGES[@]}" \
   "${SSOT_REQUIREMENTS[@]}"
+
+# pip upgrades the packages it is given and never removes a differently named
+# one; an environment from an earlier run would keep the other plugin, and
+# tests/helpers/ha_plugin.py stops the run when both are installed. Removed only
+# after the install succeeded, so a failed install leaves the environment as it was.
+"${PYTHON_BIN}" -m pip uninstall --yes "${OTHER_TEST_PLUGIN}"
