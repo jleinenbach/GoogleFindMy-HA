@@ -84,25 +84,6 @@ def test_config_flow_import_without_gpsoauth(
         assert getattr(flow_cls, "domain", None) == DOMAIN
 
 
-def test_async_step_hub_requires_home_assistant_context() -> None:
-    """Add Hub flows invoked without Home Assistant must abort."""
-
-    async def _exercise() -> dict[str, Any]:
-        hub_flow = config_flow.ConfigFlow()
-        hub_flow.hass = object()  # type: ignore[assignment]
-        hub_flow.context = {"source": "hub"}
-        set_config_flow_unique_id(hub_flow, None)
-        hub_result = await hub_flow.async_step_hub()
-        if inspect.isawaitable(hub_result):
-            hub_result = await hub_result
-        return hub_result
-
-    hub_result = asyncio.run(_exercise())
-
-    assert hub_result["type"] == "abort"
-    assert hub_result["reason"] == "unknown"
-
-
 @pytest.mark.asyncio
 async def test_user_step_allows_additional_accounts(
     hass_executor_stub: Callable[..., SimpleNamespace],

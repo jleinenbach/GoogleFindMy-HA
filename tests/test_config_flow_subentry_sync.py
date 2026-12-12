@@ -1692,9 +1692,9 @@ async def test_a_left_alone_twin_is_not_swept_up_as_a_stale_core_group() -> None
 async def test_a_hub_losing_the_service_slot_is_not_swept_up_either() -> None:
     """The twin above is mis-keyed; this one stores the very key it loses.
 
-    A ``hub`` writes ``SERVICE_SUBENTRY_KEY`` by design
-    (``HubSubentryFlowHandler._group_key``), so beside a real service subentry
-    it is not mis-keyed at all -- and the literal-owner rank makes it the
+    A ``hub`` stores ``SERVICE_SUBENTRY_KEY`` by design (releases up to
+    ``1.7.0-3.146`` let users add one under that key), so beside a real service
+    subentry it is not mis-keyed at all -- and the literal-owner rank makes it the
     *deterministic* loser of the resolver, where taking whichever came first
     used to leave the outcome open. Classifying by stored key alone therefore
     hands it to ``async_remove_subentry``, which clears its device and entity
@@ -1981,8 +1981,9 @@ async def test_the_canonical_service_group_survives_a_hub_claiming_its_key(
 ) -> None:
     """A literal ``service`` type beats a ``hub`` that merely folds onto the key.
 
-    ``HubSubentryFlowHandler._group_key`` is ``SERVICE_SUBENTRY_KEY``, so this
-    module itself produces a ``hub`` storing the service key. With a real
+    Releases up to ``1.7.0-3.146`` let users add a hub group stored under
+    ``SERVICE_SUBENTRY_KEY``, so a ``hub`` storing the service key is a real
+    shape on older installations. With a real
     ``service`` subentry beside it, both reach the exact-match exit. Taking
     whichever came first made the outcome depend on ``entry.subentries``
     iteration order, and in one of the two orders it turned the ``AbortFlow`` of

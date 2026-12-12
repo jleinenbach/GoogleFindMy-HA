@@ -207,54 +207,21 @@
       "initiate_flow": {
         "user": "Agregar grupo de funciones del hub"
       },
-      "step": {
-        "user": {
-          "title": "Agregar grupo de funciones del hub",
-          "description": "Crea o actualiza el grupo de funciones del hub para que Home Assistant pueda exponer los servicios compartidos de esta integración."
-        },
-        "reconfigure": {
-          "title": "Actualizar grupo de funciones del hub",
-          "description": "Actualiza el grupo de funciones del hub para asegurarte de que las funciones más recientes estén disponibles."
-        }
-      },
-      "abort": {},
-      "error": {}
+      "step": {}
     },
     "service": {
       "entry_type": "Grupo de funciones del servicio",
       "initiate_flow": {
         "user": "Agregar grupo de funciones del servicio"
       },
-      "step": {
-        "user": {
-          "title": "Agregar grupo de funciones del servicio",
-          "description": "Provisiona el grupo de funciones del servicio para que Home Assistant pueda exponer diagnósticos y servicios auxiliares para esta cuenta."
-        },
-        "reconfigure": {
-          "title": "Actualizar grupo de funciones del servicio",
-          "description": "Actualiza el grupo de funciones del servicio para sincronizar diagnósticos y servicios auxiliares con la configuración más reciente."
-        }
-      },
-      "abort": {},
-      "error": {}
+      "step": {}
     },
     "tracker": {
       "entry_type": "Grupo de funciones de dispositivos",
       "initiate_flow": {
         "user": "Agregar grupo de funciones de dispositivos"
       },
-      "step": {
-        "user": {
-          "title": "Agregar grupo de funciones de dispositivos",
-          "description": "Crea el grupo de funciones de dispositivos para administrar los rastreadores de Google Find My detectados para esta cuenta."
-        },
-        "reconfigure": {
-          "title": "Actualizar grupo de funciones de dispositivos",
-          "description": "Actualiza el grupo de funciones de dispositivos para renovar la visibilidad y los metadatos de los rastreadores."
-        }
-      },
-      "abort": {},
-      "error": {}
+      "step": {}
     }
   },
   "options": {

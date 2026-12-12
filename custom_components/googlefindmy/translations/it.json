@@ -207,54 +207,21 @@
       "initiate_flow": {
         "user": "Aggiungi gruppo di funzionalità dell'hub"
       },
-      "step": {
-        "user": {
-          "title": "Aggiungi gruppo di funzionalità hub",
-          "description": "Crea o aggiorna il gruppo di funzionalità dell'hub per consentire a Home Assistant di esporre i servizi condivisi di questa integrazione."
-        },
-        "reconfigure": {
-          "title": "Aggiorna gruppo di funzionalità hub",
-          "description": "Aggiorna il gruppo di funzionalità dell'hub per rendere disponibili le funzionalità più recenti."
-        }
-      },
-      "abort": {},
-      "error": {}
+      "step": {}
     },
     "service": {
       "entry_type": "Gruppo di funzionalità del servizio",
       "initiate_flow": {
         "user": "Aggiungi gruppo di funzionalità del servizio"
       },
-      "step": {
-        "user": {
-          "title": "Aggiungi gruppo di funzionalità del servizio",
-          "description": "Prepara il gruppo di funzionalità del servizio così Home Assistant può esporre diagnostica e servizi di supporto per questo account."
-        },
-        "reconfigure": {
-          "title": "Aggiorna gruppo di funzionalità del servizio",
-          "description": "Aggiorna il gruppo di funzionalità del servizio per sincronizzare diagnostica e servizi di supporto con la configurazione più recente."
-        }
-      },
-      "abort": {},
-      "error": {}
+      "step": {}
     },
     "tracker": {
       "entry_type": "Gruppo di funzionalità dei dispositivi",
       "initiate_flow": {
         "user": "Aggiungi gruppo di funzionalità dei dispositivi"
       },
-      "step": {
-        "user": {
-          "title": "Aggiungi gruppo di funzionalità dei dispositivi",
-          "description": "Crea il gruppo di funzionalità dei dispositivi per gestire i tracker Google Find My rilevati per questo account."
-        },
-        "reconfigure": {
-          "title": "Aggiorna gruppo di funzionalità dei dispositivi",
-          "description": "Aggiorna il gruppo di funzionalità dei dispositivi per rinnovare visibilità e metadati dei tracker."
-        }
-      },
-      "abort": {},
-      "error": {}
+      "step": {}
     }
   },
   "options": {

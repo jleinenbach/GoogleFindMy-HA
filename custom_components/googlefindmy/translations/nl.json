@@ -207,54 +207,21 @@
       "initiate_flow": {
         "user": "Hub-functiegroep toevoegen"
       },
-      "step": {
-        "user": {
-          "title": "Hub-functiegroep toevoegen",
-          "description": "Maak of vernieuw de hub-functiegroep zodat Home Assistant gedeelde services voor deze integratie kan beschikbaar stellen."
-        },
-        "reconfigure": {
-          "title": "Hub-functiegroep bijwerken",
-          "description": "Vernieuw de hub-functiegroep om ervoor te zorgen dat de nieuwste functieset beschikbaar is."
-        }
-      },
-      "abort": {},
-      "error": {}
+      "step": {}
     },
     "service": {
       "entry_type": "Service-functiegroep",
       "initiate_flow": {
         "user": "Service-functiegroep toevoegen"
       },
-      "step": {
-        "user": {
-          "title": "Service-functiegroep toevoegen",
-          "description": "Voorzie de service-functiegroep zodat Home Assistant diagnostiek en hulpservices voor dit account kan beschikbaar stellen."
-        },
-        "reconfigure": {
-          "title": "Service-functiegroep bijwerken",
-          "description": "Vernieuw de service-functiegroep om diagnostiek en hulpservices te synchroniseren met de nieuwste configuratie."
-        }
-      },
-      "abort": {},
-      "error": {}
+      "step": {}
     },
     "tracker": {
       "entry_type": "Apparaat-functiegroep",
       "initiate_flow": {
         "user": "Apparaat-functiegroep toevoegen"
       },
-      "step": {
-        "user": {
-          "title": "Apparaat-functiegroep toevoegen",
-          "description": "Maak de apparaat-functiegroep aan om Google Find My-trackers te beheren die voor dit account zijn ontdekt."
-        },
-        "reconfigure": {
-          "title": "Apparaat-functiegroep bijwerken",
-          "description": "Werk de apparaat-functiegroep bij om trackerzichtbaarheid en metadata te vernieuwen."
-        }
-      },
-      "abort": {},
-      "error": {}
+      "step": {}
     }
   },
   "options": {
