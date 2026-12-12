@@ -23,7 +23,9 @@ Poetry or pip installs it.
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -216,15 +218,54 @@ _COMMAND_SPLIT = re.compile(r"\|\|?|&&|;")
 _IN_PLACE_FLAG = re.compile(r"^(?:--in-place\S*|-[A-Za-z]*i\S*)$")
 
 
-def _repository_names() -> set[str]:
-    """Paths and bare names of the committed files a floor step could hit."""
+#: Directories a floor step could write into by bare name (its working directories).
+_FLOOR_WRITE_DIRECTORIES = (
+    ".",
+    REQUIREMENTS_DEV_PATH.parent.relative_to(REPO_ROOT).as_posix(),
+    "tests",
+)
 
+
+def _git_env(root: Path) -> dict[str, str]:
+    """Environment for git in this module: no caller ``GIT_*``, no repository above ``root``.
+
+    A pre-commit hook runs pytest with ``GIT_INDEX_FILE`` set, and a temporary
+    directory may sit inside another checkout; either would point git at the
+    wrong repository.
+    """
+
+    env = {
+        key: value for key, value in os.environ.items() if not key.startswith("GIT_")
+    }
+    env["GIT_CEILING_DIRECTORIES"] = str(root.resolve().parent)
+    return env
+
+
+def _repository_names(root: Path = REPO_ROOT) -> set[str]:
+    """Paths and bare names of the committed files a floor step could hit.
+
+    The set comes from ``git ls-files``, not from the directory: the floor step
+    creates ``pytest_legacy_output.log`` before pytest starts, and a listing of
+    the checkout took that log for a committed file.
+    """
+
+    result = subprocess.run(  # noqa: S603
+        ["git", "ls-files", "-z"],  # noqa: S607
+        cwd=root,
+        env=_git_env(root),
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode == 0, (
+        f"git ls-files failed in {root} (rc={result.returncode}), so no committed "
+        f"file is known: {result.stderr.decode(errors='replace').strip()}"
+    )
     names: set[str] = set()
-    for directory in (REPO_ROOT, REQUIREMENTS_DEV_PATH.parent, REPO_ROOT / "tests"):
-        for path in directory.iterdir():
-            if path.is_file():
-                names.add(path.name)
-                names.add(path.relative_to(REPO_ROOT).as_posix())
+    for name in result.stdout.decode().split("\0"):
+        path = Path(name)
+        if name and path.parent.as_posix() in _FLOOR_WRITE_DIRECTORIES:
+            names.add(path.name)
+            names.add(path.as_posix())
     return names
 
 
@@ -286,6 +327,67 @@ def test_floor_job_writes_no_repository_file() -> None:
     workflow = yaml.safe_load(CI_PATH.read_text(encoding="utf-8"))
 
     assert floor_job_repository_writes(workflow) == []
+
+
+def test_repository_names_ignore_files_the_checkout_did_not_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A log the job creates before pytest starts is not a repository file.
+
+    The floor step pipes pytest into ``tee pytest_legacy_output.log``, so the
+    log exists in the checkout while this module runs. A listing of the
+    directory took it for a committed file and failed the job.
+    """
+
+    (tmp_path / "tests" / "deep").mkdir(parents=True)
+    (tmp_path / "pyproject.toml").write_text("", encoding="utf-8")
+    (tmp_path / "tests" / "conftest.py").write_text("", encoding="utf-8")
+    (tmp_path / "tests" / "deep" / "data.txt").write_text("", encoding="utf-8")
+    # As in a pre-commit hook: the caller's git variables point elsewhere.
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / "not-a-repository"))
+    monkeypatch.setenv("GIT_INDEX_FILE", str(tmp_path / "foreign-index"))
+    for command in (["git", "init", "-q"], ["git", "add", "-A"]):
+        subprocess.run(  # noqa: S603
+            command, cwd=tmp_path, env=_git_env(tmp_path), check=True
+        )
+    (tmp_path / "pytest_legacy_output.log").write_text("", encoding="utf-8")
+    (tmp_path / "tests" / "scratch.log").write_text("", encoding="utf-8")
+    workflow = {
+        "jobs": {
+            FLOOR_JOB: {
+                "steps": [
+                    {"name": "log", "run": "pytest | tee pytest_legacy_output.log"},
+                    {"name": "pin", "run": "echo x >> pyproject.toml"},
+                ]
+            }
+        }
+    }
+
+    names = _repository_names(tmp_path)
+
+    assert names == {"pyproject.toml", "conftest.py", "tests/conftest.py"}
+    assert floor_job_repository_writes(workflow, names) == ["pin: pyproject.toml"]
+    assert not (tmp_path / "foreign-index").exists()
+
+
+def test_repository_names_fail_loudly_outside_a_checkout(tmp_path: Path) -> None:
+    """Without git the set would be empty and every write would pass unseen.
+
+    The directory sits inside another checkout, so git must not search upwards.
+    """
+
+    subprocess.run(  # noqa: S603
+        ["git", "init", "-q"],  # noqa: S607
+        cwd=tmp_path,
+        env=_git_env(tmp_path),
+        check=True,
+    )
+    (tmp_path / "pyproject.toml").write_text("", encoding="utf-8")
+    inner = tmp_path / "inner"
+    inner.mkdir()
+
+    with pytest.raises(AssertionError, match="git ls-files failed"):
+        _repository_names(inner)
 
 
 _REQS = "custom_components/googlefindmy/requirements-dev.txt"
