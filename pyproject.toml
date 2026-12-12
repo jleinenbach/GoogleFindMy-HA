@@ -68,7 +68,6 @@ certifi = ">=2024.7.4"
 
 # Release automation
 python-semantic-release = ">=9.0.0"
-pytest-homeassistant-custom-component = "^0.13.306"
 
 [tool.poetry.group.test.dependencies]
 # Core testing framework
@@ -81,12 +80,17 @@ hypothesis = ">=6.100.0"
 # GitHub's Markdown parser, used by the DocToc pre-commit hook and its tests
 cmarkgfm = ">=2025.10.22"
 
-# Home Assistant testing - ALWAYS use latest version (no upper bound)
-# This ensures we test against the latest HA compatibility
+# Home Assistant testing - no upper bound. poetry.lock pins the newest release
+# Dependabot has raised it to (group ha-test-stack, seven-day cooldown).
+# pytest-homeassistant is Home Assistant's own test harness and carries the
+# version of the release it pins exactly, so the lock always holds a matching
+# pair. The declared floor runs on Python 3.13 with the retired
+# pytest-homeassistant-custom-component instead (test_legacy_python job in
+# .github/workflows/ci.yml).
 # NOTE: Minimum supported HA core is 2025.9.1, the empirical dependency floor
 # (see script/check_ha_compatibility.py --find-minimum). ConfigSubentryFlow first
 # shipped in 2025.8, but bundled dependencies raise the effective minimum to 2025.9.1.
-pytest-homeassistant-custom-component = ">=0.13"
+pytest-homeassistant = ">=2026.12.0"
 homeassistant = ">=2025.9.1"
 
 [build-system]
@@ -309,7 +313,10 @@ exclude = ["*.md"]
 # --dist=loadfile only takes effect with -n (pytest-xdist): each test file
 # runs on one worker, and tests/conftest.py keeps files that depend on each
 # other in one work unit (_XDIST_SHARED_FILE_SCOPES).
-addopts = ["--cov", "--cov-report=term", "--dist=loadfile"]
+# -p no:respx follows the setup of pytest-homeassistant: Home Assistant installs
+# its httpx alias before respx is imported. Tests keep using respx directly;
+# only respx's separate pytest plugin stays off.
+addopts =["--cov", "--cov-report=term", "--dist=loadfile", "-p", "no:respx"]
 testpaths = ["tests"]
 asyncio_mode = "auto"
 filterwarnings = [

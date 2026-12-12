@@ -15,9 +15,19 @@ SKIP_REFRESH=${SKIP_WHEELHOUSE_REFRESH:-0}
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 MANIFEST_FILE=${SSOT_MANIFEST:-"${SCRIPT_DIR}/ssot_wheel_manifest.txt"}
 
+# pytest-homeassistant requires Python 3.14.2 or later; older interpreters
+# (the declared floor) only have the retired custom-component plugin.
+if "${PYTHON_BIN}" -c 'import sys; sys.exit(sys.version_info < (3, 14, 2))'; then
+  HA_TEST_PLUGIN="pytest-homeassistant"
+  OTHER_TEST_PLUGIN="pytest-homeassistant-custom-component"
+else
+  HA_TEST_PLUGIN="pytest-homeassistant-custom-component"
+  OTHER_TEST_PLUGIN="pytest-homeassistant"
+fi
+
 SSOT_REQUIREMENTS=(
   "homeassistant"
-  "pytest-homeassistant-custom-component"
+  "${HA_TEST_PLUGIN}"
 )
 
 SUPPORT_PACKAGES=(
@@ -64,3 +74,9 @@ echo "[bootstrap_ssot_cached] Installing SSoT requirements from ${WHEELHOUSE_DIR
   --upgrade \
   "${SUPPORT_PACKAGES[@]}" \
   "${SSOT_REQUIREMENTS[@]}"
+
+# pip upgrades the packages it is given and never removes a differently named
+# one; an environment from an earlier run would keep the other plugin, and
+# tests/helpers/ha_plugin.py stops the run when both are installed. Removed only
+# after the install succeeded, so a failed install leaves the environment as it was.
+"${PYTHON_BIN}" -m pip uninstall --yes "${OTHER_TEST_PLUGIN}"

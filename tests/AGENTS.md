@@ -96,10 +96,15 @@ there, `ruff` reads all of it. The seven instances are `tests/fixtures/registry_
 test is read by no linter, and a typo there surfaces only as a broken child at
 run time.
 
-When a test module depends on optional plugins such as
-`pytest-homeassistant-custom-component`, wrap the import in
-`pytest.skip(..., allow_module_level=True)` to keep import ordering
-intact. The skip guard avoids littering files with inline import
+When a test module depends on the Home Assistant pytest plugin, import it
+through `tests/helpers/ha_plugin.py` (for example
+`from tests.helpers.ha_plugin import MockConfigEntry`), never by package name,
+and wrap the import in `pytest.skip(..., allow_module_level=True)` to keep
+import ordering intact. The helper picks `pytest-homeassistant` (Python 3.14.2
+and later) or the retired `pytest-homeassistant-custom-component` (declared
+floor) and refuses to import when both are installed, because pytest would
+then load two plugins with the same fixtures; `tests/test_ha_plugin_selection.py`
+pins that choice. The skip guard avoids littering files with inline import
 fallbacks and ensures `ruff` continues to enforce top-level grouping.
 
 When stubbing coordinators with asynchronous fixtures, reuse the shared
@@ -108,13 +113,14 @@ not conflict with pending tasks.
 
 Whenever the local environment installs the real `homeassistant`
 package (for example via `pip install -r custom_components/googlefindmy/requirements-dev.txt`), also
-install `pytest-homeassistant-custom-component` and run `pytest -q`.
+install the matching Home Assistant pytest plugin and run `pytest -q`;
+`requirements-dev.txt` selects it by Python version.
 The plugin ships the canonical Home Assistant stubs that our contract
 tests depend on; skipping this pairing risks exercising stale or
 partial interfaces.
 
 Expect the paired `pip install --upgrade homeassistant
-pytest-homeassistant-custom-component` command to run for roughly five
+pytest-homeassistant` command to run for roughly five
 minutes in the hosted environment. Plan regression runs and shell work
 around that window so long installs finish before invoking `pytest`.
 
@@ -220,7 +226,7 @@ full development environment.
 Always review and update this checklist whenever modifying tests,
 helpers, or fixtures. Every change must ensure the list stays current
 and accurate so contributors can rely on it when the genuine
-`homeassistant` package plus `pytest-homeassistant-custom-component`
+`homeassistant` package plus the matching Home Assistant pytest plugin
 are installed. **Review this checklist on every single change under
 `tests/` and update the entries immediately if expectations shift.**
 
@@ -469,7 +475,7 @@ methods; always re-run the relevant tests after modifying helpers to
 confirm their interfaces stay intact.
 
 Contract tests under `tests/test_entity_device_info_contract.py` expect
-`pytest-homeassistant-custom-component`'s bundled `homeassistant`
+the Home Assistant pytest plugin's bundled `homeassistant`
 stubs to be installed. Without that optional dependency, pytest will
 skip the module-level guard and report a missing `homeassistant`
 package error when the test collection runs.
@@ -512,7 +518,7 @@ When it fires, fix the cause (a missing mock, or a session patch lost because
 modules were imported again); never widen the allowed hosts.
 
 `use_real_homeassistant_modules` imports every `homeassistant.*` module again,
-which drops the session patches pytest-homeassistant-custom-component started
+which drops the session patches the Home Assistant pytest plugin started
 on the old module objects. It re-applies those that keep tests off the network
 (`_NETWORK_SESSION_PATCHES`); a new fixture that purges modules must do the
 same.
@@ -653,7 +659,7 @@ any file under `tests/`, with the same aliases as the import-time guard above;
 its docstring names the one allowed deleter and the forms it does not see.
 
 The same file also builds Home Assistant itself from a freshly imported
-`pytest_homeassistant_custom_component.common` instead of using the plugin's
+plugin `common` module (`tests.helpers.ha_plugin.COMMON`) instead of using the plugin's
 `hass` fixture. The plugin's fixture builds Home Assistant from the modules the
 plugin imported when it was loaded; after the swap the test and the freshly
 imported module use other copies, so enums differ by identity

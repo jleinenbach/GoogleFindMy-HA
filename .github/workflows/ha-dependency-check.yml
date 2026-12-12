@@ -118,7 +118,7 @@ jobs:
         id: check
         run: |
           set +e
-          # Custom integrations use pytest-homeassistant-custom-component for testing,
+          # Custom integrations test through a Home Assistant pytest plugin,
           # not homeassistant directly. Check if we have a declared minimum anyway.
           DECLARED=$(grep -oP 'homeassistant["\s]*>=\s*\K[0-9]+\.[0-9]+\.[0-9]+' pyproject.toml | head -1 || echo "")
           echo "declared_version=$DECLARED" >> "$GITHUB_OUTPUT"
@@ -130,7 +130,7 @@ jobs:
           # The installation test is what actually validates compatibility
           if [ -z "$DECLARED" ]; then
             echo "valid=informational" >> "$GITHUB_OUTPUT"
-            echo "::notice::Custom components typically use pytest-homeassistant-custom-component for HA compatibility"
+            echo "::notice::Custom components typically use a Home Assistant pytest plugin (pytest-homeassistant) for HA compatibility"
             exit 0
           else
             echo "valid=$( [ $EXIT_CODE -eq 0 ] && echo true || echo false )" >> "$GITHUB_OUTPUT"
@@ -149,13 +149,13 @@ jobs:
             if [ -n "$DECLARED" ]; then
               echo "**Declared minimum:** \`$DECLARED\` (from pyproject.toml)"
             else
-              echo "**Declared minimum:** Not specified (using pytest-homeassistant-custom-component)"
+              echo "**Declared minimum:** Not specified (using pytest-homeassistant)"
             fi
             echo ""
             if [ "$VALID" = "true" ]; then
               echo "✅ Declared minimum version satisfies all requirements"
             elif [ "$VALID" = "informational" ]; then
-              echo "ℹ️ Custom components use pytest-homeassistant-custom-component for HA compatibility testing"
+              echo "ℹ️ Custom components use a Home Assistant pytest plugin (pytest-homeassistant) for HA compatibility testing"
               echo ""
               echo "The installation test validates actual compatibility with Home Assistant."
             else
