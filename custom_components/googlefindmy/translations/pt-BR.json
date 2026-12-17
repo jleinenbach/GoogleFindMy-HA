@@ -92,6 +92,30 @@
           "auth_method": "Método de autenticação"
         }
       },
+      "login_app": {
+        "title": "Entrar com o Google",
+        "description": "O Home Assistant instala o app {app}, abre o login do Google em uma nova aba e importa o resultado. Na primeira vez, são baixados cerca de 270 MB e é necessário cerca de 1 GB de espaço em disco.\n\nO Google pede para você entrar e, em seguida, o bloqueio de tela do seu telefone Android, que libera a chave que descriptografa as localizações.\n\n**Funcionam:** a senha, tocar em Sim no telefone e códigos de um app, de um SMS ou de uma lista impressa.\n**Não funcionam:** chaves de acesso e chaves de segurança. Escolha **Tentar de outro jeito** na página do Google quando ela pedir uma. Uma conta que não permite outra opção, como as do Programa Proteção Avançada do Google, não consegue entrar aqui.",
+        "data": {
+          "remove_app": "Remover o app depois"
+        },
+        "data_description": {
+          "remove_app": "O app só é necessário para entrar. Desative esta opção se você for adicionar outra conta em seguida."
+        }
+      },
+      "login_app_sign_in": {
+        "title": "Entre no Google",
+        "description": "O login do Google abre em uma nova aba. Se não abrir ou se você a fechou, [abra aqui]({url}). Deixe esta janela aberta: ela continua sozinha depois que você entrar."
+      },
+      "login_app_resume": {
+        "title": "Concluir a configuração",
+        "description": "Você já entrou no Google como {email}, mas a configuração não foi concluída.\n\nContinue agora sem entrar de novo.",
+        "data": {
+          "use_sign_in": "Continuar com este login"
+        },
+        "data_description": {
+          "use_sign_in": "Desative para entrar de novo ou usar outra conta."
+        }
+      },
       "found_local_bundle": {
         "title": "Credenciais existentes encontradas",
         "description": "Já existe um arquivo de credenciais para {email} neste sistema:\n\n`{bundle_path}` (escrito pela última vez há {bundle_age})\n\nImporte-o agora para concluir a configuração sem fazer login no Google de novo.",
@@ -176,7 +200,13 @@
       "choose_one": "Forneça exatamente um método de credencial.",
       "required": "Este campo é obrigatório.",
       "unknown": "Ocorreu um erro inesperado.",
-      "email_mismatch": "As credenciais fornecidas pertencem a uma conta Google diferente. "
+      "email_mismatch": "As credenciais fornecidas pertencem a uma conta Google diferente. ",
+      "login_app_install_failed": "Não foi possível instalar o app. O motivo está no log do Home Assistant.",
+      "login_app_start_failed": "Não foi possível iniciar o app. O motivo está no log do Home Assistant.",
+      "login_app_outdated": "O app instalado é antigo demais e não há uma versão mais nova. Atualize ou desinstale o app e tente novamente.",
+      "login_app_incomplete": "O login terminou antes de ser concluído. Tente novamente e continue até a página informar que você entrou.",
+      "login_app_no_url": "O Home Assistant não sabe o próprio endereço. Defina-o em Configurações → Sistema → Rede.",
+      "login_app_low_memory": "Só há {available_memory} MB de memória livre, e o login precisa de cerca de {needed_memory} MB. O Home Assistant pode ficar lento ou parar de responder. Pare outros apps primeiro ou envie de novo para tentar mesmo assim."
     },
     "abort": {
       "already_configured": "O Google Encontrar Meu Dispositivo já está configurado.",
@@ -198,7 +228,9 @@
       "discovery_secrets_update": "Novas credenciais detectadas para {email}",
       "automatic_polling_notice_title": "Pesquisa automática de localização ativada para {device}",
       "automatic_polling_notice_phone": "Pela conta do Google vinculada, este telefone só pode ser encontrado localizando-o novamente. A cada vez, o próprio telefone mostra uma mensagem de que foi encontrado, tanto nas pesquisas automáticas quanto com “Localize agora”. Enquanto a pesquisa automática de localização estiver ativada, essa mensagem vai, por isso, aparecer regularmente no telefone. Se você não quiser isso, desative-a novamente; “Localize agora” continua disponível.",
-      "automatic_polling_notice_tracker": "Os rastreadores servem para ajudar a encontrar objetos perdidos, e não para seguir pessoas em segredo. O Google e a Apple protegem contra isso com alertas de rastreadores desconhecidos: se um rastreador se move por um tempo com outra pessoa sem o seu dono, o telefone dessa pessoa a avisa, e o rastreador pode tocar um som. Para proteger contra abusos, o Google analisa, entre outras coisas, quando você consulta a localização dos seus objetos. Não se sabe se pesquisas automáticas frequentes acionam esse tipo de alerta; não dá para descartar, mesmo que o objeto não esteja perdido. Consulte a localização apenas com a frequência de que você realmente precisa e localize somente os seus próprios objetos. Você pode desativar novamente a pesquisa automática de localização a qualquer momento."
+      "automatic_polling_notice_tracker": "Os rastreadores servem para ajudar a encontrar objetos perdidos, e não para seguir pessoas em segredo. O Google e a Apple protegem contra isso com alertas de rastreadores desconhecidos: se um rastreador se move por um tempo com outra pessoa sem o seu dono, o telefone dessa pessoa a avisa, e o rastreador pode tocar um som. Para proteger contra abusos, o Google analisa, entre outras coisas, quando você consulta a localização dos seus objetos. Não se sabe se pesquisas automáticas frequentes acionam esse tipo de alerta; não dá para descartar, mesmo que o objeto não esteja perdido. Consulte a localização apenas com a frequência de que você realmente precisa e localize somente os seus próprios objetos. Você pode desativar novamente a pesquisa automática de localização a qualquer momento.",
+      "login_app_install": "Instalando {app}. Isso pode levar alguns minutos.",
+      "login_app_start": "Iniciando {app}."
     }
   },
   "config_subentries": {

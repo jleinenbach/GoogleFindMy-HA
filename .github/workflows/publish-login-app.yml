@@ -1,0 +1,85 @@
+# Builds the login app (googlefindmy_login/) for both architectures and runs a
+# whole sign-in against a stand-in for Google inside each image. On main it then
+# publishes the version named in config.yaml under the image named there; pull
+# requests and forks only build. A published version is never replaced.
+name: Publish login app
+
+on:
+  pull_request:
+    paths: ["googlefindmy_login/**", "script/try_login_app.py", "tests/test_login_app_browser.py", ".github/workflows/publish-login-app.yml"]
+  push:
+    branches: [main]
+    paths: ["googlefindmy_login/**", ".github/workflows/publish-login-app.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-latest}
+          - {arch: aarch64, runner: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - name: Build
+        id: build
+        run: |
+          version=$(sed -n 's/^version: "\(.*\)"$/\1/p' googlefindmy_login/config.yaml)
+          image=$(sed -n 's/^image: //p' googlefindmy_login/config.yaml)
+          docker build --pull -t "$image:$version-${{ matrix.arch }}" \
+            --label io.hass.type=app --label io.hass.arch=${{ matrix.arch }} \
+            --label io.hass.version="$version" \
+            --label org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }} \
+            googlefindmy_login
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Whole sign-in inside the image
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" \
+            "${{ steps.build.outputs.image }}:${{ steps.build.outputs.version }}-${{ matrix.arch }}" \
+            python3 /repo/script/try_login_app.py
+      - name: Publish
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && startsWith(steps.build.outputs.image, format('ghcr.io/{0}/', github.repository_owner))
+        env:
+          IMAGE: ${{ steps.build.outputs.image }}
+          VERSION: ${{ steps.build.outputs.version }}
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          if docker manifest inspect "$IMAGE:$VERSION" >/dev/null 2>&1; then
+            echo "::error::$VERSION is already published; raise the version"; exit 1
+          fi
+          docker push "$IMAGE:$VERSION-${{ matrix.arch }}"
+  publish:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - name: Publish both architectures under one version
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^version: "\(.*\)"$/\1/p' googlefindmy_login/config.yaml)
+          image=$(sed -n 's/^image: //p' googlefindmy_login/config.yaml)
+          case "$image" in
+            "ghcr.io/$GITHUB_REPOSITORY_OWNER/"*) ;;
+            *) echo "$image is published by another repository"; exit 0 ;;
+          esac
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools create -t "$image:$version" "$image:$version-amd64" "$image:$version-aarch64"
+          docker buildx imagetools inspect "$image:$version"

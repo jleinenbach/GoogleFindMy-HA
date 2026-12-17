@@ -92,6 +92,30 @@
           "auth_method": "Método de autenticación"
         }
       },
+      "login_app": {
+        "title": "Iniciar sesión con Google",
+        "description": "Home Assistant instala la aplicación {app}, abre el inicio de sesión de Google en una pestaña nueva e importa el resultado. La primera vez se descargan unos 270 MB y se necesita alrededor de 1 GB de espacio en disco.\n\nGoogle te pide iniciar sesión y después el bloqueo de pantalla de tu teléfono Android, que libera la clave que descifra las ubicaciones.\n\n**Funciona:** la contraseña, pulsar Sí en el teléfono y los códigos de una aplicación, de un SMS o de una lista impresa.\n**No funciona:** las llaves de acceso y las llaves de seguridad. Elige **Probar otro método** en la página de Google cuando te pida una. Una cuenta que no permita otra cosa, como las del Programa de Protección Avanzada de Google, no puede iniciar sesión aquí.",
+        "data": {
+          "remove_app": "Eliminar la aplicación después"
+        },
+        "data_description": {
+          "remove_app": "La aplicación solo se necesita para iniciar sesión. Desactívalo si vas a añadir otra cuenta."
+        }
+      },
+      "login_app_sign_in": {
+        "title": "Inicia sesión en Google",
+        "description": "El inicio de sesión de Google se abre en una pestaña nueva. Si no se abre o si la has cerrado, [ábrelo aquí]({url}). Deja esta ventana abierta: continúa sola cuando hayas iniciado sesión."
+      },
+      "login_app_resume": {
+        "title": "Terminar la configuración",
+        "description": "Ya has iniciado sesión en Google como {email}, pero la configuración no se terminó.\n\nContinúa ahora sin volver a iniciar sesión.",
+        "data": {
+          "use_sign_in": "Continuar con este inicio de sesión"
+        },
+        "data_description": {
+          "use_sign_in": "Desactívalo para iniciar sesión de nuevo o usar otra cuenta."
+        }
+      },
       "found_local_bundle": {
         "title": "Se encontraron credenciales existentes",
         "description": "Ya hay un archivo de credenciales para {email} en este sistema:\n\n`{bundle_path}` (escrito por última vez hace {bundle_age})\n\nImpórtalo ahora para terminar la configuración sin volver a iniciar sesión en Google.",
@@ -176,7 +200,13 @@
       "choose_one": "Proporciona exactamente un método de credenciales.",
       "required": "Este campo es obligatorio.",
       "unknown": "Error inesperado.",
-      "email_mismatch": "Las credenciales proporcionadas pertenecen a otra cuenta de Google. Para añadir esa cuenta, crea una integración nueva; la reautenticación no puede cambiar la cuenta de esta entrada."
+      "email_mismatch": "Las credenciales proporcionadas pertenecen a otra cuenta de Google. Para añadir esa cuenta, crea una integración nueva; la reautenticación no puede cambiar la cuenta de esta entrada.",
+      "login_app_install_failed": "No se pudo instalar la aplicación. El motivo está en el registro de Home Assistant.",
+      "login_app_start_failed": "No se pudo iniciar la aplicación. El motivo está en el registro de Home Assistant.",
+      "login_app_outdated": "La aplicación instalada es demasiado antigua y no hay ninguna versión más reciente. Actualízala o desinstálala e inténtalo de nuevo.",
+      "login_app_incomplete": "El inicio de sesión terminó antes de completarse. Inténtalo de nuevo y sigue hasta que la página diga que has iniciado sesión.",
+      "login_app_no_url": "Home Assistant no conoce su propia dirección. Configúrala en Ajustes → Sistema → Red.",
+      "login_app_low_memory": "Solo hay {available_memory} MB de memoria libres y el inicio de sesión necesita unos {needed_memory} MB. Home Assistant podría ir lento o dejar de responder. Detén antes otras aplicaciones o vuelve a enviar el formulario para intentarlo de todos modos."
     },
     "abort": {
       "already_configured": "Google Find My Device ya está configurado.",
@@ -198,7 +228,9 @@
       "discovery_secrets_update": "Se detectaron nuevas credenciales para {email}",
       "automatic_polling_notice_title": "Sondeo automático de ubicación activado para {device}",
       "automatic_polling_notice_phone": "A través de la cuenta de Google vinculada, este teléfono solo se puede encontrar localizándolo de nuevo. Cada vez, el propio teléfono muestra un mensaje de que ha sido encontrado, tanto en los sondeos automáticos como con «Localizar ahora». Mientras el sondeo automático de ubicación esté activado, ese mensaje aparecerá por tanto con regularidad en el teléfono. Si no lo quieres, vuelve a desactivarlo; «Localizar ahora» sigue disponible.",
-      "automatic_polling_notice_tracker": "Los rastreadores sirven para encontrar objetos perdidos, no para seguir a personas en secreto. Google y Apple protegen contra ello con alertas de rastreadores desconocidos: si un rastreador se mueve durante un tiempo con otra persona sin su propietario, el teléfono de esa persona le avisa, y el rastreador puede reproducir un sonido. Para proteger contra el uso indebido, Google evalúa, entre otras cosas, cuándo consultas la ubicación de tus objetos. No se sabe si los sondeos automáticos frecuentes activan una alerta de este tipo; no se puede descartar, aunque el objeto no esté perdido. Consulta solo con la frecuencia que realmente necesites y localiza solo tus propios objetos. Puedes volver a desactivar el sondeo automático de ubicación en cualquier momento."
+      "automatic_polling_notice_tracker": "Los rastreadores sirven para encontrar objetos perdidos, no para seguir a personas en secreto. Google y Apple protegen contra ello con alertas de rastreadores desconocidos: si un rastreador se mueve durante un tiempo con otra persona sin su propietario, el teléfono de esa persona le avisa, y el rastreador puede reproducir un sonido. Para proteger contra el uso indebido, Google evalúa, entre otras cosas, cuándo consultas la ubicación de tus objetos. No se sabe si los sondeos automáticos frecuentes activan una alerta de este tipo; no se puede descartar, aunque el objeto no esté perdido. Consulta solo con la frecuencia que realmente necesites y localiza solo tus propios objetos. Puedes volver a desactivar el sondeo automático de ubicación en cualquier momento.",
+      "login_app_install": "Instalando {app}. Puede tardar unos minutos.",
+      "login_app_start": "Iniciando {app}."
     }
   },
   "config_subentries": {

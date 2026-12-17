@@ -92,6 +92,30 @@
           "auth_method": "Anmeldemethode"
         }
       },
+      "login_app": {
+        "title": "Mit Google anmelden",
+        "description": "Home Assistant installiert die App {app}, öffnet die Google-Anmeldung in einem neuen Tab und übernimmt das Ergebnis. Beim ersten Mal werden etwa 270 MB heruntergeladen; dafür wird etwa 1 GB Speicherplatz gebraucht.\n\nGoogle fragt nach der Anmeldung und danach nach der Displaysperre deines Android-Telefons; sie gibt den Schlüssel frei, der Standorte entschlüsselt.\n\n**Das geht:** Passwort, Tippen auf „Ja“ am Telefon sowie Codes aus einer App, per SMS oder von einer ausgedruckten Liste.\n**Das geht nicht:** Passkeys und Sicherheitsschlüssel. Wähle auf der Google-Seite **Andere Option wählen**, wenn danach gefragt wird. Ein Konto, das nichts anderes zulässt, etwa im erweiterten Sicherheitsprogramm von Google, kann sich hier nicht anmelden.",
+        "data": {
+          "remove_app": "App danach entfernen"
+        },
+        "data_description": {
+          "remove_app": "Die App wird nur für die Anmeldung gebraucht. Schalte dies aus, wenn du gleich noch ein Konto hinzufügen möchtest."
+        }
+      },
+      "login_app_sign_in": {
+        "title": "Bei Google anmelden",
+        "description": "Die Google-Anmeldung öffnet sich in einem neuen Tab. Falls nicht oder falls du ihn geschlossen hast, [öffne sie hier]({url}). Lass dieses Fenster offen: Es geht von selbst weiter, sobald du angemeldet bist."
+      },
+      "login_app_resume": {
+        "title": "Einrichtung abschließen",
+        "description": "Du hast dich bereits als {email} bei Google angemeldet, aber die Einrichtung wurde nicht abgeschlossen.\n\nMach jetzt ohne erneute Anmeldung weiter.",
+        "data": {
+          "use_sign_in": "Mit dieser Anmeldung fortfahren"
+        },
+        "data_description": {
+          "use_sign_in": "Schalte das aus, um dich neu anzumelden oder ein anderes Konto zu verwenden."
+        }
+      },
       "found_local_bundle": {
         "title": "Vorhandene Zugangsdaten gefunden",
         "description": "Auf diesem System liegt bereits eine Zugangsdaten-Datei für {email}:\n\n`{bundle_path}` (zuletzt geschrieben vor {bundle_age})\n\nImportiere sie jetzt, um die Einrichtung ohne erneute Google-Anmeldung abzuschließen.",
@@ -176,7 +200,13 @@
       "choose_one": "Bitte gib genau eine Anmeldemethode an.",
       "required": "Dieses Feld ist erforderlich.",
       "unknown": "Unerwarteter Fehler.",
-      "email_mismatch": "Die bereitgestellten Anmeldedaten gehören zu einem anderen Google-Konto. Um dieses Konto hinzuzufügen, erstelle eine neue Integration; eine erneute Authentifizierung kann das Konto für diesen Eintrag nicht ändern."
+      "email_mismatch": "Die bereitgestellten Anmeldedaten gehören zu einem anderen Google-Konto. Um dieses Konto hinzuzufügen, erstelle eine neue Integration; eine erneute Authentifizierung kann das Konto für diesen Eintrag nicht ändern.",
+      "login_app_install_failed": "Die App konnte nicht installiert werden. Der Grund steht im Home-Assistant-Protokoll.",
+      "login_app_start_failed": "Die App konnte nicht gestartet werden. Der Grund steht im Home-Assistant-Protokoll.",
+      "login_app_outdated": "Die installierte App ist zu alt dafür, und es gibt keine neuere Version. Aktualisiere oder deinstalliere sie und versuche es erneut.",
+      "login_app_incomplete": "Die Anmeldung endete, bevor sie vollständig war. Versuche es erneut und fahre fort, bis die Seite meldet, dass du angemeldet bist.",
+      "login_app_no_url": "Home Assistant kennt seine eigene Adresse nicht. Lege sie unter Einstellungen → System → Netzwerk fest.",
+      "login_app_low_memory": "Nur {available_memory} MB Arbeitsspeicher sind frei, die Anmeldung braucht etwa {needed_memory} MB. Home Assistant könnte langsam werden oder nicht mehr reagieren. Beende zuerst andere Apps, oder sende das Formular erneut ab, um es trotzdem zu versuchen."
     },
     "abort": {
       "already_configured": "Google Find My Device ist bereits konfiguriert.",
@@ -198,7 +228,9 @@
       "discovery_secrets_update": "Neue Anmeldedaten für {email} erkannt",
       "automatic_polling_notice_title": "Automatische Standortabfragen für {device} eingeschaltet",
       "automatic_polling_notice_phone": "Über das verbundene Google-Konto lässt sich dieses Telefon nur finden, indem es neu geortet wird. Dabei zeigt es jedes Mal „Gerät gefunden“ von „Mein Gerät finden“ an, bei den automatischen Abfragen genauso wie bei „Jetzt orten“. Solange die automatischen Abfragen eingeschaltet sind, erscheint „Gerät gefunden“ deshalb regelmäßig auf dem Telefon. Willst du das nicht, schalte sie wieder aus; „Jetzt orten“ bleibt möglich.",
-      "automatic_polling_notice_tracker": "Tracker sollen helfen, verlorene Gegenstände wiederzufinden, und nicht dazu dienen, Personen heimlich zu verfolgen. Dagegen schützen Google und Apple mit Warnungen vor unbekannten Trackern: Bewegt sich ein Tracker eine Weile ohne seinen Besitzer mit einer anderen Person, warnt deren Telefon, und der Tracker kann einen Ton abspielen. Google wertet zum Schutz vor Missbrauch unter anderem aus, wann du den Standort deiner Gegenstände abfragst. Ob häufige automatische Abfragen dabei eine solche Warnung auslösen, ist nicht bekannt; ausschließen lässt es sich nicht, auch wenn der Gegenstand nicht verloren ist. Frag nur so oft ab, wie du es wirklich brauchst, und orte nur deine eigenen Gegenstände. Du kannst die automatischen Abfragen jederzeit wieder ausschalten."
+      "automatic_polling_notice_tracker": "Tracker sollen helfen, verlorene Gegenstände wiederzufinden, und nicht dazu dienen, Personen heimlich zu verfolgen. Dagegen schützen Google und Apple mit Warnungen vor unbekannten Trackern: Bewegt sich ein Tracker eine Weile ohne seinen Besitzer mit einer anderen Person, warnt deren Telefon, und der Tracker kann einen Ton abspielen. Google wertet zum Schutz vor Missbrauch unter anderem aus, wann du den Standort deiner Gegenstände abfragst. Ob häufige automatische Abfragen dabei eine solche Warnung auslösen, ist nicht bekannt; ausschließen lässt es sich nicht, auch wenn der Gegenstand nicht verloren ist. Frag nur so oft ab, wie du es wirklich brauchst, und orte nur deine eigenen Gegenstände. Du kannst die automatischen Abfragen jederzeit wieder ausschalten.",
+      "login_app_install": "{app} wird installiert. Das kann einige Minuten dauern.",
+      "login_app_start": "{app} wird gestartet."
     }
   },
   "config_subentries": {

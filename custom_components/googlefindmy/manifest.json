@@ -3,6 +3,7 @@
   "name": "Google Find My Device",
   "after_dependencies": [
     "bluetooth",
+    "hassio",
     "recorder",
     "zone"
   ],

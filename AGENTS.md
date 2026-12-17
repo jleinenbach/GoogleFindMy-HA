@@ -647,12 +647,11 @@ Run `poetry lock` to fix the lock file.
 
 ## Home Assistant add-on (`googlefindmy_login/`)
 
-The repository root is also a Home Assistant add-on repository (`repository.yaml`) with one add-on, `googlefindmy_login/`. It is a thin wrapper around `custom_components/googlefindmy/docker-login/` for Home Assistant OS and Supervised installations, where no Docker CLI is at hand. The Supervisor builds the image locally from `googlefindmy_login/Dockerfile`; nothing is published.
+The repository root is also a Home Assistant add-on repository (`repository.yaml`) with one add-on ("app"), `googlefindmy_login/`: one Chromium without a screen, driven by `app/login.py` and shown on its own page through ingress. `custom_components/googlefindmy/login_app.py` installs, opens and removes it from the config flow. It shares no code with `docker-login/`.
 
-* **Mirror:** `googlefindmy_login/requirements.txt` is a byte-identical copy of `custom_components/googlefindmy/requirements.txt`, and the add-on `Dockerfile` repeats the build steps of `docker-login/Dockerfile`. After a change to either source, copy it again; `tests/test_addon_login_static.py` fails until both match.
-* **Version pin:** The same test pairs the add-on `version` with a SHA-256 digest of the build inputs (`Dockerfile`, `run.sh`, `requirements.txt`, `config.yaml` without its `version:` line). Without a new version the Supervisor offers no update, so a changed input under the old version never reaches an installed add-on. The maintainer assigns the version; the test prints the digest to pair with it.
-* **Scripts load at run time:** `run.sh` copies the installed integration to `/app/gfmy` and runs its `docker-login/entrypoint.sh` and `start-novnc.sh`. Login logic (noVNC hardening, password, TLS, signal relay) belongs in `docker-login/`, never in `run.sh`; `tests/test_addon_login_run_sh.py` checks that and that every variable `run.sh` exports is read by the integration.
-* **Build check:** `.github/workflows/addon-build.yml` builds both architectures and runs a start smoke test; `tests/test_addon_build_workflow.py` pins its shape.
+* **Published image:** `.github/workflows/publish-login-app.yml` builds both architectures, runs a whole sign-in against a stand-in for Google inside each image (`script/try_login_app.py`) and, on `main` only, publishes the version named in `config.yaml`. A published version is never replaced: raise the version with every change to `googlefindmy_login/`.
+* **Nothing secret is logged:** no token, key, address or typed text, and no exception text that could hold one.
+* **Stand-in:** `tests/test_login_app_browser.py` plays Google and the user. A difference from the real pages belongs there first, then in the app.
 
 ## Maintenance mode
 
@@ -1120,8 +1119,8 @@ artifacts remain exempt when explicitly flagged by repo configuration).
     hassfest (auto-fix), Semantic PR, the Home Assistant Dependency
     Compatibility Check
     (`.github/workflows/ha-dependency-check.yml`, which installs
-    `homeassistant` on every pull request) and Add-on build
-    (`addon-build.yml`, path-filtered, build only, never pushes). `tests/test_ci_approval_gate.py`
+    `homeassistant` on every pull request) and Publish login app
+    (`publish-login-app.yml`, path-filtered; a pull request only builds). `tests/test_ci_approval_gate.py`
     locks the shape of `ci.yml`.
     `tests/test_guard_workflow_environments.py` pins every `environment:` in
     `.github/workflows/` to an English allowlist; a new name is added there

@@ -92,6 +92,30 @@
           "auth_method": "Aanmeldingsmethode"
         }
       },
+      "login_app": {
+        "title": "Inloggen met Google",
+        "description": "Home Assistant installeert de app {app}, opent de Google-login in een nieuw tabblad en importeert het resultaat. De eerste keer wordt ongeveer 270 MB gedownload en is er ongeveer 1 GB schijfruimte nodig.\n\nGoogle vraagt om in te loggen en daarna om de schermvergrendeling van je Android-telefoon; die geeft de sleutel vrij die locaties ontsleutelt.\n\n**Dit werkt:** je wachtwoord, op Ja tikken op je telefoon, en codes uit een app, een sms of een geprinte lijst.\n**Dit werkt niet:** passkeys en beveiligingssleutels. Kies **Probeer een andere manier** op de pagina van Google als daarom wordt gevraagd. Een account dat niets anders toestaat, zoals in het programma Geavanceerde beveiliging van Google, kan hier niet inloggen.",
+        "data": {
+          "remove_app": "App daarna verwijderen"
+        },
+        "data_description": {
+          "remove_app": "De app is alleen nodig om in te loggen. Zet dit uit als je zo nog een account gaat toevoegen."
+        }
+      },
+      "login_app_sign_in": {
+        "title": "Log in bij Google",
+        "description": "De Google-login opent in een nieuw tabblad. Gebeurt dat niet of heb je het gesloten, [open die dan hier]({url}). Laat dit venster open: het gaat vanzelf verder zodra je bent ingelogd."
+      },
+      "login_app_resume": {
+        "title": "Installatie afronden",
+        "description": "Je bent al bij Google ingelogd als {email}, maar de installatie is niet afgerond.\n\nGa nu verder zonder opnieuw in te loggen.",
+        "data": {
+          "use_sign_in": "Doorgaan met deze login"
+        },
+        "data_description": {
+          "use_sign_in": "Zet dit uit om opnieuw in te loggen of een ander account te gebruiken."
+        }
+      },
       "found_local_bundle": {
         "title": "Bestaande inloggegevens gevonden",
         "description": "Er staat al een bestand met inloggegevens voor {email} op dit systeem:\n\n`{bundle_path}` (laatst geschreven {bundle_age} geleden)\n\nImporteer het nu om de installatie af te ronden zonder opnieuw bij Google aan te melden.",
@@ -176,7 +200,13 @@
       "choose_one": "Geef precies één inlogmethode op.",
       "required": "Dit veld is verplicht.",
       "unknown": "Er is een onverwachte fout opgetreden.",
-      "email_mismatch": "De opgegeven inloggegevens behoren tot een ander Google-account. Om dat account toe te voegen, maak een nieuwe integratie aan; herauthenticatie kan het account voor dit item niet wijzigen."
+      "email_mismatch": "De opgegeven inloggegevens behoren tot een ander Google-account. Om dat account toe te voegen, maak een nieuwe integratie aan; herauthenticatie kan het account voor dit item niet wijzigen.",
+      "login_app_install_failed": "De app kon niet worden geïnstalleerd. De reden staat in het logboek van Home Assistant.",
+      "login_app_start_failed": "De app kon niet worden gestart. De reden staat in het logboek van Home Assistant.",
+      "login_app_outdated": "De geïnstalleerde app is hiervoor te oud en er is geen nieuwere versie. Werk de app bij of verwijder die en probeer het opnieuw.",
+      "login_app_incomplete": "Het inloggen stopte voordat het klaar was. Probeer het opnieuw en ga door tot de pagina meldt dat je bent ingelogd.",
+      "login_app_no_url": "Home Assistant kent zijn eigen adres niet. Stel het in via Instellingen → Systeem → Netwerk.",
+      "login_app_low_memory": "Er is maar {available_memory} MB geheugen vrij en inloggen heeft ongeveer {needed_memory} MB nodig. Home Assistant kan traag worden of niet meer reageren. Stop eerst andere apps, of verstuur opnieuw om het toch te proberen."
     },
     "abort": {
       "already_configured": "Google Find My Device is al geconfigureerd.",
@@ -198,7 +228,9 @@
       "discovery_secrets_update": "Nieuwe inloggegevens gedetecteerd voor {email}",
       "automatic_polling_notice_title": "Automatische locatie-polling ingeschakeld voor {device}",
       "automatic_polling_notice_phone": "Via het gekoppelde Google-account kan deze telefoon alleen worden gevonden door hem opnieuw te lokaliseren. Elke keer toont de telefoon zelf een melding dat hij is gevonden, bij de automatische polling net zo goed als bij \"Nu lokaliseren\". Zolang automatische locatie-polling is ingeschakeld, verschijnt die melding daarom regelmatig op de telefoon. Wil je dat niet, schakel het dan weer uit; \"Nu lokaliseren\" blijft mogelijk.",
-      "automatic_polling_notice_tracker": "Trackers zijn bedoeld om verloren voorwerpen terug te vinden, niet om mensen heimelijk te volgen. Google en Apple beschermen hiertegen met waarschuwingen voor onbekende trackers: beweegt een tracker zich een tijdje zonder zijn eigenaar met een andere persoon mee, dan waarschuwt de telefoon van die persoon, en de tracker kan een geluid afspelen. Ter bescherming tegen misbruik kijkt Google onder meer naar wanneer je de locatie van je voorwerpen opvraagt. Of frequente automatische polling zo'n waarschuwing activeert, is niet bekend; uitsluiten kan niet, ook als het voorwerp niet verloren is. Vraag de locatie alleen zo vaak op als je echt nodig hebt, en lokaliseer alleen je eigen voorwerpen. Je kunt automatische locatie-polling op elk moment weer uitschakelen."
+      "automatic_polling_notice_tracker": "Trackers zijn bedoeld om verloren voorwerpen terug te vinden, niet om mensen heimelijk te volgen. Google en Apple beschermen hiertegen met waarschuwingen voor onbekende trackers: beweegt een tracker zich een tijdje zonder zijn eigenaar met een andere persoon mee, dan waarschuwt de telefoon van die persoon, en de tracker kan een geluid afspelen. Ter bescherming tegen misbruik kijkt Google onder meer naar wanneer je de locatie van je voorwerpen opvraagt. Of frequente automatische polling zo'n waarschuwing activeert, is niet bekend; uitsluiten kan niet, ook als het voorwerp niet verloren is. Vraag de locatie alleen zo vaak op als je echt nodig hebt, en lokaliseer alleen je eigen voorwerpen. Je kunt automatische locatie-polling op elk moment weer uitschakelen.",
+      "login_app_install": "{app} wordt geïnstalleerd. Dit kan een paar minuten duren.",
+      "login_app_start": "{app} wordt gestart."
     }
   },
   "config_subentries": {
