@@ -21,4 +21,9 @@ FROM scratch
 COPY --from=build / /
 COPY app/ /app/
 ENV PYTHONUNBUFFERED=1
+# No USER on purpose. Home Assistant's /share belongs to root, and login.py writes
+# the result there. That one small program is all that keeps root's rights, and
+# only the Supervisor's proxy can reach it; it starts the browser, the part that
+# reads pages from the internet, as "nobody" (Browser.start).
+# nosemgrep: dockerfile.security.missing-user.missing-user
 CMD ["python3", "/app/login.py"]
