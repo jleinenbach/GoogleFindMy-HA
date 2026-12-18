@@ -92,6 +92,30 @@
           "auth_method": "Metoda uwierzytelniania"
         }
       },
+      "login_app": {
+        "title": "Zaloguj się przez Google",
+        "description": "Home Assistant zainstaluje aplikację {app}, otworzy logowanie Google w nowej karcie i zaimportuje wynik. Za pierwszym razem pobieranych jest około 270 MB i potrzeba około 1 GB miejsca na dysku.\n\nGoogle prosi o zalogowanie, a potem o blokadę ekranu telefonu z Androidem, która udostępnia klucz odszyfrowujący lokalizacje.\n\n**Działa:** hasło, dotknięcie „Tak” na telefonie oraz kody z aplikacji, SMS-a lub wydrukowanej listy.\n**Nie działa:** klucze dostępu i klucze bezpieczeństwa. Gdy strona Google o nie poprosi, wybierz **Spróbuj innego sposobu**. Konto, które nie dopuszcza niczego innego, na przykład w Programie ochrony zaawansowanej Google, nie może się tu zalogować.",
+        "data": {
+          "remove_app": "Usuń aplikację po zakończeniu"
+        },
+        "data_description": {
+          "remove_app": "Aplikacja jest potrzebna tylko do logowania. Wyłącz tę opcję, jeśli zaraz dodasz kolejne konto."
+        }
+      },
+      "login_app_sign_in": {
+        "title": "Zaloguj się do Google",
+        "description": "Logowanie Google otworzy się w nowej karcie. Jeśli nie albo jeśli ją zamknięto, [otwórz je tutaj]({url}). Zostaw to okno otwarte: przejdzie dalej samo po zalogowaniu."
+      },
+      "login_app_resume": {
+        "title": "Dokończ konfigurację",
+        "description": "Zalogowano już do Google jako {email}, ale konfiguracja nie została dokończona.\n\nKontynuuj teraz bez ponownego logowania.",
+        "data": {
+          "use_sign_in": "Kontynuuj z tym logowaniem"
+        },
+        "data_description": {
+          "use_sign_in": "Wyłącz, aby zalogować się ponownie lub użyć innego konta."
+        }
+      },
       "found_local_bundle": {
         "title": "Znaleziono istniejące poświadczenia",
         "description": "W tym systemie jest już plik poświadczeń dla {email}:\n\n`{bundle_path}` (ostatnio zapisany {bundle_age} temu)\n\nZaimportuj go teraz, aby dokończyć konfigurację bez ponownego logowania do Google.",
@@ -176,7 +200,13 @@
       "choose_one": "Podaj dokładnie jedną metodę poświadczeń.",
       "required": "To pole jest wymagane.",
       "unknown": "Wystąpił nieoczekiwany błąd.",
-      "email_mismatch": "Podane dane logowania należą do innego konta Google. Aby dodać to konto, utwórz nową integrację; ponowne uwierzytelnienie nie może zmienić konta dla tego wpisu."
+      "email_mismatch": "Podane dane logowania należą do innego konta Google. Aby dodać to konto, utwórz nową integrację; ponowne uwierzytelnienie nie może zmienić konta dla tego wpisu.",
+      "login_app_install_failed": "Nie udało się zainstalować aplikacji. Przyczyna jest w dzienniku Home Assistant.",
+      "login_app_start_failed": "Nie udało się uruchomić aplikacji. Przyczyna jest w dzienniku Home Assistant.",
+      "login_app_outdated": "Zainstalowana aplikacja jest zbyt stara, a nowszej wersji nie ma. Zaktualizuj ją lub odinstaluj i spróbuj ponownie.",
+      "login_app_incomplete": "Logowanie zakończyło się, zanim było kompletne. Spróbuj ponownie i kontynuuj, aż strona poinformuje o zalogowaniu.",
+      "login_app_no_url": "Home Assistant nie zna własnego adresu. Ustaw go w Ustawienia → System → Sieć.",
+      "login_app_low_memory": "Wolne jest tylko {available_memory} MB pamięci, a logowanie potrzebuje około {needed_memory} MB. Home Assistant może zwolnić lub przestać odpowiadać. Najpierw zatrzymaj inne aplikacje albo wyślij formularz ponownie, aby mimo to spróbować."
     },
     "abort": {
       "already_configured": "Google Find My Device jest już skonfigurowane.",
@@ -198,7 +228,9 @@
       "discovery_secrets_update": "Wykryto nowe dane logowania dla {email}",
       "automatic_polling_notice_title": "Automatyczne odpytywanie lokalizacji włączone dla {device}",
       "automatic_polling_notice_phone": "Przez połączone konto Google ten telefon można znaleźć tylko poprzez ponowne zlokalizowanie. Za każdym razem telefon sam wyświetla komunikat, że został znaleziony, zarówno przy automatycznym odpytywaniu, jak i przy „Zlokalizuj teraz”. Dopóki automatyczne odpytywanie lokalizacji jest włączone, ten komunikat będzie więc regularnie pojawiał się na telefonie. Jeśli tego nie chcesz, wyłącz je ponownie; „Zlokalizuj teraz” pozostaje dostępne.",
-      "automatic_polling_notice_tracker": "Lokalizatory mają pomagać w odnajdywaniu zgubionych przedmiotów, a nie służyć do potajemnego śledzenia ludzi. Google i Apple chronią przed tym ostrzeżeniami o nieznanych lokalizatorach: jeśli lokalizator przez jakiś czas przemieszcza się z inną osobą bez swojego właściciela, telefon tej osoby ją ostrzega, a lokalizator może odtworzyć dźwięk. W celu ochrony przed nadużyciami Google analizuje między innymi, kiedy sprawdzasz lokalizację swoich przedmiotów. Nie wiadomo, czy częste automatyczne odpytywanie wywołuje takie ostrzeżenie; nie można tego wykluczyć, nawet jeśli przedmiot nie zaginął. Sprawdzaj lokalizację tylko tak często, jak naprawdę potrzebujesz, i lokalizuj tylko własne przedmioty. Automatyczne odpytywanie lokalizacji możesz w każdej chwili ponownie wyłączyć."
+      "automatic_polling_notice_tracker": "Lokalizatory mają pomagać w odnajdywaniu zgubionych przedmiotów, a nie służyć do potajemnego śledzenia ludzi. Google i Apple chronią przed tym ostrzeżeniami o nieznanych lokalizatorach: jeśli lokalizator przez jakiś czas przemieszcza się z inną osobą bez swojego właściciela, telefon tej osoby ją ostrzega, a lokalizator może odtworzyć dźwięk. W celu ochrony przed nadużyciami Google analizuje między innymi, kiedy sprawdzasz lokalizację swoich przedmiotów. Nie wiadomo, czy częste automatyczne odpytywanie wywołuje takie ostrzeżenie; nie można tego wykluczyć, nawet jeśli przedmiot nie zaginął. Sprawdzaj lokalizację tylko tak często, jak naprawdę potrzebujesz, i lokalizuj tylko własne przedmioty. Automatyczne odpytywanie lokalizacji możesz w każdej chwili ponownie wyłączyć.",
+      "login_app_install": "Instalowanie: {app}. Może to potrwać kilka minut.",
+      "login_app_start": "Uruchamianie: {app}."
     }
   },
   "config_subentries": {

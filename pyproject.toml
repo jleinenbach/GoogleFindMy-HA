@@ -366,6 +366,8 @@ follow_imports = "skip"
 
 [[tool.mypy.overrides]]
 module = [
+    "aiohasupervisor",
+    "aiohasupervisor.*",
     "cmarkgfm",
     "cmarkgfm.*",
     "Cryptodome.*",

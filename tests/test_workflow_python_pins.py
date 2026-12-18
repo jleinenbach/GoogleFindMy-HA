@@ -18,8 +18,8 @@ number fails too: ``python-version: 3.10`` is the float 3.1.
 
 Not seen (declared limits): local composite actions and reusable workflows
 (``uses: ./...``, ``workflow_call``; none exist on 2026-12-07), and jobs that run
-the runner's system Python without ``setup-python`` (``addon-build.yml`` and the
-hassfest job in ``ci.yml`` do, standard library only). Those use whatever the
+the runner's system Python without ``setup-python`` (the hassfest
+job in ``ci.yml`` does, standard library only). Those use whatever the
 runner image ships and are outside this check.
 """
 

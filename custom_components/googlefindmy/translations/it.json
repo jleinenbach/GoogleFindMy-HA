@@ -92,6 +92,30 @@
           "auth_method": "Metodo di autenticazione"
         }
       },
+      "login_app": {
+        "title": "Accedi con Google",
+        "description": "Home Assistant installa l'app {app}, apre l'accesso di Google in una nuova scheda e importa il risultato. La prima volta vengono scaricati circa 270 MB e serve circa 1 GB di spazio su disco.\n\nGoogle chiede di accedere e poi il blocco schermo del tuo telefono Android, che sblocca la chiave che decifra le posizioni.\n\n**Funzionano:** la password, il tocco su Sì sul telefono e i codici di un'app, di un SMS o di un elenco stampato.\n**Non funzionano:** le passkey e i token di sicurezza. Scegli **Prova un altro metodo** nella pagina di Google quando ne chiede uno. Un account che non consente altro, come quelli nel programma di protezione avanzata di Google, non può accedere qui.",
+        "data": {
+          "remove_app": "Rimuovi l'app al termine"
+        },
+        "data_description": {
+          "remove_app": "L'app serve solo per accedere. Disattiva questa opzione se stai per aggiungere un altro account."
+        }
+      },
+      "login_app_sign_in": {
+        "title": "Accedi a Google",
+        "description": "L'accesso di Google si apre in una nuova scheda. Se non si apre o se l'hai chiusa, [aprilo qui]({url}). Lascia aperta questa finestra: prosegue da sola dopo che hai effettuato l'accesso."
+      },
+      "login_app_resume": {
+        "title": "Completa la configurazione",
+        "description": "Hai già effettuato l'accesso a Google come {email}, ma la configurazione non è stata completata.\n\nContinua ora senza accedere di nuovo.",
+        "data": {
+          "use_sign_in": "Continua con questo accesso"
+        },
+        "data_description": {
+          "use_sign_in": "Disattiva questa opzione per accedere di nuovo o usare un altro account."
+        }
+      },
       "found_local_bundle": {
         "title": "Trovate credenziali esistenti",
         "description": "Su questo sistema è già presente un file di credenziali per {email}:\n\n`{bundle_path}` (scritto l'ultima volta {bundle_age} fa)\n\nImportalo ora per completare la configurazione senza accedere di nuovo a Google.",
@@ -176,7 +200,13 @@
       "choose_one": "Fornisci esattamente un solo metodo di autenticazione.",
       "required": "Questo campo è obbligatorio.",
       "unknown": "Errore imprevisto.",
-      "email_mismatch": "Le credenziali fornite appartengono a un altro account Google. Per aggiungere quell’account, crea una nuova integrazione; la riautenticazione non può cambiare l’account di questa voce."
+      "email_mismatch": "Le credenziali fornite appartengono a un altro account Google. Per aggiungere quell’account, crea una nuova integrazione; la riautenticazione non può cambiare l’account di questa voce.",
+      "login_app_install_failed": "Non è stato possibile installare l'app. Il motivo è nel registro di Home Assistant.",
+      "login_app_start_failed": "Non è stato possibile avviare l'app. Il motivo è nel registro di Home Assistant.",
+      "login_app_outdated": "L'app installata è troppo vecchia e non è disponibile una versione più recente. Aggiornala o disinstallala, poi riprova.",
+      "login_app_incomplete": "L'accesso è terminato prima di essere completo. Riprova e prosegui finché la pagina non dice che hai effettuato l'accesso.",
+      "login_app_no_url": "Home Assistant non conosce il proprio indirizzo. Impostalo in Impostazioni → Sistema → Rete.",
+      "login_app_low_memory": "Sono liberi solo {available_memory} MB di memoria e l'accesso ne richiede circa {needed_memory}. Home Assistant potrebbe rallentare o non rispondere più. Ferma prima altre app, oppure invia di nuovo per provare comunque."
     },
     "abort": {
       "already_configured": "Google Find My Device è già configurato.",
@@ -198,7 +228,9 @@
       "discovery_secrets_update": "Nuove credenziali rilevate per {email}",
       "automatic_polling_notice_title": "Polling automatico della posizione attivato per {device}",
       "automatic_polling_notice_phone": "Tramite l’account Google collegato, questo telefono può essere trovato solo localizzandolo di nuovo. Ogni volta il telefono stesso mostra un messaggio che indica che è stato trovato, sia durante il polling automatico sia con \"Localizza ora\". Finché il polling automatico della posizione è attivo, questo messaggio comparirà quindi regolarmente sul telefono. Se non lo vuoi, disattivalo di nuovo; \"Localizza ora\" resta disponibile.",
-      "automatic_polling_notice_tracker": "I tracker servono a ritrovare oggetti smarriti, non a seguire le persone di nascosto. Google e Apple proteggono da questo con gli avvisi sui tracker sconosciuti: se un tracker si sposta per un po’ con un’altra persona senza il suo proprietario, il telefono di quella persona la avvisa e il tracker può riprodurre un suono. Per proteggere dagli abusi, Google valuta, tra le altre cose, quando richiedi la posizione dei tuoi oggetti. Non è noto se un polling automatico frequente faccia scattare un avviso di questo tipo; non si può escludere, anche se l’oggetto non è smarrito. Richiedi la posizione solo con la frequenza di cui hai davvero bisogno e localizza solo i tuoi oggetti. Puoi disattivare di nuovo il polling automatico della posizione in qualsiasi momento."
+      "automatic_polling_notice_tracker": "I tracker servono a ritrovare oggetti smarriti, non a seguire le persone di nascosto. Google e Apple proteggono da questo con gli avvisi sui tracker sconosciuti: se un tracker si sposta per un po’ con un’altra persona senza il suo proprietario, il telefono di quella persona la avvisa e il tracker può riprodurre un suono. Per proteggere dagli abusi, Google valuta, tra le altre cose, quando richiedi la posizione dei tuoi oggetti. Non è noto se un polling automatico frequente faccia scattare un avviso di questo tipo; non si può escludere, anche se l’oggetto non è smarrito. Richiedi la posizione solo con la frequenza di cui hai davvero bisogno e localizza solo i tuoi oggetti. Puoi disattivare di nuovo il polling automatico della posizione in qualsiasi momento.",
+      "login_app_install": "Installazione di {app}. Può richiedere alcuni minuti.",
+      "login_app_start": "Avvio di {app}."
     }
   },
   "config_subentries": {

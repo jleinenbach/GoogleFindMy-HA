@@ -92,6 +92,30 @@
           "auth_method": "Authentication Method"
         }
       },
+      "login_app": {
+        "title": "Sign in with Google",
+        "description": "Home Assistant installs the app {app}, opens Google's sign-in in a new tab and imports the result. The first time, it downloads about 270 MB and needs about 1 GB of disk space.\n\nGoogle asks you to sign in, and then for the screen lock of your Android phone, which unlocks the key that decrypts locations.\n\n**These work:** your password, tapping Yes on your phone, and codes from an app, a text message or a printed list.\n**These do not:** passkeys and security keys. Choose **Try another way** on Google's page when it asks for one. An account that allows nothing else, such as one in Google's Advanced Protection Program, cannot sign in here.",
+        "data": {
+          "remove_app": "Remove the app afterwards"
+        },
+        "data_description": {
+          "remove_app": "The app is only needed to sign in. Turn this off if you are about to add another account."
+        }
+      },
+      "login_app_sign_in": {
+        "title": "Sign in to Google",
+        "description": "Google's sign-in opens in a new tab. If it does not, or if you closed it, [open it here]({url}). Leave this window open: it continues by itself once you have signed in."
+      },
+      "login_app_resume": {
+        "title": "Finish the setup",
+        "description": "You have already signed in to Google as {email}, but the setup was not finished.\n\nContinue now without signing in again.",
+        "data": {
+          "use_sign_in": "Continue with this sign-in"
+        },
+        "data_description": {
+          "use_sign_in": "Turn this off to sign in again or to use another account."
+        }
+      },
       "found_local_bundle": {
         "title": "Existing credentials found",
         "description": "A credentials file for {email} is already present on this system:\n\n`{bundle_path}` (last written {bundle_age} ago)\n\nImport it now to finish the setup without signing in to Google again.",
@@ -176,7 +200,13 @@
       "choose_one": "Please provide exactly one credential method.",
       "required": "This field is required.",
       "unknown": "Unexpected error occurred.",
-      "email_mismatch": "The provided credentials belong to a different Google account. To add that account, create a new integration; reauthentication cannot change the account for this entry."
+      "email_mismatch": "The provided credentials belong to a different Google account. To add that account, create a new integration; reauthentication cannot change the account for this entry.",
+      "login_app_install_failed": "The app could not be installed. The Home Assistant log has the reason.",
+      "login_app_start_failed": "The app could not be started. The Home Assistant log has the reason.",
+      "login_app_outdated": "The installed app is too old for this, and no newer version is available. Update or uninstall it, then try again.",
+      "login_app_incomplete": "The sign-in ended before it was complete. Try again, and finish it up to the message that you are signed in.",
+      "login_app_no_url": "Home Assistant does not know its own address. Set it under Settings → System → Network.",
+      "login_app_low_memory": "Only {available_memory} MB of memory is free, and the sign-in needs about {needed_memory} MB. Home Assistant could become slow or stop responding. Stop other apps first, or submit again to try anyway."
     },
     "abort": {
       "already_configured": "Google Find My Device is already configured.",
@@ -198,7 +228,9 @@
       "discovery_secrets_update": "New credentials detected for {email}",
       "automatic_polling_notice_title": "Automatic location polling turned on for {device}",
       "automatic_polling_notice_phone": "Through the linked Google account, this phone can only be found by locating it again. Each time, the phone itself shows a message that it has been found, for the automatic polls just as for \"Locate now\". While automatic location polling is on, this message will therefore appear on the phone regularly. If you do not want this, turn it off again; \"Locate now\" remains available.",
-      "automatic_polling_notice_tracker": "Trackers are meant to help you find lost items, not to follow people secretly. Google and Apple protect against this with unknown tracker alerts: if a tracker moves with another person for a while without its owner, that person's phone warns them, and the tracker can play a sound. To protect against misuse, Google evaluates, among other things, when you request the location of your items. Whether frequent automatic polls trigger such an alert is not known; it cannot be ruled out, even if the item is not lost. Only poll as often as you really need to, and only locate your own items. You can turn automatic location polling off again at any time."
+      "automatic_polling_notice_tracker": "Trackers are meant to help you find lost items, not to follow people secretly. Google and Apple protect against this with unknown tracker alerts: if a tracker moves with another person for a while without its owner, that person's phone warns them, and the tracker can play a sound. To protect against misuse, Google evaluates, among other things, when you request the location of your items. Whether frequent automatic polls trigger such an alert is not known; it cannot be ruled out, even if the item is not lost. Only poll as often as you really need to, and only locate your own items. You can turn automatic location polling off again at any time.",
+      "login_app_install": "Installing {app}. This can take a few minutes.",
+      "login_app_start": "Starting {app}."
     }
   },
   "config_subentries": {

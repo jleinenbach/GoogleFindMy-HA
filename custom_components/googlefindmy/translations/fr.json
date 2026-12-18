@@ -92,6 +92,30 @@
           "auth_method": "Méthode d’authentification"
         }
       },
+      "login_app": {
+        "title": "Se connecter avec Google",
+        "description": "Home Assistant installe l'application {app}, ouvre la connexion Google dans un nouvel onglet et importe le résultat. La première fois, environ 270 Mo sont téléchargés et environ 1 Go d'espace disque est nécessaire.\n\nGoogle demande de se connecter, puis le verrouillage d'écran de votre téléphone Android, qui libère la clé servant à déchiffrer les positions.\n\n**Fonctionnent :** le mot de passe, appuyer sur Oui sur le téléphone, et les codes d'une application, d'un SMS ou d'une liste imprimée.\n**Ne fonctionnent pas :** les clés d'accès et les clés de sécurité. Choisissez **Essayer une autre méthode** sur la page de Google lorsqu'elle en demande une. Un compte qui n'autorise rien d'autre, par exemple dans le programme Protection Avancée de Google, ne peut pas se connecter ici.",
+        "data": {
+          "remove_app": "Supprimer l'application ensuite"
+        },
+        "data_description": {
+          "remove_app": "L'application ne sert qu'à la connexion. Désactivez cette option si vous allez ajouter un autre compte."
+        }
+      },
+      "login_app_sign_in": {
+        "title": "Connectez-vous à Google",
+        "description": "La connexion Google s'ouvre dans un nouvel onglet. Sinon, ou si vous l'avez fermé, [ouvrez-la ici]({url}). Laissez cette fenêtre ouverte : elle continue d'elle-même une fois que vous êtes connecté."
+      },
+      "login_app_resume": {
+        "title": "Terminer la configuration",
+        "description": "Vous vous êtes déjà connecté à Google en tant que {email}, mais la configuration n'a pas été terminée.\n\nContinuez maintenant sans vous reconnecter.",
+        "data": {
+          "use_sign_in": "Continuer avec cette connexion"
+        },
+        "data_description": {
+          "use_sign_in": "Désactivez cette option pour vous reconnecter ou utiliser un autre compte."
+        }
+      },
       "found_local_bundle": {
         "title": "Identifiants existants trouvés",
         "description": "Un fichier d'identifiants pour {email} est déjà présent sur ce système :\n\n`{bundle_path}` (écrit pour la dernière fois il y a {bundle_age})\n\nImportez-le maintenant pour terminer la configuration sans vous reconnecter à Google.",
@@ -176,7 +200,13 @@
       "choose_one": "Veuillez fournir exactement une méthode d’authentification.",
       "required": "Ce champ est obligatoire.",
       "unknown": "Erreur inattendue.",
-      "email_mismatch": "Les identifiants fournis appartiennent à un autre compte Google. Pour ajouter ce compte, créez une nouvelle intégration ; la réauthentification ne peut pas changer le compte de cette entrée."
+      "email_mismatch": "Les identifiants fournis appartiennent à un autre compte Google. Pour ajouter ce compte, créez une nouvelle intégration ; la réauthentification ne peut pas changer le compte de cette entrée.",
+      "login_app_install_failed": "L'application n'a pas pu être installée. Le journal de Home Assistant en donne la raison.",
+      "login_app_start_failed": "L'application n'a pas pu être démarrée. Le journal de Home Assistant en donne la raison.",
+      "login_app_outdated": "L'application installée est trop ancienne et aucune version plus récente n'est disponible. Mettez-la à jour ou désinstallez-la, puis réessayez.",
+      "login_app_incomplete": "La connexion s'est arrêtée avant la fin. Réessayez et continuez jusqu'à ce que la page indique que vous êtes connecté.",
+      "login_app_no_url": "Home Assistant ne connaît pas sa propre adresse. Définissez-la dans Paramètres → Système → Réseau.",
+      "login_app_low_memory": "Seulement {available_memory} Mo de mémoire sont libres, et la connexion demande environ {needed_memory} Mo. Home Assistant pourrait ralentir ou ne plus répondre. Arrêtez d'abord d'autres applications, ou validez à nouveau pour essayer quand même."
     },
     "abort": {
       "already_configured": "Google Find My Device est déjà configuré.",
@@ -198,7 +228,9 @@
       "discovery_secrets_update": "Nouvelles informations d'identification détectées pour {email}",
       "automatic_polling_notice_title": "Interrogation automatique de position activée pour {device}",
       "automatic_polling_notice_phone": "Via le compte Google associé, ce téléphone ne peut être trouvé qu’en le localisant à nouveau. À chaque fois, le téléphone lui-même affiche un message indiquant qu’il a été trouvé, lors des interrogations automatiques comme avec « Localiser maintenant ». Tant que l’interrogation automatique de position est activée, ce message apparaîtra donc régulièrement sur le téléphone. Si vous ne le souhaitez pas, désactivez-la ; « Localiser maintenant » reste disponible.",
-      "automatic_polling_notice_tracker": "Les traceurs servent à retrouver des objets perdus, et non à suivre des personnes à leur insu. Google et Apple protègent contre cela avec des alertes de traceurs inconnus : si un traceur se déplace un certain temps avec une autre personne sans son propriétaire, le téléphone de cette personne l’avertit, et le traceur peut émettre un son. Pour lutter contre les abus, Google analyse entre autres le moment où vous demandez la position de vos objets. On ne sait pas si des interrogations automatiques fréquentes déclenchent une telle alerte ; on ne peut pas l’exclure, même si l’objet n’est pas perdu. N’interrogez la position que lorsque vous en avez réellement besoin et ne localisez que vos propres objets. Vous pouvez désactiver l’interrogation automatique de position à tout moment."
+      "automatic_polling_notice_tracker": "Les traceurs servent à retrouver des objets perdus, et non à suivre des personnes à leur insu. Google et Apple protègent contre cela avec des alertes de traceurs inconnus : si un traceur se déplace un certain temps avec une autre personne sans son propriétaire, le téléphone de cette personne l’avertit, et le traceur peut émettre un son. Pour lutter contre les abus, Google analyse entre autres le moment où vous demandez la position de vos objets. On ne sait pas si des interrogations automatiques fréquentes déclenchent une telle alerte ; on ne peut pas l’exclure, même si l’objet n’est pas perdu. N’interrogez la position que lorsque vous en avez réellement besoin et ne localisez que vos propres objets. Vous pouvez désactiver l’interrogation automatique de position à tout moment.",
+      "login_app_install": "Installation de {app}. Cela peut prendre quelques minutes.",
+      "login_app_start": "Démarrage de {app}."
     }
   },
   "config_subentries": {
