@@ -527,6 +527,25 @@ async def test_unfinished_sign_in_is_forgotten_after_a_while(
 
 
 @pytest.mark.asyncio
+async def test_a_window_left_open_cannot_restart_the_app(
+    hass: SimpleNamespace, supervisor: FakeSupervisor
+) -> None:
+    """A start that comes late leaves the app of the newer sign-in alone."""
+    supervisor.reads_until_stop = 10**9
+    old, new = _run(hass, remove=True), _run(hass, remove=True)
+    await old.async_install()
+    await new.async_install()
+    await new.async_start()
+    calls = list(supervisor.calls)
+
+    with pytest.raises(login_app.LoginAppError) as refused:
+        await old.async_start()
+    assert refused.value.reason == "login_app_incomplete"
+    assert supervisor.calls == calls
+    assert supervisor.running
+
+
+@pytest.mark.asyncio
 async def test_a_new_setup_takes_the_app_over(
     hass: SimpleNamespace, supervisor: FakeSupervisor
 ) -> None:

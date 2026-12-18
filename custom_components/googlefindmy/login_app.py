@@ -326,24 +326,29 @@ class LoginAppRun:
 
         manager = self._manager
         assert manager is not None
-        try:
-            info = await manager.async_get_addon_info()
-            if info.state is AddonState.RUNNING:
-                await manager.async_stop_addon()
-            if self._options_before is None:
-                self._options_before = dict(info.options)
-            options = {
-                key: value
-                for key, value in self._options_before.items()
-                if key != "google_email"
-            }
-            # A bundle of an earlier run would otherwise end this one at once.
-            options["reauth"] = True
-            await manager.async_set_addon_options(options)
-            self._started_at = time.time()
-            await manager.async_start_addon()
-        except AddonError as err:
-            raise LoginAppError("login_app_start_failed", str(err)) from err
+        # Under the lock and only as the owner: the start of a setup window left
+        # open before would otherwise restart the app under a newer sign-in.
+        async with self._lock:
+            if self._replaced:
+                raise LoginAppError("login_app_incomplete", "a newer sign-in started")
+            try:
+                info = await manager.async_get_addon_info()
+                if info.state is AddonState.RUNNING:
+                    await manager.async_stop_addon()
+                if self._options_before is None:
+                    self._options_before = dict(info.options)
+                options = {
+                    key: value
+                    for key, value in self._options_before.items()
+                    if key != "google_email"
+                }
+                # A bundle of an earlier run would otherwise end this one at once.
+                options["reauth"] = True
+                await manager.async_set_addon_options(options)
+                self._started_at = time.time()
+                await manager.async_start_addon()
+            except AddonError as err:
+                raise LoginAppError("login_app_start_failed", str(err)) from err
 
     async def async_wait_for_bundle(self) -> None:
         """Wait until the app has stopped, then take the bundle it wrote.
