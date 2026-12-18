@@ -24,10 +24,10 @@ to go on without a new sign-in.
 | --- | --- |
 | Password | Yes |
 | Tap **Yes** on your phone | Yes |
-| Code from an authenticator app, a text message, a call or a printed list | Should work; not tested with a real account yet |
-| Work or school account that signs in on the organisation's own page | Not tested; pages that open a second window will not work |
-| Passkey or security key | **No.** Choose **Try another way** on Google's page |
-| Account in the Advanced Protection Program, or with security keys only | **No** |
+| Code from an authenticator app, a text message, a call or a printed list | Meant to work; not tested with a real account yet |
+| Work or school account that signs in on the organisation's own page | Meant to work, not tested; pages that open a second window will not work |
+| Passkey or security key | **Not supported yet.** Choose **Try another way** on Google's page |
+| Account in the Advanced Protection Program, or with security keys only | **Not supported yet** |
 
 Passkeys and security keys are tied to the browser and device in front of you.
 Google's page runs in a browser on your Home Assistant, which cannot reach them.

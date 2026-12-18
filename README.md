@@ -160,7 +160,7 @@ The manifest classifies Google Find My Device as a **hub** integration. Home Ass
 
 ### <ins>Home Assistant OS and Supervised: sign in from the setup (experimental)</ins>
 
-On these installations no script and no file is needed: add the integration and choose **Sign in with Google**. The integration downloads a small login app (about 270 MB, about 1 GB on disk), opens Google's sign-in in a new tab, imports the result and, unless you choose otherwise, removes the app again. It needs about 600 MB of free memory. Passkeys and security keys cannot be used there; choose **Try another way** on Google's page. Which methods work, what is stored and who can see the page: [`googlefindmy_login/DOCS.md`](googlefindmy_login/DOCS.md).
+On these installations no script and no file is needed: add the integration and choose **Sign in with Google**. The integration downloads a small login app (about 270 MB, about 1 GB on disk), opens Google's sign-in in a new tab, imports the result and, unless you choose otherwise, removes the app again. It needs about 600 MB of free memory. Passkeys and security keys are not supported yet; choose **Try another way** on Google's page. Which methods work, what is stored and who can see the page: [`googlefindmy_login/DOCS.md`](googlefindmy_login/DOCS.md).
 
 If it does not work for your account or system, or a tracker needs the [owner-key versions from the account vault](#owner-key-versions-from-the-account-vault), which this app does not read, use the two parts below.
 
