@@ -8,7 +8,9 @@
 - The integration runs it: **Add integration → Google Find My Device → Sign in
   with Google** installs, opens and removes the app and imports the result.
 - Works on a phone, with the phone's own keyboard and for screen lock patterns.
-- Usually one Google sign-in instead of two.
+- Usually one Google sign-in instead of two. If Google asks for a second one, it
+  must be for the same account: another account is refused, and nothing is
+  saved.
 - Requests for a passkey or security key are declined, so that Google offers
   another way.
 - Only the person who opened the sign-in can see and use it until it is over.

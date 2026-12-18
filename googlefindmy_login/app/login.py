@@ -41,6 +41,7 @@ INGRESS_PROXY = "172.30.32.2"  # the Supervisor; it admits signed-in users only
 PORT = 8099
 DEVTOOLS_PORT = 9333
 TIME_LIMIT_S = 15 * 60
+ACCOUNT_CHECK_LIMIT_S = 20
 CHROMIUM = shutil.which("chromium") or "chromium"
 
 ADDRESS = re.compile(r"[\w.!#$%&'*+/=?^`{|}~-]+@[\w-]+(?:\.[\w-]+)+")
@@ -52,6 +53,15 @@ FIND_ADDRESS = """(() => {
     if (t.includes('@')) return t;
   }
   return null;
+})()"""
+
+# Google's own list of the accounts this browser is signed in to, as Chromium
+# asks for it. ``null`` until one of Google's account pages is there.
+LIST_ACCOUNTS = """(async () => {
+  if (location.origin !== %s || document.readyState === 'loading') return null;
+  const answer = await fetch('/ListAccounts?gpsia=1&source=ChromiumBrowser&json=standard',
+    {method: 'POST', body: ' ', credentials: 'include'});
+  return answer.ok ? await answer.text() : '';
 })()"""
 
 # The fields a tap may land in, so the viewer opens the right keyboard.
@@ -175,14 +185,34 @@ def shape(vault_keys: Any) -> str:
         return type(vault_keys).__name__
 
 
-def exchange_token(address: str, token: str, android_id: int) -> str:
-    """Turn the short-lived sign-in token into the lasting account token."""
+def signed_in_addresses(answer: Any) -> set[str]:
+    """Return the addresses in Google's list of the browser's accounts."""
+    found: set[str] = set()
+    try:
+        left = [json.loads(answer)]
+    except (TypeError, ValueError):
+        return found
+    while left:
+        value = left.pop()
+        if isinstance(value, list):
+            left.extend(value)
+        elif isinstance(value, str) and ADDRESS.fullmatch(value.strip()):
+            found.add(value.strip().casefold())
+    return found
+
+
+def exchange_token(address: str, token: str, android_id: int) -> tuple[str, str]:
+    """Turn the short-lived sign-in token into the lasting account token.
+
+    Also returns the address as Google spells it, which can differ from the one
+    the user typed.
+    """
     import gpsoauth  # noqa: PLC0415
 
     answer = gpsoauth.exchange_token(address, token, android_id)
     if not answer.get("Token"):
         raise LoginFailed("Google did not accept the sign-in. Please try again.")
-    return str(answer["Token"])
+    return str(answer["Token"]), str(answer.get("Email", ""))
 
 
 def signed_in_link(address: str, account_token: str, android_id: int) -> str | None:
@@ -365,9 +395,12 @@ class Browser:
         return await asyncio.wait_for(answer, 60)
 
     async def evaluate(self, script: str) -> Any:
-        """Return the value of a script in the page."""
+        """Return the value of a script in the page; of a promise, its result."""
         answer = await self.send(
-            "Runtime.evaluate", expression=script, returnByValue=True
+            "Runtime.evaluate",
+            expression=script,
+            returnByValue=True,
+            awaitPromise=True,
         )
         return answer.get("result", {}).get("value")
 
@@ -552,7 +585,7 @@ class Login:
         address = await self._find_address()
         # The token works once and not for long: use it before anything else.
         android_id = secrets.randbelow(0xF000000000000000) + 0x1000000000000000
-        account_token = await asyncio.to_thread(
+        account_token, spelled = await asyncio.to_thread(
             exchange_token, address, token, android_id
         )
         LOG.info("Step 1 of 2 is done")
@@ -563,12 +596,17 @@ class Login:
         link = await asyncio.to_thread(
             signed_in_link, address, account_token, android_id
         )
-        if link is None or not await self._signed_in(link, seconds=10):
+        asked_again = link is None or not await self._signed_in(link, seconds=10)
+        if asked_again:
             LOG.info("Step 2 of 2: Google asks for a second sign-in")
             await self._signed_in(f"{ACCOUNTS}/")
         LOG.info("Step 2 of 2: waiting for the screen lock")
         await browser.receive_keys()
         await browser.send("Page.navigate", url=unlock_url())
+        if asked_again:
+            # Google's page let the user choose the account anew, and the key of
+            # another account must not end up next to the token of this one.
+            await self._check_account({address.casefold(), spelled.casefold()})
         key = await browser.find_hub_key()
         save(
             {
@@ -580,6 +618,32 @@ class Login:
             self.output,
         )
         LOG.info("Step 2 of 2 is done")
+
+    async def _check_account(self, expected: set[str]) -> None:
+        """End the sign-in if the browser is signed in to another account.
+
+        A list that cannot be read lets the sign-in go on: only an answer that
+        names other accounts and not this one is a reason to stop.
+        """
+        script = LIST_ACCOUNTS % json.dumps(ACCOUNTS)
+        found: set[str] = set()
+        try:
+            async with asyncio.timeout(ACCOUNT_CHECK_LIMIT_S):
+                # Anything but text: no account page yet, or it is just leaving.
+                while not isinstance(
+                    answer := await self.browser.evaluate(script), str
+                ):
+                    await asyncio.sleep(0.3)
+            found = signed_in_addresses(answer)
+        except TimeoutError:
+            pass
+        if found and not found & expected:
+            LOG.info("The second sign-in was for another account")
+            raise LoginFailed(
+                "The second sign-in was for another Google account. "
+                "Please try again and use the same account both times."
+            )
+        LOG.info("Account of the second sign-in: %s", "same" if found else "not read")
 
     async def _signed_in(self, url: str, seconds: float = math.inf) -> bool:
         """Open a page and wait until it leads to the signed-in account."""
@@ -629,6 +693,7 @@ async def serve(login: Login) -> int:
     await web.TCPSite(runner, port=PORT).start()
     LOG.info("Ready; waiting for the page to be opened")
     begun = time.monotonic()
+    message: dict[str, Any]
     try:
         async with asyncio.timeout(TIME_LIMIT_S):
             await login.run()

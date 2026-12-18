@@ -64,7 +64,7 @@ PATTERN = (
 )
 
 
-def _google(seen: dict[str, Any], *, pattern: bool) -> Any:
+def _google(seen: dict[str, Any], *, pattern: bool, second_account: str) -> Any:
     """Return an app with the pages the login visits."""
 
     async def sign_in(_request: Any) -> Any:
@@ -132,6 +132,17 @@ def _google(seen: dict[str, Any], *, pattern: bool) -> Any:
     async def account(_request: Any) -> Any:
         return _html("account")
 
+    async def list_accounts(request: Any) -> Any:
+        """Name the account of the browser's session, as Google does for Chromium."""
+        assert request.query["json"] == "standard"
+        seen["listed"] = True
+        rows = []
+        if request.cookies.get("SID") == "signed-in":
+            address = second_account if "second_sign_in" in seen else "ann@example.com"
+            photo = "https://lh3.example/a/ann@example.com"  # no address as a whole
+            rows.append(["gaia.l.a", 1, "Ann", address, photo, 1, 1, 0, None, 1, "17"])
+        return aiohttp_web.json_response(["gaia.l.a.r", rows])
+
     app = aiohttp_web.Application()
     app.add_routes(
         [
@@ -141,6 +152,7 @@ def _google(seen: dict[str, Any], *, pattern: bool) -> Any:
             aiohttp_web.get("/", root),
             aiohttp_web.post("/second", second),
             aiohttp_web.get("/myaccount", account),
+            aiohttp_web.post("/ListAccounts", list_accounts),
             aiohttp_web.get("/encryption/unlock/android", unlock),
         ]
     )
@@ -161,10 +173,12 @@ async def _sign_in(
     *,
     with_link: bool = True,
     pattern: str = "",
+    second_account: str = "Ann@Example.com",
 ) -> dict[str, Any]:
     module = _load()
     seen: dict[str, Any] = {}
-    runner = aiohttp_web.AppRunner(_google(seen, pattern=bool(pattern)))
+    google = _google(seen, pattern=bool(pattern), second_account=second_account)
+    runner = aiohttp_web.AppRunner(google)
     await runner.setup()
     site = aiohttp_web.TCPSite(runner, "127.0.0.1", 0)
     await site.start()
@@ -172,7 +186,10 @@ async def _sign_in(
     module.ACCOUNTS = f"http://127.0.0.1:{port}"
     module.SIGN_IN_URL = f"{module.ACCOUNTS}/EmbeddedSetup"
     module.SIGNED_IN_URL = f"{module.ACCOUNTS}/myaccount"
-    module.exchange_token = lambda address, token, _id: f"aas_et/{address}/{token}"
+    module.exchange_token = lambda address, token, _id: (
+        f"aas_et/{address}/{token}",
+        address,
+    )
     link = f"{module.ACCOUNTS}/MergeSession" if with_link else None
     module.signed_in_link = lambda _address, _token, _id: link
 
@@ -255,6 +272,13 @@ async def _sign_in(
         await shot("2-typed")
         await user.act({"key": "Enter"})
 
+        if second_account.casefold() != "ann@example.com":
+            return {
+                "status": await asyncio.wait_for(serving, 20),
+                "seen": seen,
+                "page": await text(),
+                "file": output,
+            }
         if not pattern:
             await fields(1)
 
@@ -307,6 +331,7 @@ async def test_whole_sign_in(tmp_path: Path, socket_enabled: None) -> None:
     run = await _sign_in(tmp_path)
     _check(run)
     assert "second_sign_in" not in run["seen"]
+    assert "listed" not in run["seen"]
 
 
 @needs_chrome
@@ -318,6 +343,31 @@ async def test_second_sign_in_without_a_link(
     run = await _sign_in(tmp_path, with_link=False)
     _check(run)
     assert "second_sign_in" in run["seen"]
+    assert "listed" in run["seen"]
+
+
+@needs_chrome
+@pytest.mark.asyncio
+async def test_second_sign_in_with_another_account(
+    tmp_path: Path, socket_enabled: None
+) -> None:
+    """The key of another account is never saved next to this one's token."""
+    run = await _sign_in(tmp_path, with_link=False, second_account="bob@example.com")
+    assert run["status"] == 1
+    assert "another Google account" in run["page"]
+    assert "kdi" in run["seen"]  # refused on the unlock page, before any key
+    assert not run["file"].exists()
+
+
+def test_accounts_of_the_browser() -> None:
+    """Only whole addresses count, wherever Google's list holds them."""
+    module = _load()
+    row = ["gaia.l.a", 1, "Ann", " Ann@Example.com ", "https://x/a@b.example/p", 1]
+    assert module.signed_in_addresses(json.dumps(["gaia.l.a.r", [row]])) == {
+        "ann@example.com"
+    }
+    for other in (None, "", "<html>", '["gaia.l.a.r",[]]', '{"a":"ann@example.com"}'):
+        assert module.signed_in_addresses(other) == set()
 
 
 @needs_chrome
