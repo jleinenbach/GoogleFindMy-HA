@@ -23,7 +23,7 @@ import signal
 import sys
 import tempfile
 import time
-from base64 import b64encode
+from base64 import b64decode, b64encode
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -35,6 +35,7 @@ LOG = logging.getLogger("login")
 ACCOUNTS = "https://accounts.google.com"
 SIGN_IN_URL = f"{ACCOUNTS}/EmbeddedSetup"
 SIGNED_IN_URL = "https://myaccount.google.com"
+FIND_HUB_URL = "https://www.google.com/android/find/?login=&device=1&rs=1"
 OUTPUT = Path("/share/googlefindmy/secrets.json")
 PAGE = Path(__file__).with_name("page.html")
 INGRESS_PROXY = "172.30.32.2"  # the Supervisor; it admits signed-in users only
@@ -42,6 +43,8 @@ PORT = 8099
 DEVTOOLS_PORT = 9333
 TIME_LIMIT_S = 15 * 60
 ACCOUNT_CHECK_LIMIT_S = 20
+VERSIONS_LIMIT_S = 5 * 60
+KEY_BYTES = 32
 CHROMIUM = shutil.which("chromium") or "chromium"
 
 ADDRESS = re.compile(r"[\w.!#$%&'*+/=?^`{|}~-]+@[\w-]+(?:\.[\w-]+)+")
@@ -111,6 +114,30 @@ KEY_RECEIVER = """if (window.top === window && location.origin === %s) {
     closeView: () => window.gfmyResult(JSON.stringify({closed: true})),
   };
 }"""
+
+# Asks Google's Find Hub page for every version of the owner key, the way the page
+# itself does. ``null`` until that page is there and signed in: the sign-in pages
+# on the way have such data of their own. A number is the status of a refusal.
+# Like FETCH_SCRIPT in the integration's KeyBackup/vault_web_api.py, which
+# describes the answer.
+FETCH_VERSIONS = """(async () => {
+  const page = window.WIZ_global_data;
+  if (location.origin + location.pathname !== %s) return null;
+  if (document.readyState === 'loading') return null;
+  if (!page?.FdrFJe || !page.cfb2h || !page.SNlM0e) return null;
+  const query = new URLSearchParams({
+    rpcids: 'FAvFKc', 'source-path': '/android/find/', 'f.sid': page.FdrFJe,
+    bl: page.cfb2h, hl: 'en-GB', _reqid: String(100000 + Math.floor(Math.random() * 900000)), rt: 'c',
+  });
+  const answer = await fetch(
+    location.origin + '/android/find/_/BoqWebFindMyDeviceUi/data/batchexecute?' + query, {
+      method: 'POST', credentials: 'include', headers: {'X-Same-Domain': '1'},
+      body: new URLSearchParams({
+        'f.req': JSON.stringify([[['FAvFKc', '[]', null, 'generic']]]), at: page.SNlM0e,
+      }),
+    });
+  return answer.ok ? await answer.text() : answer.status;
+})()"""
 
 # Chromium asks for a passkey or security key in a window of its own, which does
 # not exist without a screen: Google's page would wait for ever. Answer like a
@@ -183,6 +210,41 @@ def shape(vault_keys: Any) -> str:
         return re.sub(r"[^\w {}\[\]:,']|\w{24,}", "?", str(names))[:300]
     except (AttributeError, TypeError, ValueError):
         return type(vault_keys).__name__
+
+
+def key_versions(answer: str, shared_key: str) -> dict[str, dict[str, Any]]:
+    """Return every version of the owner key, still locked with the shared key.
+
+    Trackers can use a newer version than the one Google serves elsewhere. The
+    result is the field ``owner_key_versions`` of the integration. A version the
+    shared key does not open is left out; an answer in another form raises
+    ``LookupError`` with the names in it, never a value.
+    """
+    from Cryptodome.Cipher import AES  # noqa: PLC0415
+
+    # Lines of JSON between lines that only hold a length.
+    chunks = [json.loads(line) for line in answer.splitlines() if line[:2] == "[["]
+    items = [item for chunk in chunks for item in chunk if item]
+    payload = next((i[2] for i in items if i[:2] == ["wrb.fr", "FAvFKc"]), None)
+    if not isinstance(payload, str):
+        names = [str(item[0])[:12] for item in items]
+        raise LookupError(re.sub(r"[^\w.,' \[\]]", "?", f"{len(answer)} {names}")[:80])
+    found: dict[str, dict[str, Any]] = {}
+    for key, version, domain, epoch, *_ in json.loads(payload)[0][5]:
+        if domain != "finder_hw" or int(version) < 1:
+            continue
+        blob = b64decode(key, validate=True)
+        cipher = AES.new(bytes.fromhex(shared_key), AES.MODE_GCM, nonce=blob[:12])
+        try:
+            opened = cipher.decrypt_and_verify(blob[12:-16], blob[-16:])
+        except ValueError:
+            continue
+        known = found.get(str(version))
+        if len(opened) == KEY_BYTES and (known is None or epoch >= known["epoch"]):
+            found[str(version)] = {
+                "version": version, "epoch": epoch, "domain": domain, "key": blob.hex(),
+            }  # fmt: skip
+    return found
 
 
 def signed_in_addresses(answer: Any) -> set[str]:
@@ -262,6 +324,7 @@ class Browser:
         self._results: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
         self.viewer: web.WebSocketResponse | None = None
         self.size = (420, 720)
+        self._receiver: str | None = None
 
     async def start(self, language: str, scale: float = 1) -> None:
         """Start Chromium with an empty profile, as a user without rights."""
@@ -365,10 +428,19 @@ class Browser:
 
     async def receive_keys(self) -> None:
         """Take what the pages opened from now on hand to the Android app."""
-        await self.send(
+        answer = await self.send(
             "Page.addScriptToEvaluateOnNewDocument",
             source=KEY_RECEIVER % json.dumps(ACCOUNTS),
         )
+        self._receiver = answer.get("identifier")
+
+    async def forget_keys(self) -> None:
+        """Stop taking keys: the pages opened from now on are not the unlock page."""
+        if self._receiver is not None:
+            await self.send(
+                "Page.removeScriptToEvaluateOnNewDocument", identifier=self._receiver
+            )
+            self._receiver = None
 
     async def find_hub_key(self) -> str:
         """Wait for the Find Hub key; keys for anything else are passed over."""
@@ -507,6 +579,10 @@ class Login:
         self.scale = 1.0
         self.status: dict[str, Any] = {"step": 0}
         self.address: asyncio.Future[str] = asyncio.Future()
+        # The optional third step: asked for and given up on the page.
+        self.extra = False
+        self.skipped = asyncio.Event()
+        self.note = ""
 
     async def report(self, **status: Any) -> None:
         """Remember and show where the sign-in is."""
@@ -545,7 +621,7 @@ class Login:
         before, browser.viewer = browser.viewer, socket
         if before is not None:
             await before.close()
-        await socket.send_json({**self.status, **self.fields})
+        await socket.send_json({**self.status, **self.fields, "extra": self.extra})
         async for message in socket:
             if message.type is not WSMsgType.TEXT:
                 continue
@@ -564,12 +640,26 @@ class Login:
                 address = str(event["address"]).strip()
                 if ADDRESS.fullmatch(address) and not self.address.done():
                     self.address.set_result(address)
+            elif "extra" in event:
+                self.extra = event["extra"] is True
+            elif "skip" in event:
+                self.skipped.set()
             elif self.status["step"]:
                 await browser.act(event)
         return socket
 
     async def run(self) -> None:
         """Run the sign-in once the page has been opened."""
+        async with asyncio.timeout(TIME_LIMIT_S):
+            result = await self._sign_in()
+        # Saved before the optional step, so that nothing there can cost it.
+        save(result, self.output)
+        if self.extra and (versions := await self._extra_keys(result["shared_key"])):
+            result["owner_key_versions"] = versions
+            save(result, self.output)
+
+    async def _sign_in(self) -> dict[str, Any]:
+        """Steps 1 and 2: the account token and the Find Hub key."""
         browser = self.browser
         await self.opened.wait()
         LOG.info("The page is open; starting the browser")
@@ -608,16 +698,59 @@ class Login:
             # another account must not end up next to the token of this one.
             await self._check_account({address.casefold(), spelled.casefold()})
         key = await browser.find_hub_key()
-        save(
-            {
-                "username": address,
-                "aas_token": account_token,
-                f"android_id_{address}": android_id,
-                "shared_key": key,
-            },
-            self.output,
-        )
         LOG.info("Step 2 of 2 is done")
+        return {
+            "username": address,
+            "aas_token": account_token,
+            f"android_id_{address}": android_id,
+            "shared_key": key,
+        }
+
+    async def _extra_keys(self, shared_key: str) -> dict[str, dict[str, Any]]:
+        """Step 3, if asked for: fetch the versions of the owner key.
+
+        Google's Find Hub page signs in on its own and does not accept the
+        browser's session of step 2, so the user signs in there once more. Never
+        raises: the sign-in is complete without these keys.
+        """
+        browser = self.browser
+        found: dict[str, dict[str, Any]] = {}
+        why = "Google holds none that this account's key opens."
+        fetch = FETCH_VERSIONS % json.dumps(FIND_HUB_URL.partition("?")[0])
+        answer: Any = None
+        try:
+            await browser.forget_keys()
+            await self.report(step=3)
+            LOG.info("Step 3: waiting for the sign-in on Find Hub")
+            async with asyncio.timeout(VERSIONS_LIMIT_S):
+                await browser.send("Page.navigate", url=FIND_HUB_URL)
+                # Anything but text or a number: not there yet, or just leaving.
+                while not self.skipped.is_set():
+                    answer = await browser.evaluate(fetch)
+                    if isinstance(answer, str | int | float):
+                        break
+                    await asyncio.sleep(0.5)
+            if self.skipped.is_set():
+                why = "the step was skipped."
+            elif isinstance(answer, str):
+                found = key_versions(answer, shared_key)
+            else:
+                why = f"Google answered {int(answer)}."
+        except LookupError as err:
+            LOG.info("Step 3: an answer in another form, %s", err)
+            why = "Google's answer had another form than expected."
+        except TimeoutError:
+            why = "the sign-in on Find Hub took too long."
+        except Exception as err:  # noqa: BLE001 - an extra; no text, see above
+            LOG.info("Step 3: %s", type(err).__name__)
+            why = "something went wrong."
+        self.note = (
+            f"Extra tracker keys: {len(found)}."
+            if found
+            else f"No extra tracker keys: {why}"
+        )
+        LOG.info("Step 3 is over. %s", self.note)
+        return found
 
     async def _check_account(self, expected: set[str]) -> None:
         """End the sign-in if the browser is signed in to another account.
@@ -695,9 +828,8 @@ async def serve(login: Login) -> int:
     begun = time.monotonic()
     message: dict[str, Any]
     try:
-        async with asyncio.timeout(TIME_LIMIT_S):
-            await login.run()
-        status, message = 0, {"done": True}
+        await login.run()
+        status, message = 0, {"done": True, "note": login.note}
     except LoginFailed as err:
         status, message = 1, {"failed": str(err)}
     except TimeoutError:

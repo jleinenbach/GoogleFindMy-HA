@@ -27,4 +27,7 @@ check: Any = importlib.import_module("test_login_app_browser")
 
 for lock in ("", "touch"):
     check._check(asyncio.run(check._sign_in(Path(tempfile.mkdtemp()), pattern=lock)))
+# The optional step: one more sign-in on Find Hub, then the key versions.
+extra = asyncio.run(check._sign_in(Path(tempfile.mkdtemp()), extra="fetch"))
+check._check(extra, versions=True)
 print("The whole sign-in works.")

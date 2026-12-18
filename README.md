@@ -162,7 +162,7 @@ The manifest classifies Google Find My Device as a **hub** integration. Home Ass
 
 On these installations no script and no file is needed: add the integration and choose **Sign in with Google**. The integration downloads a small login app (about 270 MB, about 1 GB on disk), opens Google's sign-in in a new tab, imports the result and, unless you choose otherwise, removes the app again. It needs about 600 MB of free memory. Passkeys and security keys are not supported yet; choose **Try another way** on Google's page. Which methods work, what is stored and who can see the page: [`googlefindmy_login/DOCS.md`](googlefindmy_login/DOCS.md).
 
-If it does not work for your account or system, or a tracker needs the [owner-key versions from the account vault](#owner-key-versions-from-the-account-vault), which this app does not read, use the two parts below.
+If it does not work for your account or system, use the two parts below.
 
 ### <ins>Authentication Part 1 (generate `secrets.json`)</ins>
 
@@ -200,6 +200,8 @@ A login run writes this field when both conditions hold:
 
 - The vault was read in the same browser session. A full login (Google sign-in plus the unlock page) reads it together with the shared key. If the shared key is already cached but the field is missing, a normal run signs in to Google once more, without the unlock page, and reads only the vault.
 - A self-test passes: the vault entry of the version Spot serves right now must decrypt to the owner key Spot returns. If Spot's version is not in the vault, or the entry does not match, the field is not written and the run prints `Note: owner-key versions were not saved (cause=..., entries=...)`. The `secrets.json` stays usable either way.
+
+The login app behind **Sign in with Google** reads the vault only when you tick **Also fetch extra tracker keys** on its sign-in page. Google's Find Hub page then asks for one more sign-in, which you can skip. The app has no access to Spot, so it checks each version in another way: it keeps the ones that the shared key opens. This step has not been tested with a real Google account yet.
 
 When a tracker needs a version that neither Spot nor the field can supply, Home Assistant raises a Repairs issue for that tracker instead of asking you to re-authenticate the whole account. Its text names one of two remedies:
 

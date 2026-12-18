@@ -14,9 +14,10 @@
 - Requests for a passkey or security key are declined, so that Google offers
   another way.
 - Only the person who opened the sign-in can see and use it until it is over.
-- The options of the old app are gone. The owner-key versions of the account
-  vault (`owner_key_versions`) are not read; the Docker login helper and
-  `main.py` still do that.
+- The options of the old app are gone.
+- Optional, ticked on the sign-in page: fetch the owner-key versions of the
+  account vault (`owner_key_versions`) with one more sign-in on Google's Find
+  Hub page. Not tested with a real account yet.
 
 ## 0.1.3
 
