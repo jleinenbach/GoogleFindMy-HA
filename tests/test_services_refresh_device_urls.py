@@ -12,8 +12,9 @@ import pytest
 from homeassistant.core import ServiceCall
 from homeassistant.helpers.network import NoURLAvailableError
 
-from custom_components.googlefindmy import const, services
+from custom_components.googlefindmy import const, map_access, services
 from tests.helpers.config_entries_stub import make_config_entry
+from tests.helpers.map_access import arm_map_links, expected_token
 from tests.helpers.service_doubles import FakeServiceRegistry
 
 _StubServices = FakeServiceRegistry
@@ -101,15 +102,13 @@ def test_refresh_device_urls_uses_entry_scoped_tokens(
     hass.data = {"core.uuid": "ha-uuid", const.DOMAIN: {"entries": {}}}
     hass.services = _StubServices()
     hass.config_entries = config_entries
+    arm_map_links(hass)
 
     ctx = {
         "domain": const.DOMAIN,
         "resolve_canonical": lambda hass, device_id: (device_id, device_id),
         "is_active_entry": lambda entry: True,
         "primary_active_entry": lambda entries: entries[0] if entries else None,
-        "opt": lambda entry, key, default: entry.options.get(key, default),
-        "default_map_view_token_expiration": const.DEFAULT_MAP_VIEW_TOKEN_EXPIRATION,
-        "opt_map_view_token_expiration_key": const.OPT_MAP_VIEW_TOKEN_EXPIRATION,
         "redact_url_token": lambda url: url,
         "soft_migrate_entry": lambda hass, entry: None,
     }
@@ -146,7 +145,7 @@ def test_refresh_device_urls_uses_entry_scoped_tokens(
 
     monkeypatch.setattr(services.dr, "async_get", lambda hass: device_registry)
     monkeypatch.setattr(services, "get_url", lambda hass, **kwargs: base_url)
-    monkeypatch.setattr(services.time, "time", lambda: fake_now)
+    monkeypatch.setattr(map_access.time, "time", lambda: fake_now)
 
     async def _run_refresh() -> None:
         await services.async_register_services(hass, ctx)
@@ -157,10 +156,10 @@ def test_refresh_device_urls_uses_entry_scoped_tokens(
 
     asyncio.run(_run_refresh())
 
-    expected_entry_one_token = const.map_token_hex_digest(
+    expected_entry_one_token = expected_token(
         const.map_token_secret_seed("ha-uuid", "entry-1", False)
     )
-    expected_entry_two_token = const.map_token_hex_digest(
+    expected_entry_two_token = expected_token(
         const.map_token_secret_seed("ha-uuid", "entry-2", True, now=fake_now)
     )
 
@@ -195,15 +194,13 @@ async def test_refresh_device_urls_clears_url_for_a_disabled_entry(
     hass.data = {"core.uuid": "ha-uuid", const.DOMAIN: {"entries": {}}}
     hass.services = _StubServices()
     hass.config_entries = config_entries
+    arm_map_links(hass)
 
     ctx = {
         "domain": const.DOMAIN,
         "resolve_canonical": lambda hass, device_id: (device_id, device_id),
         "is_active_entry": lambda entry: True,
         "primary_active_entry": lambda entries: entries[0] if entries else None,
-        "opt": lambda entry, key, default: entry.options.get(key, default),
-        "default_map_view_token_expiration": const.DEFAULT_MAP_VIEW_TOKEN_EXPIRATION,
-        "opt_map_view_token_expiration_key": const.OPT_MAP_VIEW_TOKEN_EXPIRATION,
         "redact_url_token": lambda url: url,
         "soft_migrate_entry": lambda hass, entry: None,
     }
@@ -264,15 +261,13 @@ async def test_refresh_device_urls_uses_the_queried_entry_not_the_device_shim(
     hass.data = {"core.uuid": "ha-uuid", const.DOMAIN: {"entries": {}}}
     hass.services = _StubServices()
     hass.config_entries = config_entries
+    arm_map_links(hass)
 
     ctx = {
         "domain": const.DOMAIN,
         "resolve_canonical": lambda hass, device_id: (device_id, device_id),
         "is_active_entry": lambda entry: True,
         "primary_active_entry": lambda entries: entries[0] if entries else None,
-        "opt": lambda entry, key, default: entry.options.get(key, default),
-        "default_map_view_token_expiration": const.DEFAULT_MAP_VIEW_TOKEN_EXPIRATION,
-        "opt_map_view_token_expiration_key": const.OPT_MAP_VIEW_TOKEN_EXPIRATION,
         "redact_url_token": lambda url: url,
         "soft_migrate_entry": lambda hass, entry: None,
     }
@@ -293,7 +288,7 @@ async def test_refresh_device_urls_uses_the_queried_entry_not_the_device_shim(
 
     monkeypatch.setattr(services.dr, "async_get", lambda hass: device_registry)
     monkeypatch.setattr(services, "get_url", lambda hass, **kwargs: base_url)
-    monkeypatch.setattr(services.time, "time", lambda: fake_now)
+    monkeypatch.setattr(map_access.time, "time", lambda: fake_now)
 
     await services.async_register_services(hass, ctx)
     handler = hass.services.registered[
@@ -301,12 +296,8 @@ async def test_refresh_device_urls_uses_the_queried_entry_not_the_device_shim(
     ]
     await handler(ServiceCall({}))
 
-    expected = const.map_token_hex_digest(
-        const.map_token_secret_seed("ha-uuid", "entry-1", False)
-    )
-    foreign = const.map_token_hex_digest(
-        const.map_token_secret_seed("ha-uuid", "entry-2", False)
-    )
+    expected = expected_token(const.map_token_secret_seed("ha-uuid", "entry-1", False))
+    foreign = expected_token(const.map_token_secret_seed("ha-uuid", "entry-2", False))
     assert device_registry.updated["ha-dev-1"].endswith(f"?token={expected}")
     assert foreign not in device_registry.updated["ha-dev-1"]
 
@@ -334,15 +325,13 @@ async def test_refresh_device_urls_ignores_a_device_owned_by_a_foreign_entry(
     hass.data = {"core.uuid": "ha-uuid", const.DOMAIN: {"entries": {}}}
     hass.services = _StubServices()
     hass.config_entries = config_entries
+    arm_map_links(hass)
 
     ctx = {
         "domain": const.DOMAIN,
         "resolve_canonical": lambda hass, device_id: (device_id, device_id),
         "is_active_entry": lambda entry: True,
         "primary_active_entry": lambda entries: entries[0] if entries else None,
-        "opt": lambda entry, key, default: entry.options.get(key, default),
-        "default_map_view_token_expiration": const.DEFAULT_MAP_VIEW_TOKEN_EXPIRATION,
-        "opt_map_view_token_expiration_key": const.OPT_MAP_VIEW_TOKEN_EXPIRATION,
         "redact_url_token": lambda url: url,
         "soft_migrate_entry": lambda hass, entry: None,
     }
@@ -361,7 +350,7 @@ async def test_refresh_device_urls_ignores_a_device_owned_by_a_foreign_entry(
 
     monkeypatch.setattr(services.dr, "async_get", lambda hass: device_registry)
     monkeypatch.setattr(services, "get_url", lambda hass, **kwargs: base_url)
-    monkeypatch.setattr(services.time, "time", lambda: fake_now)
+    monkeypatch.setattr(map_access.time, "time", lambda: fake_now)
 
     await services.async_register_services(hass, ctx)
     handler = hass.services.registered[
@@ -389,15 +378,13 @@ def test_refresh_device_urls_skips_when_base_url_missing(
     hass.data = {"core.uuid": "ha-uuid", const.DOMAIN: {"entries": {}}}
     hass.services = _StubServices()
     hass.config_entries = config_entries
+    arm_map_links(hass)
 
     ctx = {
         "domain": const.DOMAIN,
         "resolve_canonical": lambda hass, device_id: (device_id, device_id),
         "is_active_entry": lambda entry: True,
         "primary_active_entry": lambda entries: entries[0] if entries else None,
-        "opt": lambda entry, key, default: entry.options.get(key, default),
-        "default_map_view_token_expiration": const.DEFAULT_MAP_VIEW_TOKEN_EXPIRATION,
-        "opt_map_view_token_expiration_key": const.OPT_MAP_VIEW_TOKEN_EXPIRATION,
         "redact_url_token": lambda url: url,
         "soft_migrate_entry": lambda hass, entry: None,
     }
@@ -452,15 +439,13 @@ def test_refresh_device_urls_skips_when_base_url_is_none(
     hass.data = {"core.uuid": "ha-uuid", const.DOMAIN: {"entries": {}}}
     hass.services = _StubServices()
     hass.config_entries = config_entries
+    arm_map_links(hass)
 
     ctx = {
         "domain": const.DOMAIN,
         "resolve_canonical": lambda hass, device_id: (device_id, device_id),
         "is_active_entry": lambda entry: True,
         "primary_active_entry": lambda entries: entries[0] if entries else None,
-        "opt": lambda entry, key, default: entry.options.get(key, default),
-        "default_map_view_token_expiration": const.DEFAULT_MAP_VIEW_TOKEN_EXPIRATION,
-        "opt_map_view_token_expiration_key": const.OPT_MAP_VIEW_TOKEN_EXPIRATION,
         "redact_url_token": lambda url: url,
         "soft_migrate_entry": lambda hass, entry: None,
     }
@@ -518,15 +503,13 @@ async def test_refresh_device_urls_visits_a_shared_device_once(
     hass.data = {"core.uuid": "ha-uuid", const.DOMAIN: {"entries": {}}}
     hass.services = _StubServices()
     hass.config_entries = config_entries
+    arm_map_links(hass)
 
     ctx = {
         "domain": const.DOMAIN,
         "resolve_canonical": lambda hass, device_id: (device_id, device_id),
         "is_active_entry": lambda entry: True,
         "primary_active_entry": lambda entries: entries[0] if entries else None,
-        "opt": lambda entry, key, default: entry.options.get(key, default),
-        "default_map_view_token_expiration": const.DEFAULT_MAP_VIEW_TOKEN_EXPIRATION,
-        "opt_map_view_token_expiration_key": const.OPT_MAP_VIEW_TOKEN_EXPIRATION,
         "redact_url_token": lambda url: url,
         "soft_migrate_entry": lambda hass, entry: None,
     }
@@ -555,7 +538,7 @@ async def test_refresh_device_urls_visits_a_shared_device_once(
 
     monkeypatch.setattr(services.dr, "async_get", lambda hass: device_registry)
     monkeypatch.setattr(services, "get_url", lambda hass, **kwargs: base_url)
-    monkeypatch.setattr(services.time, "time", lambda: fake_now)
+    monkeypatch.setattr(map_access.time, "time", lambda: fake_now)
 
     await services.async_register_services(hass, ctx)
     handler = hass.services.registered[
@@ -563,9 +546,7 @@ async def test_refresh_device_urls_visits_a_shared_device_once(
     ]
     await handler(ServiceCall({}))
 
-    expected = const.map_token_hex_digest(
-        const.map_token_secret_seed("ha-uuid", "entry-1", False)
-    )
+    expected = expected_token(const.map_token_secret_seed("ha-uuid", "entry-1", False))
     assert device_registry.updated == {
         "ha-shared": f"{base_url}/api/googlefindmy/map/device-alpha?token={expected}"
     }
@@ -593,15 +574,13 @@ async def test_refresh_device_urls_prefers_an_enabled_owner_of_a_shared_device(
     hass.data = {"core.uuid": "ha-uuid", const.DOMAIN: {"entries": {}}}
     hass.services = _StubServices()
     hass.config_entries = _StubConfigEntries([entry_one, entry_two])
+    arm_map_links(hass)
 
     ctx = {
         "domain": const.DOMAIN,
         "resolve_canonical": lambda hass, device_id: (device_id, device_id),
         "is_active_entry": lambda entry: True,
         "primary_active_entry": lambda entries: entries[0] if entries else None,
-        "opt": lambda entry, key, default: entry.options.get(key, default),
-        "default_map_view_token_expiration": const.DEFAULT_MAP_VIEW_TOKEN_EXPIRATION,
-        "opt_map_view_token_expiration_key": const.OPT_MAP_VIEW_TOKEN_EXPIRATION,
         "redact_url_token": lambda url: url,
         "soft_migrate_entry": lambda hass, entry: None,
     }
@@ -626,9 +605,7 @@ async def test_refresh_device_urls_prefers_an_enabled_owner_of_a_shared_device(
     ]
     await handler(ServiceCall({}))
 
-    expected = const.map_token_hex_digest(
-        const.map_token_secret_seed("ha-uuid", "entry-2", False)
-    )
+    expected = expected_token(const.map_token_secret_seed("ha-uuid", "entry-2", False))
     assert device_registry.updated == {
         "ha-shared": f"{base_url}/api/googlefindmy/map/device-alpha?token={expected}"
     }
@@ -649,14 +626,12 @@ async def test_refresh_device_urls_keeps_a_prefix_that_is_not_one_of_our_entries
     hass.data = {"core.uuid": "ha-uuid", const.DOMAIN: {"entries": {}}}
     hass.services = _StubServices()
     hass.config_entries = _StubConfigEntries([entry])
+    arm_map_links(hass)
     ctx = {
         "domain": const.DOMAIN,
         "resolve_canonical": lambda hass, device_id: (device_id, device_id),
         "is_active_entry": lambda entry: True,
         "primary_active_entry": lambda entries: entries[0] if entries else None,
-        "opt": lambda entry, key, default: entry.options.get(key, default),
-        "default_map_view_token_expiration": const.DEFAULT_MAP_VIEW_TOKEN_EXPIRATION,
-        "opt_map_view_token_expiration_key": const.OPT_MAP_VIEW_TOKEN_EXPIRATION,
         "redact_url_token": lambda url: url,
         "soft_migrate_entry": lambda hass, entry: None,
     }
@@ -681,9 +656,7 @@ async def test_refresh_device_urls_keeps_a_prefix_that_is_not_one_of_our_entries
     ]
     await handler(ServiceCall({}))
 
-    expected = const.map_token_hex_digest(
-        const.map_token_secret_seed("ha-uuid", "entry-1", False)
-    )
+    expected = expected_token(const.map_token_secret_seed("ha-uuid", "entry-1", False))
     assert device_registry.updated == {
         "ha-dev": f"{base_url}/api/googlefindmy/map/other:device-alpha?token={expected}"
     }
@@ -707,15 +680,13 @@ async def _run_disabled_entry_refresh(
     hass.data = {"core.uuid": "ha-uuid", const.DOMAIN: {"entries": {}}}
     hass.services = _StubServices()
     hass.config_entries = _StubConfigEntries([entry])
+    arm_map_links(hass)
 
     ctx = {
         "domain": const.DOMAIN,
         "resolve_canonical": lambda hass, device_id: (device_id, device_id),
         "is_active_entry": lambda entry: True,
         "primary_active_entry": lambda entries: entries[0] if entries else None,
-        "opt": lambda entry, key, default: entry.options.get(key, default),
-        "default_map_view_token_expiration": const.DEFAULT_MAP_VIEW_TOKEN_EXPIRATION,
-        "opt_map_view_token_expiration_key": const.OPT_MAP_VIEW_TOKEN_EXPIRATION,
         "redact_url_token": lambda url: url,
         "soft_migrate_entry": lambda hass, entry: None,
     }
@@ -792,24 +763,11 @@ async def test_refresh_device_urls_leaves_an_already_empty_link_alone(
     assert "Refreshed URLs for 0 Google Find My devices" in caplog.text
 
 
-def _raising_opt(entry: Any, key: str, default: bool) -> bool:
-    raise RuntimeError("opt reader broken")
-
-
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "opt_reader",
-    [None, _raising_opt],
-    ids=["no-opt-reader", "opt-reader-raises"],
-)
-async def test_refresh_device_urls_reads_token_expiration_without_the_opt_reader(
-    monkeypatch: pytest.MonkeyPatch, opt_reader: Any
+async def test_refresh_device_urls_follows_the_token_expiration_of_the_entry(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Without a usable ``opt`` reader the expiration option comes from the entry.
-
-    The token policy must still follow the entry: an entry with token
-    expiration on gets the weekly token, not the static one.
-    """
+    """An entry with token expiration on gets the weekly token, not the static one."""
 
     fake_now = 1_209_600
     base_url = "https://example.test"
@@ -823,19 +781,16 @@ async def test_refresh_device_urls_reads_token_expiration_without_the_opt_reader
     hass.data = {"core.uuid": "ha-uuid", const.DOMAIN: {"entries": {}}}
     hass.services = _StubServices()
     hass.config_entries = _StubConfigEntries([entry])
+    arm_map_links(hass)
 
     ctx: dict[str, Any] = {
         "domain": const.DOMAIN,
         "resolve_canonical": lambda hass, device_id: (device_id, device_id),
         "is_active_entry": lambda entry: True,
         "primary_active_entry": lambda entries: entries[0] if entries else None,
-        "default_map_view_token_expiration": False,
-        "opt_map_view_token_expiration_key": const.OPT_MAP_VIEW_TOKEN_EXPIRATION,
         "redact_url_token": lambda url: url,
         "soft_migrate_entry": lambda hass, entry: None,
     }
-    if opt_reader is not None:
-        ctx["opt"] = opt_reader
 
     devices = {
         "ha-dev-1": SimpleNamespace(
@@ -851,7 +806,7 @@ async def test_refresh_device_urls_reads_token_expiration_without_the_opt_reader
     device_registry = _StubDeviceRegistry(devices)
     monkeypatch.setattr(services.dr, "async_get", lambda hass: device_registry)
     monkeypatch.setattr(services, "get_url", lambda hass, **kwargs: base_url)
-    monkeypatch.setattr(services.time, "time", lambda: fake_now)
+    monkeypatch.setattr(map_access.time, "time", lambda: fake_now)
 
     await services.async_register_services(hass, ctx)
     handler = hass.services.registered[
@@ -859,7 +814,7 @@ async def test_refresh_device_urls_reads_token_expiration_without_the_opt_reader
     ]
     await handler(ServiceCall({}))
 
-    weekly = const.map_token_hex_digest(
+    weekly = expected_token(
         const.map_token_secret_seed("ha-uuid", "entry-1", True, now=fake_now)
     )
     assert device_registry.updated == {

@@ -86,9 +86,6 @@ def full_ctx() -> dict[str, Any]:
         # set on the (empty options/data) test entries, it always falls
         # through to the caller's own default -- a flat return_value=False
         # would silently satisfy every bool-typed option read the same way.
-        "opt": mock.Mock(side_effect=lambda entry, key, default: default),
-        "default_map_view_token_expiration": False,
-        "opt_map_view_token_expiration_key": "map_view_token_expiration",
         "redact_url_token": mock.Mock(return_value="<redacted-url>"),
         "soft_migrate_entry": mock.AsyncMock(),
         "migrate_unique_ids": mock.AsyncMock(),

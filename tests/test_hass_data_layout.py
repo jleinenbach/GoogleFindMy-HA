@@ -2640,9 +2640,9 @@ def test_hass_data_layout(
             assert not added_entities
 
             monkeypatch.setattr(
-                map_view_module,
-                "_resolve_entry_by_token",
-                lambda _hass, _token: (entry, {"token"}),
+                map_view_module.map_access,
+                "resolve_entry_by_token",
+                lambda _hass, _token: entry,
             )
 
             class _StubEntityRegistry:
@@ -4147,9 +4147,6 @@ def test_service_no_active_entry_placeholders(
             "resolve_canonical": lambda _hass, device_id: (device_id, device_id),
             "is_active_entry": lambda entry: getattr(entry, "active", False),
             "primary_active_entry": lambda entries_list: None,
-            "opt": lambda entry, key, default=None: default,
-            "default_map_view_token_expiration": False,
-            "opt_map_view_token_expiration_key": "map_view_token_expiration",
             "redact_url_token": lambda token: token,
             "soft_migrate_entry": AsyncMock(),
         }
