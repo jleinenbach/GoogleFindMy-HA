@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.3
+
+- Your page no longer says that Google's page is not responding when only the
+  picture is late, and what you tap meanwhile is no longer dropped.
+- When the picture stays away after the size of your window has changed, the app
+  now notices it in more cases and starts the picture again.
+- When the connection to your page is lost, the page says so, and afterwards also
+  if something you tapped or typed meanwhile is missing. After such a tap, tap
+  again before you type.
+- **Skip this step** only says that it finishes when the app has been told.
+
 ## 0.1.2
 
 - When a page of Google's hangs, the connection to your page no longer breaks. An

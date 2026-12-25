@@ -291,6 +291,7 @@ async def test_the_user_hears_that_there_is_no_picture(
     browser.send = send
     async with asyncio.timeout(PATIENCE_S):
         await browser.fit(390, 600)
+        await browser.pictured()
     told = [call.kwargs for call in browser.tell.await_args_list]
     assert told == ([] if works else [{"no_picture": True}])
 

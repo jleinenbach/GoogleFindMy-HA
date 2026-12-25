@@ -56,8 +56,29 @@ const withoutVersions = {
   unexpected: "something went wrong.",
 };
 let fields = [], pad = null, asking = false, blind = false, over = false, misses = 0, size, socket, retry;
+// heard: this connection has brought a message; undefined before the first one.
+// hangs: Google's page does. missed: what was lost with a connection, see `send`.
+let heard, hangs = false, missed = 0;
 
-const send = message => socket?.readyState === 1 && socket.send(JSON.stringify(message));
+// Says whether the message was sent. What the user does is not kept for the next
+// connection: it was meant for the picture of that moment. The bar says so until the
+// next tap. After a lost tap (2) the keys are held back until then, as in login.py:
+// they would land in another field. After anything else that was lost (1) they go on,
+// and Tab or Enter ends it as well, for whoever has only a keyboard.
+const send = message => {
+  const kind = Object.keys(message)[0];
+  const aims = kind === "tap" || kind === "press", typed = kind === "text" || kind === "key";
+  // Home Assistant's proxy opens a connection even when the app has ended.
+  const sent = socket?.readyState === 1 && (kind === "size" || !!heard) && !(typed && missed === 2);
+  if (sent) {
+    socket.send(JSON.stringify(message));
+    if (aims || kind === "skip" || message.key === "Tab" || message.key === "Enter") missed = 0;
+  } else if (heard !== undefined && (aims || typed || kind === "move" || kind === "release")) {
+    missed = aims ? 2 : missed || 1;
+  }
+  showState();
+  return sent;
+};
 const say = (text, ...more) => { note.replaceChildren(text, ...more); note.hidden = false; };
 
 // The next picture takes the text away again.
@@ -66,10 +87,17 @@ const sayBlind = () => {
   say("Google's page sends no picture. Reload this page to try again.");
 };
 
-// Google's page hangs. The app drops taps then, and what is typed after one.
-const saySilent = silent => {
-  $("silent").textContent = silent ? "Google's page is not responding. Please wait, then tap again where you want to go on." : "";
-};
+// One text at a time: what keeps the user from going on, or what to do about it.
+function showState() {
+  const text = over ? ""
+    : heard === false ? "The connection was lost and is being restored. Please wait, then tap again where you want to go on."
+    // The app drops taps then, and what is typed after one.
+    : hangs ? "Google's page is not responding. Please wait, then tap again where you want to go on."
+    : missed ? "The connection was interrupted. What you did last may be missing: check it, then tap again where you want to go on."
+    : "";
+  // Only a change: every picture leads here, and a screen reader reads it out.
+  if ($("silent").textContent !== text) $("silent").textContent = text;
+}
 
 function resize() {
   if (over) return;
@@ -89,7 +117,7 @@ function askAddress() {
   const input = Object.assign(document.createElement("input"), {type: "email", placeholder: "name@gmail.com"});
   const button = Object.assign(document.createElement("button"), {textContent: "Continue"});
   const hint = Object.assign(document.createElement("p"), {id: "hint"});
-  button.onclick = () => send({address: input.value});
+  button.onclick = () => { hint.textContent = send({address: input.value}) ? "" : "This was not sent. Please try again in a moment."; };
   input.onkeydown = event => { if (event.key === "Enter") button.click(); };
   say("Which Google account did you just sign in to?", input, button, hint);
   input.focus();
@@ -126,6 +154,7 @@ function connect() {
   socket.onmessage = event => {
     // Not in onopen: Home Assistant's proxy opens it even when the app has ended.
     misses = 0;
+    heard = true;
     const message = JSON.parse(event.data);
     if (message.image && !over) {
       blind = false;
@@ -149,17 +178,20 @@ function connect() {
       say("This sign-in is now open on another page. To go on here, reload this page.");
     }
     if (message.done || message.failed) finish(message);
-    if ("silent" in message || over) saySilent(message.silent && !over);
+    if ("silent" in message) hangs = message.silent;
+    showState();
   };
   socket.onclose = () => {
-    saySilent(false);  // the app says it again to a new connection
-    if (over) return;
-    if (++misses > 20) {
+    if (heard) heard = false;
+    hangs = false;  // the app says it again to a new connection
+    if (!over && ++misses > 20) {
+      over = true;
       $("step").textContent = "Not connected";
       showFooter(false);
       say("The connection was lost. If the sign-in was not finished yet, reload this page to go on.");
-      return;
     }
+    showState();
+    if (over) return;
     clearTimeout(retry);
     retry = setTimeout(connect, 1000);
   };
@@ -233,7 +265,7 @@ document.addEventListener("keydown", event => {
   if (note.hidden && !stays && !["Tab", "Shift"].includes(event.key) && document.activeElement !== keys) keys.focus({preventScroll: true});
 }, true);
 
-$("skip").onclick = () => { send({skip: true}); say("Finishing without this step…"); };
+$("skip").onclick = () => { if (send({skip: true})) say("Finishing without this step…"); };
 $("open").hidden = isSecureContext;
 new ResizeObserver(resize).observe(main);
 const {failed} = document.documentElement.dataset;
