@@ -7,8 +7,7 @@ on:
   # merge ref of every pull request, `main` after every push, and once a week
   # so that queries added by a new CodeQL release reach an unchanged `main`.
   # No branch or path filter on `pull_request`: a check that may later become
-  # required must be able to report on every pull request, and development
-  # happens on version branches as well as on `main`.
+  # required must be able to report on every pull request, into any branch.
   #
   # The pass/fail verdict of the resulting check is not decided in this file.
   # It comes from the repository's code scanning setting "check failure"
