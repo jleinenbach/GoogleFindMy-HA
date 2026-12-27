@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import importlib
 import inspect
 import json
+import signal
 import sys
+import threading
 import typing
 import warnings
 from collections.abc import Callable, Generator, Iterable, Mapping
@@ -14,10 +17,11 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
-from types import CodeType, ModuleType, SimpleNamespace
+from types import CodeType, FrameType, ModuleType, SimpleNamespace
 from typing import Any, cast
 from unittest.mock import patch
 
+import psutil
 import pytest
 import pytest_socket
 import yaml
@@ -26,8 +30,9 @@ from tests.helpers import ha_plugin
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    """Allow sockets globally and register asyncio markers for coroutine tests."""
+    """Allow sockets, register the asyncio marker and prepare for SIGTERM."""
 
+    _take_children_along_on_sigterm()
     pytest_socket.enable_socket()
     config.option.disable_socket = False
     config.option.allow_unix_socket = True
@@ -1030,15 +1035,53 @@ def pytest_xdist_make_scheduler(config: pytest.Config, log: Any) -> Any:
     return _GroupedLoadFileScheduling(config, log)
 
 
+def _end_children_and_stop(signum: int, _frame: FrameType | None) -> None:
+    """Kill every child process, then end as SIGTERM always does.
+
+    The run is not wound down like after Ctrl+C: a test that blocks its event
+    loop or swallows the cancellation would outlive the signal, and ``timeout``
+    exists for just those tests. Under xdist the workers are children too.
+    """
+
+    try:
+        for child in psutil.Process().children(recursive=True):
+            with contextlib.suppress(psutil.Error):
+                child.kill()
+    finally:
+        # Whatever went wrong above, the signal must not be lost.
+        signal.signal(signum, signal.SIG_DFL)
+        signal.raise_signal(signum)
+
+
+def _take_children_along_on_sigterm() -> None:
+    """Keep SIGTERM from leaving processes behind.
+
+    By default ``timeout 60 pytest ...`` ends Python without running a single
+    ``finally``, and a child with a session of its own, such as the Chromium of
+    the sign-in app, lives on without a parent. Called at the start and again
+    before every test, because asyncio resets SIGTERM to the default when a loop
+    gives it back. A handler that somebody else has set stays.
+    """
+
+    if (
+        threading.current_thread() is threading.main_thread()
+        and signal.getsignal(signal.SIGTERM) is signal.SIG_DFL
+    ):
+        signal.signal(signal.SIGTERM, _end_children_and_stop)
+
+
 @pytest.hookimpl(tryfirst=True)
 def pytest_runtest_protocol(item: pytest.Item, nextitem: pytest.Item | None) -> None:
-    """Record each test that starts in this process; pytest then runs it as usual.
+    """Prepare and record each test that starts in this process.
+
+    Pytest then runs it as usual.
 
     The hook is ``firstresult``; returning ``None`` hands the run on to the
     next implementation. See ``nodeids_run_in_this_process``.
     """
 
     del nextitem
+    _take_children_along_on_sigterm()
     item.config.stash.setdefault(_NODEIDS_RUN_IN_THIS_PROCESS, set()).add(item.nodeid)
 
 

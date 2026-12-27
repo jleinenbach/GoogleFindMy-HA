@@ -620,8 +620,8 @@ async def test_the_stop_handler_ends_with_the_write_block(
     finally:
         signal.signal(signal.SIGTERM, previous)
 
-    assert seen["in_block"] not in (signal.SIG_DFL, signal.SIG_IGN, None)
-    assert seen["after_block"] == signal.SIG_DFL
+    assert seen["in_block"] not in (previous, signal.SIG_DFL, signal.SIG_IGN, None)
+    assert seen["after_block"] == previous
 
 
 @pytest.mark.asyncio

@@ -94,10 +94,11 @@ violation for a guard) live under `tests/fixtures/<name>/` with an
 `__init__.py` that says what they are for, each file carrying the
 repository-relative path header like every other test file. Keep the
 `test_*.py` and `*_test.py` naming away from them: pytest collects nothing
-there, `ruff` reads all of it. The nine instances are `tests/fixtures/registry_guard_probe/`,
+there, `ruff` reads all of it. The ten instances are `tests/fixtures/registry_guard_probe/`,
 `tests/fixtures/kill_probe/`, `tests/fixtures/map_tiles_probe/`, `tests/fixtures/stop_probe/`,
 `tests/fixtures/undefined_alias_probe/`, `tests/fixtures/socket_guard_probe/`, `tests/fixtures/semgrep_stub/`,
-`tests/fixtures/bootstrap_python_stub/` and `tests/fixtures/signin_app_probe/`; source held in a string literal inside a
+`tests/fixtures/bootstrap_python_stub/`, `tests/fixtures/sigterm_probe/` and
+`tests/fixtures/signin_app_probe/`; source held in a string literal inside a
 test is read by no linter, and a typo there surfaces only as a broken child at
 run time.
 
@@ -540,6 +541,18 @@ PyYAML handlers, caches of `typing`), and repeated imports share their code
 objects, because coverage on Python 3.14 never releases one.
 `tests/test_conftest_release_generation.py` runs the fixture once and fails when
 that generation stays alive.
+
+### Stopping a run
+
+`timeout 60 pytest ...` sends SIGTERM, whose default ends Python without running
+a single `finally`; the Chromium of the sign-in app has a session of its own and
+would live on. `_take_children_along_on_sigterm()` in `tests/conftest.py` installs
+a handler that kills all child processes and then ends the run as before, unless
+a test has set a handler of its own. `finally` blocks and fixture finalizers still
+do not run, so temporary files stay; `timeout -s INT -k 60 60 pytest ...` stops
+like Ctrl+C and runs them, but a test that blocks its event loop ignores that
+until SIGKILL follows, and SIGKILL leaves the children behind.
+`tests/test_conftest_sigterm.py` proves the rule with an inner run.
 
 ### Async setup entry harness expectations
 
