@@ -435,7 +435,17 @@ class LocateOperations(_MixinBase):
                 (`services.py`); the release time replaces the floor.
 
         Returns:
-            A dictionary containing the location data (empty dict on gating).
+            A dictionary containing the location data. It is empty on gating,
+            when the tracker had nothing to report, and for the failures that
+            ``api.py`` or a branch below still turns into an empty result, a
+            rejected sign-in (``ConfigEntryAuthFailed``) among them.
+
+        Raises:
+            LocationRequestNotAcceptedError: The request failed before Google
+                confirmed it. The caller decides what the user sees; the reason
+                is logged here.
+            HomeAssistantError: The Spot sign-in was rejected for good, the
+                shared key is stale, or an unexpected error occurred.
 
         Corrections:
             - Persist the received location data into the coordinator cache.
@@ -959,30 +969,27 @@ class LocateOperations(_MixinBase):
                     )
                     raise HomeAssistantError(message) from dec_err
                 except LocationRequestNotAcceptedError as not_accepted_err:
-                    # The request never got past this integration's accept point. For the
-                    # manual path that is an ordinary empty result, exactly as it
-                    # looks to the user today -- a locate that found nothing. What
-                    # changes is what does NOT happen on the way there: the
-                    # `_set_auth_state(failed=False)` on the success path above is
-                    # skipped by construction, so a 5xx can no longer clear the
-                    # account's auth-failure state on its way through. That skip is
-                    # the whole point of catching this here.
+                    # The request never got past this integration's accept point.
+                    # The `_set_auth_state(failed=False)` on the success path above
+                    # is skipped by construction, so a 5xx cannot clear the
+                    # account's auth-failure state on its way through.
                     #
-                    # Returns rather than raises, unlike the broad handler below: a
-                    # failed request is not an "unexpected error" worth a red toast
-                    # in the UI, and re-wrapping it into a `HomeAssistantError` would
-                    # be a behaviour change this step does not intend. It must still
-                    # sit BEFORE that handler, though -- `Exception` is the base, so
-                    # the broad branch would otherwise claim it first.
+                    # Passes the signal on unchanged. An empty result would look
+                    # like an idle tag, and the service would report success. The
+                    # user-facing text belongs to `services.py`, which recognises
+                    # this case by its type. That is also why this branch sits
+                    # BEFORE the broad handler below: `Exception` is the base, so
+                    # that handler would re-wrap the signal into its own error.
                     #
                     # WARNING, not DEBUG. This path runs because someone asked for
                     # it -- a button press, an automation, or the `locate_device` /
                     # `locate_external` service -- so the failure has an audience and
                     # a moment. The poll loop logs the SAME condition at DEBUG, and
                     # that is the same rule rather than an inconsistency: it runs
-                    # unattended and repeatedly. Leaving it at DEBUG here would have
-                    # made a user ask for a locate, get nothing, and find nothing in
-                    # the log at the default level.
+                    # unattended and repeatedly. The error text of the service sends
+                    # the user to this record, and after a button press the log is
+                    # the only place that shows the failure, because the button
+                    # does not wait for the result.
                     #
                     # Two neighbours could be read as precedent, and exactly one of
                     # them is. NOT the `NovaRateLimitError` / `NovaHTTPError` handlers
@@ -1054,7 +1061,7 @@ class LocateOperations(_MixinBase):
                     self.note_error(
                         not_accepted_err, where="async_locate_device", device=name
                     )
-                    return {}
+                    raise
                 except Exception as err:
                     short_err = self._short_error_message(err)
                     _LOGGER.error("Manual locate for %s failed: %s", name, short_err)

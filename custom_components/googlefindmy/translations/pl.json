@@ -1148,6 +1148,9 @@
     "locate_failed": {
       "message": "Nie udało się zlokalizować urządzenia {device_id}: {error}"
     },
+    "locate_request_not_accepted": {
+      "message": "Żądanie lokalizacji dla {device_id} nie powiodło się, zanim Google je potwierdził. Wpis w dzienniku dla tej próby podaje etap; zwykle jest to niegotowe połączenie push, wygasłe logowanie, błąd serwera lub sieci albo ograniczenie liczby żądań."
+    },
     "play_sound_failed": {
       "message": "Nie udało się odtworzyć dźwięku na {device_id}: {error}"
     },

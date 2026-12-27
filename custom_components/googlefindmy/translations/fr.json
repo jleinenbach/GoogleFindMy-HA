@@ -1148,6 +1148,9 @@
     "locate_failed": {
       "message": "Échec de la localisation de l’appareil {device_id} : {error}"
     },
+    "locate_request_not_accepted": {
+      "message": "La demande de localisation pour {device_id} a échoué avant que Google ne la confirme. L'entrée de journal de cette tentative indique l'étape; il s'agit le plus souvent d'une liaison push qui n'est pas prête, d'une connexion expirée, d'une erreur serveur ou réseau, ou d'une limite de débit."
+    },
     "play_sound_failed": {
       "message": "Échec de la lecture du son sur {device_id} : {error}"
     },

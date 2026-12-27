@@ -162,28 +162,32 @@ class LocationRequestNotAcceptedError(Exception):
     ``except Exception`` on the path catches this type as well, because
     ``Exception`` IS the base. Measured, three sit on the raise path (the inner
     FCM handler and the outer surfacing handler in this module, and the handler
-    in ``api.py`` before its ``return {}``) and two more downstream
-    (the per-device handler in ``coordinator/polling.py`` and the one in
-    ``coordinator/locate.py``). Every one of them needs an explicit
-    ``except LocationRequestNotAcceptedError: raise`` -- or a dedicated branch --
-    placed BEFORE it, and all five carry one. Deleting any of them, or moving it
-    behind its broad neighbour, silently restores the empty result this type was
-    introduced to replace; that is what the seam tests in
-    ``tests/test_location_request_not_accepted.py`` exist to catch. The count and
+    in ``api.py`` before its ``return {}``) and four more downstream
+    (the per-device handler in ``coordinator/polling.py``, the one in
+    ``coordinator/locate.py``, and the two locate services in ``services.py``,
+    which turn the signal into the translated error the user sees). Every one
+    of them needs an explicit ``except LocationRequestNotAcceptedError: raise``
+    -- or a dedicated branch -- placed BEFORE it, and all seven carry one.
+    Deleting any of them, or moving it behind its broad neighbour, silently
+    restores the empty result this type was introduced to replace or, in
+    ``coordinator/locate.py`` and ``services.py``, turns the signal into a
+    generic error; that is what the seam tests in
+    ``tests/test_location_request_not_accepted.py`` and
+    ``tests/test_services_handler_contracts.py`` exist to catch. The count and
     the ordering are not prose alone: ``TestTheDocumentedExtentStaysTrue`` in
     ``tests/test_nova_request.py`` derives both from the AST, so change the
     extent and this paragraph in the same commit. What it derives is the set of
     blocks that CARRY a guard -- a broad handler newly added on this path
-    WITHOUT one never enters that set and leaves "all five carry one" quietly
+    WITHOUT one never enters that set and leaves "all seven carry one" quietly
     wrong, which is the direction the seam tests above cover instead.
 
-    A SIXTH broad handler exists and deliberately has no guard:
+    An EIGHTH broad handler exists and deliberately has no guard:
     ``api._run_sync_helper`` flattens every exception to the caller's default, so
     the synchronous ``api.get_device_location`` still hands back ``{}`` for this
     signal too. That is the documented contract of the sync entry point rather
     than an oversight, and it is pinned as such by
     ``test_the_sync_wrapper_still_flattens_the_signal_to_an_empty_dict``. Counting
-    it among the five would be wrong; leaving it out of the count without saying
+    it among the seven would be wrong; leaving it out of the count without saying
     so would read as a completeness claim the path does not support. Its
     guardlessness is pinned too, and by the same AST rows in
     ``TestTheDocumentedExtentStaysTrue``: adding a guard there is a behaviour

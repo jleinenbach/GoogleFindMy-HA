@@ -5899,7 +5899,9 @@ async def async_handle_manual_locate(
           a locate that produced data from one that produced none. The second
           line names no cause: the coordinator logs the reason where it knows it.
         - On failure: raise HomeAssistantError and mirror a redacted error record
-          into the coordinator diagnostics buffer (if present).
+          into the coordinator diagnostics buffer (if present). A request that
+          was not accepted passes through as `LocationRequestNotAcceptedError`,
+          without such a record.
 
     This function should be called by your button entity handler.
     """

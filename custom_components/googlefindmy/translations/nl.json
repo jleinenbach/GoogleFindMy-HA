@@ -1148,6 +1148,9 @@
     "locate_failed": {
       "message": "Kan apparaat {device_id} niet lokaliseren: {error}"
     },
+    "locate_request_not_accepted": {
+      "message": "Het locatieverzoek voor {device_id} is mislukt voordat Google het bevestigde. De logregel van deze poging noemt de fase; meestal is dat een pushverbinding die niet gereed is, een verlopen aanmelding, een server- of netwerkfout, of een snelheidslimiet."
+    },
     "play_sound_failed": {
       "message": "Kan geluid niet afspelen op {device_id}: {error}"
     },

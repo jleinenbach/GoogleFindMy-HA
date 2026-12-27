@@ -653,41 +653,42 @@ def locate_coord(monkeypatch: pytest.MonkeyPatch) -> LocateStub:
 
 
 @pytest.mark.asyncio
-async def test_locate_returns_empty_on_the_signal_without_raising(
+async def test_locate_passes_the_signal_on_and_releases_the_device(
     locate_coord: LocateStub,
 ) -> None:
-    """Manual locate degrades to an empty result instead of a user-facing error.
+    """Manual locate hands the signal to its caller and leaves nothing behind.
 
-    The broad handler this branch precedes re-wraps whatever reaches it into a
-    ``HomeAssistantError``, which surfaces as a red toast. A refused request is not
-    an unexpected error, and the user already sees the honest outcome -- the locate
-    found nothing -- so the visible behaviour is deliberately unchanged from today.
-    What changes is invisible and sits in the next test.
+    An empty dict is also what a healthy idle tag returns, so the service could not
+    tell a failed request from it and would report success. The
+    signal must arrive as itself: the broad handler below this branch would
+    re-wrap it into a ``HomeAssistantError`` with a text of its own, and the
+    service could no longer tell the two apart by type.
 
-    Its COVERAGE is subsumed: measured, there is no change to the branch under which
-    this test goes red while the WARNING test below stays green. It is kept for the
-    named failure mode rather than for the assertion -- and it is the one test here
-    that a do-nothing ``async_locate_device`` would satisfy, which is why the control
-    at the end of this group exists.
+    Leaving through an exception must not cost the cleanup: the device lock is
+    free again, the request is no longer in flight, the listeners heard about
+    both the start and the end, and the wake-up time was armed once.
     """
     coord = locate_coord
-    coord.api.async_get_device_location = AsyncMock(
-        side_effect=LocationRequestNotAcceptedError(stage="network_error")
-    )
+    signal = LocationRequestNotAcceptedError(stage="network_error")
+    in_flight_during_request: list[bool] = []
 
-    # Caught rather than left to propagate, and the difference is legibility, not
-    # coverage: ``Exception`` is the signal's base class, so the branch below this
-    # one claims it the moment the two swap places and re-wraps it into exactly this
-    # error. An unguarded await would report that as an unhandled exception in a
-    # test about an empty dict; naming it says which branch ran.
-    try:
-        result = await coord.async_locate_device("dev-1")
-    except HomeAssistantError as err:  # pragma: no cover - failure path
-        pytest.fail(
-            f"the broad handler claimed the signal and raised a red toast: {err}"
-        )
+    async def _refuse(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+        in_flight_during_request.append("dev-1" in coord._locate_inflight)
+        raise signal
 
-    assert result == {}
+    coord.api.async_get_device_location = AsyncMock(side_effect=_refuse)
+    coord.async_update_listeners = MagicMock(return_value=None)
+    coord._async_rearm_poll_wake = MagicMock(return_value=None)
+
+    with pytest.raises(LocationRequestNotAcceptedError) as excinfo:
+        await coord.async_locate_device("dev-1")
+
+    assert excinfo.value is signal
+    assert in_flight_during_request == [True]
+    assert coord._locate_inflight == set()
+    assert not coord._device_action_locks["dev-1"].locked()
+    assert coord.async_update_listeners.call_count == 2
+    coord._async_rearm_poll_wake.assert_called_once_with()
 
 
 @pytest.mark.asyncio
@@ -713,20 +714,20 @@ async def test_locate_does_not_clear_the_auth_state_on_the_signal(
         side_effect=LocationRequestNotAcceptedError(stage="nova_request_failed")
     )
 
-    result = await coord.async_locate_device("dev-1")
+    with pytest.raises(LocationRequestNotAcceptedError):
+        await coord.async_locate_device("dev-1")
 
-    assert result == {}
     coord._set_auth_state.assert_not_called()
     coord.config_entry.async_start_reauth.assert_not_called()
     coord.note_error.assert_called_once()
 
 
 @pytest.mark.asyncio
-async def test_locate_warns_and_returns_empty_on_an_unaccepted_request(
+async def test_locate_warns_and_raises_on_an_unaccepted_request(
     locate_coord: LocateStub,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """The level is the branch's only visible output, so it is asserted, not assumed.
+    """The level is asserted, not assumed: after a button press only the log shows it.
 
     This path runs because someone asked for it -- a button, an automation, or the
     ``locate_device`` service. DEBUG would mean asking, getting nothing, and finding
@@ -759,12 +760,14 @@ async def test_locate_warns_and_returns_empty_on_an_unaccepted_request(
         side_effect=LocationRequestNotAcceptedError(stage="server_error")
     )
 
-    with caplog.at_level(
-        logging.DEBUG, logger="custom_components.googlefindmy.coordinator.locate"
+    with (
+        caplog.at_level(
+            logging.DEBUG, logger="custom_components.googlefindmy.coordinator.locate"
+        ),
+        pytest.raises(LocationRequestNotAcceptedError),
     ):
-        result = await coord.async_locate_device("dev-1")
+        await coord.async_locate_device("dev-1")
 
-    assert result == {}
     records = [
         record
         for record in caplog.records
@@ -818,10 +821,10 @@ async def test_locate_on_a_healthy_idle_tag_returns_empty_and_clears_nothing(
 
     Every other test in this module injects the signal, so all of them observe the
     branch that skips the reset for a different reason -- the raise, not the guard.
-    Measured, a stubbed-out ``async_locate_device`` that did nothing at all would
-    still satisfy ``test_locate_returns_empty_on_the_signal_without_raising``. This
-    one is the only place that drives the seam WITHOUT the signal, which is what
-    makes it the witness that the two mechanisms are distinct rather than one.
+    This one drives the seam WITHOUT the signal, which is what makes it the witness
+    that the two mechanisms are distinct rather than one: the idle tag still ends in
+    an empty dict, while ``test_locate_passes_the_signal_on_and_releases_the_device``
+    pins that a request which was not accepted does not.
     """
     coord = locate_coord
     coord.api.async_get_device_location = AsyncMock(return_value={})

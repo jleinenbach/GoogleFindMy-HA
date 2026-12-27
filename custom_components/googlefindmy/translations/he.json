@@ -1148,6 +1148,9 @@
     "locate_failed": {
       "message": "איתור ההתקן {device_id} נכשל: {error}"
     },
+    "locate_request_not_accepted": {
+      "message": "בקשת המיקום עבור {device_id} נכשלה לפני ש-Google אישרה אותה. רשומת היומן של הניסיון הזה מציינת את השלב; לרוב מדובר בחיבור Push שאינו מוכן, בהתחברות שפגה, בשגיאת שרת או רשת, או במגבלת קצב."
+    },
     "play_sound_failed": {
       "message": "השמעת צליל על {device_id} נכשלה: {error}"
     },

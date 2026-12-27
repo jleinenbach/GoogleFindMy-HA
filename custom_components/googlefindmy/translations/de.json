@@ -1148,6 +1148,9 @@
     "locate_failed": {
       "message": "Ortung für Gerät {device_id} fehlgeschlagen: {error}"
     },
+    "locate_request_not_accepted": {
+      "message": "Die Ortungsanfrage für {device_id} ist gescheitert, bevor Google sie bestätigt hat. Der Log-Eintrag zu diesem Versuch nennt die Stufe; meist ist es eine Push-Verbindung, die noch nicht bereit ist, eine abgelaufene Anmeldung, ein Server- oder Netzwerkfehler oder eine Ratenbegrenzung."
+    },
     "play_sound_failed": {
       "message": "Tonwiedergabe auf {device_id} fehlgeschlagen: {error}"
     },
