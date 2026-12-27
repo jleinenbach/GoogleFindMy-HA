@@ -83,7 +83,8 @@ Exit status:
     0  no blocking findings (may still print warnings)
     1  at least one fixable vulnerability the integration can act on, in an
        integration-owned floor or a transitive dependency -> block the PR
-    2  tooling error (missing input, pip-audit failure, malformed report)
+    2  tooling error (missing input, pip-audit failure, malformed report, or a
+       package pip-audit could not audit)
 """
 
 from __future__ import annotations
@@ -964,13 +965,15 @@ def _validate_audit_shape(data: object) -> str | None:
     absent. The required identifiers ``name`` and ``id`` are rejected when
     absent, empty, or wrong-typed; every other absent optional *leaf* key stays
     tolerated exactly as the consumers tolerate it through ``dict.get``
-    defaults. The top-level ``dependencies`` array is the sole *required* key:
-    pip-audit always emits it, so an absent one marks a truncated/malformed
-    report (which ``.get("dependencies", [])`` would otherwise launder into a
-    false-green empty audit at exit 0) and is rejected with the tooling-error
-    exit 2, unlike the tolerated optional leaf keys. Validating at the
-    single JSON boundary both the pass-1 and the governed re-audit share keeps a
-    malformed report from silently degrading either pass.
+    defaults. Two arrays are *required*, because their absence would otherwise
+    be laundered into a false-green exit 0:
+      - the top-level ``dependencies``: pip-audit always emits it, so an absent
+        one marks a truncated/malformed report;
+      - ``vulns`` of every dependency: pip-audit replaces it with a
+        ``skip_reason`` for a package it could not audit. Such a package is not
+        known to be clean, whether the integration or Home Assistant owns it.
+    Validating at the single JSON boundary every audit pass shares keeps an
+    unusable report from silently degrading any of them.
     """
     if not isinstance(data, dict):
         return f"root is {type(data).__name__}, expected a JSON object"
@@ -983,6 +986,9 @@ def _validate_audit_shape(data: object) -> str | None:
         error = _validate_dependency(index, dependency)
         if error is not None:
             return error
+        if "skip_reason" in dependency or "vulns" not in dependency:
+            reason = dependency.get("skip_reason", "no 'vulns' list")
+            return f"{dependency['name']} was not audited: {reason}"
     return None
 
 
@@ -1054,8 +1060,8 @@ def obtain_audit(
     Reads a pre-generated report when ``audit_json`` is given; otherwise runs
     pip-audit over ``audit_requirements`` (integration-owned entries pinned to
     their floor, HA-governed entries pinned to Home Assistant's own version). A
-    missing/malformed report or a pip-audit exit code > 1 yields ``(None, 2)``
-    (tooling error), never a spurious block.
+    missing/malformed report, a package pip-audit skipped or a pip-audit exit
+    code > 1 yields ``(None, 2)`` (tooling error), never a spurious block.
 
     ``no_deps`` is forwarded to :func:`run_pip_audit` so the governed-transitive
     re-audit pass evaluates exactly the listed pins without transitive
@@ -1093,7 +1099,7 @@ def obtain_audit(
 
     shape_error = _validate_audit_shape(data)
     if shape_error is not None:
-        print(f"error: malformed {label}: {shape_error}", file=sys.stderr)
+        print(f"error: unusable {label}: {shape_error}", file=sys.stderr)
         return None, 2
     return data, 0
 

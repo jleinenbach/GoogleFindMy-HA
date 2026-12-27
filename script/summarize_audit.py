@@ -50,20 +50,12 @@ class Finding(NamedTuple):
 
 
 def report_error(data: Any) -> str | None:
-    """Return why ``data`` cannot be summarized, or ``None`` when it can.
-
-    pip-audit lists a package it could not audit without ``vulns`` and with a
-    ``skip_reason``. Reading that as "no findings" would report an unaudited
-    package as clean.
-    """
+    """Return why ``data`` cannot be summarized, or ``None`` when it can."""
     shape_error = _validate_audit_shape(data)
     if shape_error is not None:
         return shape_error
     for dependency in data["dependencies"]:
         name = dependency["name"]
-        if "skip_reason" in dependency or "vulns" not in dependency:
-            reason = dependency.get("skip_reason", "no 'vulns' list")
-            return f"{name} was not audited: {reason}"
         for vuln in dependency["vulns"]:
             aliases = vuln.get("aliases", [])
             if not isinstance(aliases, list) or not all(

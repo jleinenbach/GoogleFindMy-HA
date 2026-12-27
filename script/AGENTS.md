@@ -82,6 +82,29 @@ the condition under which it goes red.
   * Why it exists: the tests run with the browser of the runner; the image has its
     own, started as another user.
 
+* `audit_manifest.py`: audits the requirements of `manifest.json` and what they
+  pull in. The integration's own requirements are audited at their declared floor
+  and as declared, packages Home Assistant pins at the pins of each constraints
+  snapshot passed to it.
+  * CI runs it with the test suite (`test`, and `test_legacy_python` on pull
+    requests) through
+    `tests/test_pip_audit_security.py::TestManifestOnlyPipAuditGate`, with every
+    `tests/fixtures/pip_audit/ha_package_constraints_*.txt`. By hand:
+    `python script/audit_manifest.py --ha-constraints FILE`, with one such file
+    per `--ha-constraints` and the declared minimum version first.
+  * It goes **red** with exit 1 when a package that Home Assistant does not pin,
+    neither exactly nor by range, has a vulnerability with a fix version, and with
+    exit 2 when the audit has no usable result: an input is missing, pip-audit
+    failed, its report is malformed, or it could not audit a package. The last
+    case counts for packages Home Assistant pins as well.
+  * Fix: for exit 1, raise the requirement for the package in the output; if it is
+    only pulled in, raise the requirement that pulls it in or add one for it. For
+    exit 2, read the reason on standard error and rerun the job once, because a
+    PyPI or network error may be temporary. If a package still cannot be audited,
+    find out why; it is not known to be clean.
+  * Why it exists: `pip-audit.yml` only reports, and it audits the dev/test lock.
+    This gate covers what users install.
+
 * `summarize_audit.py`: names the findings of a pip-audit report (package,
   version, CVE or GHSA ID) and counts each one once.
   * CI runs `python -m script.summarize_audit audit.json` in both jobs of

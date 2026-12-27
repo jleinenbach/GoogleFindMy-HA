@@ -139,11 +139,12 @@ class TestManifestOnlyPipAuditGate:
         unfixable findings do not block; only actionable, integration-owned
         findings do.
 
-        A pip-audit tooling or network failure (engine exit 2) is fatal, never a
-        skip: the AGENTS.md pip-audit contract requires exit codes > 1 to stay
-        fatal so the workflow surfaces real issues instead of a silently green,
-        un-audited gate. Absence of pip-audit entirely is the only benign skip
-        and is handled by ``_require_pip_audit`` before the engine runs.
+        A pip-audit tooling or network failure, or a package pip-audit could not
+        audit (engine exit 2), is fatal, never a skip: the AGENTS.md pip-audit
+        contract requires exit codes > 1 to stay fatal so the workflow surfaces
+        real issues instead of a silently green, un-audited gate. Absence of
+        pip-audit entirely is the only benign skip and is handled by
+        ``_require_pip_audit`` before the engine runs.
         """
         _require_pip_audit()
         argv = ["--manifest", str(MANIFEST)]
@@ -153,7 +154,7 @@ class TestManifestOnlyPipAuditGate:
 
         exit_code = audit_manifest.main(argv)
         # Capture both streams: on a fatal exit 2 the engine writes its
-        # actionable explanation (resolver, network, or malformed-report cause)
+        # actionable explanation (resolver, network, or unusable-report cause)
         # to stderr, and capsys drains both buffers here, so a stdout-only grab
         # would strand that diagnostic where pytest can no longer surface it.
         captured = capsys.readouterr()
@@ -161,9 +162,10 @@ class TestManifestOnlyPipAuditGate:
 
         if exit_code == 2:  # pragma: no cover - tooling/network guard
             pytest.fail(
-                "The manifest-only pip-audit gate could not run (tooling or "
-                "network failure). Per the AGENTS.md pip-audit contract, exit "
-                "codes > 1 are fatal and must not silently skip the gate.\n\n"
+                "The manifest-only pip-audit gate has no usable result (tooling "
+                "or network failure, or a package pip-audit could not audit). "
+                "Per the AGENTS.md pip-audit contract, exit codes > 1 are fatal "
+                "and must not silently skip the gate.\n\n"
                 f"stdout:\n{captured.out}\n\nstderr:\n{captured.err}"
             )
         if exit_code == 1:
@@ -948,6 +950,55 @@ class TestMainDecision:
         )
         assert rc == 2
 
+    @pytest.mark.parametrize(
+        ("entry", "message"),
+        [
+            pytest.param(
+                {"name": "selenium", "skip_reason": "not found on PyPI"},
+                "selenium was not audited: not found on PyPI",
+                id="owned",
+            ),
+            pytest.param(
+                {"name": "idna", "skip_reason": "not found on PyPI"},
+                "idna was not audited: not found on PyPI",
+                id="transitive",
+            ),
+            pytest.param(
+                {"name": "aiohttp", "skip_reason": "not found on PyPI"},
+                "aiohttp was not audited: not found on PyPI",
+                id="ha-governed",
+            ),
+            pytest.param(
+                {"name": "selenium", "version": "4.25.0"},
+                "selenium was not audited: no 'vulns' list",
+                id="no-vulns-no-reason",
+            ),
+            pytest.param(
+                {"name": "selenium", "vulns": [], "skip_reason": "not found on PyPI"},
+                "selenium was not audited: not found on PyPI",
+                id="reason-beside-vulns",
+            ),
+        ],
+    )
+    def test_package_that_was_not_audited_is_never_clean(
+        self,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+        entry: dict[str, object],
+        message: str,
+    ) -> None:
+        # pip-audit exits 0 and lists a package it could not audit without
+        # ``vulns``. Whoever owns the package, "not audited" is not "clean". The
+        # audited package in front shows that every entry is checked.
+        audited = {"name": "ecdsa", "version": "0.19.2", "vulns": []}
+
+        assert self._run(tmp_path, {"dependencies": [audited, entry]}) == 2
+
+        captured = capsys.readouterr()
+        assert "OK:" not in captured.out
+        assert message in captured.err
+        assert "malformed" not in captured.err
+
     def test_well_formed_nested_audit_passes_shape_validation(
         self, tmp_path: Path
     ) -> None:
@@ -1296,6 +1347,45 @@ def test_main_reaudits_governed_transitive_with_no_deps(
     assert calls[1]["reqs"] == ["yarl==1.20.1"]
     # The third pass audits the owned requirements as declared (not no_deps).
     assert calls[2]["no_deps"] is False
+
+
+@pytest.mark.parametrize(
+    "skipped_pin",
+    [
+        pytest.param("gpsoauth==2.0.0", id="floor"),
+        pytest.param("yarl==1.20.1", id="governed-re-audit"),
+        pytest.param("yarl==1.22.0", id="additional-ha-version"),
+        pytest.param("gpsoauth>=2.0.0", id="as-declared"),
+    ],
+)
+def test_skipped_package_fails_every_live_pass(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    skipped_pin: str,
+) -> None:
+    """No pip-audit pass of the live gate may drop a package it could not audit."""
+    primary = tmp_path / "min.txt"
+    primary.write_text("yarl==1.20.1\n", encoding="utf-8")
+    latest = tmp_path / "latest.txt"
+    latest.write_text("yarl==1.22.0\n", encoding="utf-8")
+    hits: list[str] = []
+
+    def fake_run(reqs: list[str], out_path: Path, *, no_deps: bool = False) -> int:
+        entry: dict[str, object] = {"name": "yarl", "version": "1.24.5", "vulns": []}
+        if skipped_pin in reqs:
+            hits.append(skipped_pin)
+            entry = {"name": "yarl", "skip_reason": "not found on PyPI"}
+        out_path.write_text(json.dumps({"dependencies": [entry]}), encoding="utf-8")
+        return 0
+
+    monkeypatch.setattr(audit_manifest, "run_pip_audit", fake_run)
+    argv = ["--manifest", str(GOVERNED_MANIFEST)]
+    argv += ["--ha-constraints", str(primary), "--ha-constraints", str(latest)]
+
+    assert audit_manifest.main(argv) == 2
+    assert hits == [skipped_pin]
+    assert "yarl was not audited: not found on PyPI" in capsys.readouterr().err
 
 
 def test_run_pip_audit_invokes_module(
