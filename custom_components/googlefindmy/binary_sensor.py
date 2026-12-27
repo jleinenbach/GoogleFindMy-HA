@@ -1182,6 +1182,7 @@ class GoogleFindMyUWTModeSensor(GoogleFindMyDeviceEntity, BinarySensorEntity):
         """Return diagnostic attributes (excluded from recorder)."""
         resolver = self._get_resolver()
         if resolver is None or self._device_id is None:
+            self._published_sighting = None
             return None
         state = resolver.get_ble_battery_state(self._device_id)
         if state is None:

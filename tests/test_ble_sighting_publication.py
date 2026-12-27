@@ -59,9 +59,7 @@ class _World:
             monotonic=lambda: 5000.0 + self.elapsed,
         )
         for module in ("entity", "sensor"):
-            monkeypatch.setattr(
-                f"custom_components.googlefindmy.{module}.time", clock, raising=False
-            )
+            monkeypatch.setattr(f"custom_components.googlefindmy.{module}.time", clock)
         coordinator = SimpleNamespace(
             config_entry=make_config_entry(entry_id="entry-1"),
             is_device_present=lambda _did: self.present,
@@ -252,6 +250,25 @@ def test_return_from_unavailable_shows_the_exact_time(
     world.sight()
     world.tick()
     assert world.shown() == 2 * TICK_S
+
+
+@BOTH
+def test_return_of_the_resolver_shows_the_exact_time(
+    monkeypatch: pytest.MonkeyPatch, cls: Any, description: Any
+) -> None:
+    """The resolver goes with the last account that uses local resolution."""
+    world = _World(monkeypatch, cls, description)
+    world.sight()
+    world.tick()
+    domain_data = world.entity.hass.data[DOMAIN]
+    resolver = domain_data.pop(DATA_EID_RESOLVER)
+    world.tick()
+    assert world.rows[-1][1] is None
+    world.elapsed = TICK_S
+    domain_data[DATA_EID_RESOLVER] = resolver
+    world.sight()
+    world.tick()
+    assert world.shown() == TICK_S
 
 
 @BOTH

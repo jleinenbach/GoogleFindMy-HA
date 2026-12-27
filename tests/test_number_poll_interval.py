@@ -447,9 +447,7 @@ class _Clocks:
         self.mono = 50_000.0
         clock = SimpleNamespace(time=lambda: self.wall, monotonic=lambda: self.mono)
         for module in ("coordinator.polling", "number"):
-            monkeypatch.setattr(
-                f"custom_components.googlefindmy.{module}.time", clock, raising=False
-            )
+            monkeypatch.setattr(f"custom_components.googlefindmy.{module}.time", clock)
 
     def advance(self, seconds: float, *, jitter: float = 0.0) -> None:
         self.mono += seconds
