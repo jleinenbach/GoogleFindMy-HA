@@ -1147,12 +1147,16 @@ artifacts remain exempt when explicitly flagged by repo configuration).
   * **`pip-audit` on PRs is report-only.** `.github/workflows/pip-audit.yml`
     guards the PR job with `if: github.event_name == 'pull_request'` and runs it
     as "Audit requirements (report-only; keep CI green)", failing only on a
-    pip-audit *tool* error (`exit "$status"`), never on a discovered advisory:
-    findings surface as job-summary warnings, they do not fail the PR.
+    pip-audit *tool* error (`exit "$status"`) or a report that cannot be trusted
+    (no packages, malformed, or a package pip-audit skipped), never on a
+    discovered advisory: findings surface as job-summary warnings, they do not
+    fail the PR. `script/summarize_audit.py` names package, version and
+    CVE/GHSA ID and counts an advisory once even when pip-audit lists it twice.
   * **A weekly `pip-audit` auto-fix job** (`schedule: cron '23 3 * * 2'`, job
     guarded by `if: github.event_name != 'pull_request'`) opens automated
     security-update PRs via `peter-evans/create-pull-request` for fixable
-    advisories.
+    advisories. It compares the same deduplicated counts before and after the
+    update.
   * **Semgrep SAST runs on PRs only.** `.github/workflows/semgrep.yml` triggers
     on `pull_request` alone and scans the PR head against its base commit
     (`--baseline-commit`). Semgrep resolves the baseline to
@@ -1542,7 +1546,7 @@ A finding that needs an input the runtime does not produce (a `bytes` subclass, 
 **pip-audit reality check (v2.9.0)**
 
 1. `--dry-run` **is supported**. In report-only mode (`--dry-run` without `--fix`), pip-audit skips the security audit and therefore emits no vulnerability JSON. In fix mode (`--fix --dry-run`), pip-audit performs the audit, prints the planned remediation, and makes no changes. Use the flag only when you intentionally want that behavior.
-2. **PR audit step:** run a normal JSON audit (`pip-audit -r <file> -f json -o audit.json`) so downstream tooling (e.g., `jq`) receives real vulnerability data. Keep PR checks green by tolerating the `pip-audit` exit code `1` (vulnerabilities found) via the action’s `internal-be-careful-allow-failure` input or equivalent shell handling/`continue-on-error`.
+2. **PR audit step:** run a normal JSON audit (`pip-audit -r <file> -f json -o audit.json`) so downstream tooling (`script/summarize_audit.py`, `jq`) receives real vulnerability data. Keep PR checks green by tolerating the `pip-audit` exit code `1` (vulnerabilities found) via the action’s `internal-be-careful-allow-failure` input or equivalent shell handling/`continue-on-error`.
 3. **Scheduled/Manual autofix:** first generate a JSON report (no `--dry-run`) to classify fixable vs. unfixable findings, then invoke `pip-audit --fix` to apply upgrades. If you need a no-change preview, add an optional `pip-audit -r <file> --fix --dry-run` run before applying fixes.
 4. **Exit codes:** pip-audit returns `0` when no vulnerabilities are present and `1` when vulnerabilities remain. Other failures return `>1`; keep these non-vulnerability errors fatal so the workflow surfaces real issues.
 5. **Tooling note:** install `jq` with the runner package manager (for example, `sudo apt-get install -y jq`) so the CLI is available in the shell environment.
