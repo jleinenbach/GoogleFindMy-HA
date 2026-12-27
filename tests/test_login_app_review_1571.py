@@ -837,8 +837,10 @@ async def test_google_is_not_asked_for_a_language_without_a_font(
 async def test_a_low_window_is_not_cut_off() -> None:
     """A phone on its side: the lower edge of Google's page could not be reached."""
     browser = _load().Browser()
-    browser.send = AsyncMock(side_effect=lambda *_, **__: browser._pictured.set())
+    browser.send = AsyncMock(return_value={})
+    browser._pictured.clear = browser._pictured.set  # one comes at once
     await browser.fit(700, 200)
+    await browser.pictured()
     heights = [call.kwargs.get("height") for call in browser.send.await_args_list]
     assert 200 in heights
 
@@ -867,6 +869,7 @@ async def test_the_pictures_are_started_until_one_comes(
     browser.send = send
     async with asyncio.timeout(PATIENCE_S):
         await browser.fit(390, 600)
+        await browser.pictured()
     assert begun == starts
 
 
@@ -904,6 +907,8 @@ async def test_a_page_says_so_when_the_app_is_gone(socket_enabled: None) -> None
         assert await _comes_true(not_connected)
         # Nobody is left who could skip the step.
         assert await user.evaluate("$('more').hidden")
+        # The last text is the only one: nothing is being restored any more.
+        assert await user.evaluate("$('silent').textContent === ''")
 
 
 @asynccontextmanager

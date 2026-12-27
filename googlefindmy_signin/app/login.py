@@ -532,6 +532,10 @@ class Browser:
         self.viewer: web.WebSocketResponse | None = None
         self.size = (420, 720)
         self._pictured = asyncio.Event()  # since the pictures were last started
+        self._pictures_of = (
+            0  # the start the last picture came from, as Chromium counts
+        )
+        self._picturing: asyncio.Task[None] | None = None  # starts them
         self._receiver: str | None = None
         self._origins: dict[int, str] = {}  # of the pages' scripts, by context
         # Step 3: the answers Google's page gets to its own requests for the keys.
@@ -627,10 +631,10 @@ class Browser:
             data = json.loads(message.data)
             if (answer := self._answers.pop(data.get("id"), None)) is not None:
                 if not answer.done():
-                    answer.set_result(data.get("result", {}))
+                    # Only the start of the pictures has to tell a refusal.
+                    answer.set_result(data.get("result", {"refused": True}))
             elif (method := data.get("method")) == "Page.screencastFrame":
-                self._pictured.set()
-                self.spawn(self._show(data["params"]))
+                self._take_picture(data["params"])
             elif method == "Runtime.bindingCalled":
                 self._take_result(data["params"])
             elif method == "Runtime.executionContextCreated":
@@ -809,41 +813,74 @@ class Browser:
             except ConnectionError:
                 LOG.debug("The viewer left")
 
+    def _take_picture(self, frame: dict[str, Any]) -> None:
+        # One of the start before can still come after the answer to its stop. It has
+        # the number of that start.
+        if (start := frame["sessionId"]) != self._pictures_of:
+            self._pictures_of = start
+            self._pictured.set()
+        self.spawn(self._show(frame))
+
     async def _show(self, frame: dict[str, Any]) -> None:
         # The next picture is only asked for once this one is delivered, so a
         # slow connection gets fewer pictures instead of a growing delay.
         await self.tell(image=frame["data"])
-        await self.send("Page.screencastFrameAck", sessionId=frame["sessionId"])
+        with contextlib.suppress(LoginFailed):  # the next command says so
+            await self.send("Page.screencastFrameAck", sessionId=frame["sessionId"])
 
     async def fit(self, width: int, height: int) -> None:
-        """Give the page the size of the viewer's window and start the picture."""
+        """Give the page the size of the viewer's window and start the picture.
+
+        Returns once Google's page has the size: one that hangs takes no new one.
+        The pictures need no answer from it and are started apart from this; one
+        that stays away does not mean that the page hangs.
+        """
         # A phone on its side leaves little height; what is more would be cut off.
         width, height = min(max(width, 300), 1000), min(max(height, 100), 1400)
-        for _ in range(PICTURE_TRIES):
-            await self.send("Page.stopScreencast")
-            self._pictured.clear()
-            await self.send(
-                "Emulation.setDeviceMetricsOverride",
-                width=width,
-                height=height,
-                deviceScaleFactor=0,  # the one given at the start
-                mobile=False,
-            )
-            await self.send(
-                "Page.startScreencast",
-                format="jpeg",
-                quality=80,
-                maxWidth=2 * width,
-                maxHeight=2 * height,
-            )
-            # A start sends a picture at once. One that meets a change to another
-            # page can fail without a word: no picture then, and none later.
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(self._pictured.wait(), PICTURE_LIMIT_S)
-                return
-            LOG.info("No picture from the browser; starting it again")
-        LOG.warning("The browser gives no picture")
-        await self.tell(no_picture=True)
+        await self.send(
+            "Emulation.setDeviceMetricsOverride",
+            width=width,
+            height=height,
+            deviceScaleFactor=0,  # the one given at the start
+            mobile=False,
+        )
+        if self._picturing is not None:
+            self._picturing.cancel()  # it would start them for the size before
+        self._picturing = self.spawn(self._start_pictures(width, height))
+
+    async def _start_pictures(self, width: int, height: int) -> None:
+        """Start the pictures until one comes."""
+        with contextlib.suppress(LoginFailed):  # the next command says so
+            for _ in range(PICTURE_TRIES):
+                # A start sends a picture at once. One that meets a change to another
+                # page is refused, or now and then lost without a word: it brings no
+                # picture then, and none later. A picture that comes after a refusal
+                # is of a start before.
+                with contextlib.suppress(TimeoutError):
+                    await self.send("Page.stopScreencast")
+                    self._pictured.clear()
+                    started = await self.send(
+                        "Page.startScreencast",
+                        format="jpeg",
+                        quality=80,
+                        maxWidth=2 * width,
+                        maxHeight=2 * height,
+                    )
+                    if "refused" not in started:
+                        await asyncio.wait_for(self._pictured.wait(), PICTURE_LIMIT_S)
+                        return
+                    await asyncio.sleep(PICTURE_LIMIT_S)  # the change takes its time
+                LOG.info("No picture from the browser; starting it again")
+            LOG.warning("The browser gives no picture")
+            await self.tell(no_picture=True)
+
+    async def pictured(self) -> None:
+        """Wait until a picture has come, or no further one is tried for.
+
+        Also when a new size starts them anew meanwhile.
+        """
+        while (work := self._picturing) is not None and not work.done():
+            await asyncio.wait({work})
 
     async def act(self, event: dict[str, Any]) -> None:
         """Pass one tap, drag, scroll or key of the viewer to the page."""
@@ -1016,10 +1053,11 @@ class Login:
 
         Apart from the connection, which has to be read all the time: it counts as
         lost when the user's page is not heard, and Google's page can hang for
-        longer than that. A tap or scroll made meanwhile was meant for a picture
-        that is gone, and is dropped. After a dropped tap so are the keys until the
-        next one: they would land in another field, or as half a password. Typing
-        without a tap goes on where it was, and so does a drag that has begun.
+        longer than that. A tap, press or scroll made meanwhile was meant for a
+        picture that is gone, and is dropped. After a dropped tap or press so are the
+        keys until the next one: they would land in another field, or as half a
+        password. Typing without a tap goes on where it was, and so does a drag that
+        has begun.
         """
         drags = missed = False
         answered = 0.0
@@ -1062,7 +1100,8 @@ class Login:
                     return
                 except TimeoutError:
                     # The browser still has the input, and the page gets it when it
-                    # goes on. But the button must not stay down, nor the picture stopped.
+                    # goes on. But the button must not stay down, nor the pictures keep
+                    # the size before.
                     if "tap" in event:
                         event = {"release": event["tap"]}
                     elif "size" not in event:
@@ -1130,6 +1169,7 @@ class Login:
         await browser.start(self.language, self.scale)
         await self.report(step=1)
         await browser.fit(*browser.size)
+        await browser.pictured()  # a start that meets a change of page can fail
         browser.spawn(self._watch_fields())
 
         await browser.open(SIGN_IN_URL)
