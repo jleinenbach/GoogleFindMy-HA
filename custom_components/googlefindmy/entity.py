@@ -26,6 +26,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
+import time
 from collections.abc import (
     Awaitable,
     Callable,
@@ -35,6 +36,7 @@ from collections.abc import (
     Mapping,
     MutableMapping,
 )
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 from homeassistant.config_entries import ConfigEntry
@@ -89,6 +91,45 @@ from .shared_helpers import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+# Shortest time between two published values of ``last_ble_observation`` while
+# nothing else about the entity changes. Every published value is a recorder row,
+# even though the attribute itself is excluded from the recorder.
+BLE_SIGHTING_PUBLISH_INTERVAL_S = 15 * 60
+
+
+@dataclass(frozen=True, slots=True)
+class PublishedSighting:
+    """The BLE sighting time an entity shows, and what it was published with."""
+
+    signature: tuple[Any, ...]
+    wall: float
+    published_mono: float
+
+
+def hold_sighting(
+    published: PublishedSighting | None, signature: tuple[Any, ...], wall: float
+) -> PublishedSighting:
+    """Return the sighting to show: ``published`` or one renewed to ``wall``.
+
+    A tracker in range is sighted every few seconds, and a write with a new
+    sighting time is a new state for Home Assistant. The shown time is therefore
+    renewed at most every ``BLE_SIGHTING_PUBLISH_INTERVAL_S``, but at once with a
+    changed ``signature`` (the values decoded from the sighting that the entity
+    shows). The interval runs from the last publication, not from the sighting
+    time, so the final sighting of a tracker that left is shown too.
+    """
+    now = time.monotonic()
+    if (
+        published is not None
+        and published.signature == signature
+        and (
+            published.wall == wall
+            or now - published.published_mono < BLE_SIGHTING_PUBLISH_INTERVAL_S
+        )
+    ):
+        return published
+    return PublishedSighting(signature, wall, now)
 
 
 def resolve_coordinator(entry: ConfigEntry) -> GoogleFindMyCoordinator:

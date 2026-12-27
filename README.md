@@ -524,7 +524,8 @@ up. Setting the number does not reload the integration. Examples: 5 min is
   trackers, the intervals grow.
 - The number has two attributes: `next_automatic_poll`, the UTC time from which
   the tracker may be asked automatically again (empty while its automatic
-  polling is off), and `last_automatic_interval_s`, the measured time between
+  polling is off; a time in the past means the tracker is due and waits for its
+  turn), and `last_automatic_interval_s`, the measured time between
   its last two automatic attempts, in seconds. Both are kept out of the
   recorder history.
 

@@ -177,6 +177,20 @@ running. A sighting time more than 5 minutes in the future
 (`BLE_BATTERY_FUTURE_TOLERANCE_S`) counts as invalid. A restored value without a sighting time is discarded (DEBUG). Without a value the sensor shows
 `unknown` while the device is present and `unavailable` while it is absent.
 
+### How often `last_ble_observation` is renewed
+
+A tracker in range is sighted every few seconds, and every new attribute value
+is a new state for Home Assistant and a row in the recorder, even for an
+attribute excluded from it. The battery and the unwanted tracking mode sensor
+therefore renew `last_ble_observation` at most every 15 minutes
+(`BLE_SIGHTING_PUBLISH_INTERVAL_S` in `entity.py`), but at once when the state
+or the availability changes; the battery sensor also renews it with a changed
+raw battery level. An automation that reads the attribute can therefore see a
+time up to about 15 minutes older than the last sighting. The 7-day limit and
+the restore data use the exact sighting time.
+
+### Unwanted tracking mode sensor
+
 The unwanted tracking mode binary sensor (`binary_sensor.py`,
 `_build_uwt_entities()`) follows the same two creation paths but restores
 nothing: until the first sighting it shows `unknown` for a present device and
