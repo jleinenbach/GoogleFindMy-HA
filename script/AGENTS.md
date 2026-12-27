@@ -82,6 +82,18 @@ the condition under which it goes red.
   * Why it exists: the tests run with the browser of the runner; the image has its
     own, started as another user.
 
+* `summarize_audit.py`: names the findings of a pip-audit report (package,
+  version, CVE or GHSA ID) and counts each one once.
+  * CI runs `python -m script.summarize_audit audit.json` in both jobs of
+    `pip-audit.yml`; `--annotate` and `--summary FILE` add the annotations and
+    the table of the job summary.
+  * It goes **red** (exit 2) when the report is missing or malformed, or when
+    pip-audit skipped a package. Findings alone never turn it red.
+  * Fix: read the reason on standard error. For a skipped package, find out why
+    pip-audit could not audit it; it is not known to be clean.
+  * Why it exists: pip-audit can list one advisory twice for the same package,
+    and the bare number the job used to print hid which package was affected.
+
 ## The local preflight
 
 `script/local_verify.py` has two modes. Without arguments it runs

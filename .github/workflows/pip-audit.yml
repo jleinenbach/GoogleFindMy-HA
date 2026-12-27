@@ -69,24 +69,12 @@ jobs:
             echo "::error title=pip-audit measured nothing::The report lists zero packages. The exported requirements carry environment markers (python_full_version >= \"3.14.2\"); running pip-audit under an older interpreter discards every line and reports a clean result that means nothing. Check the python-version of this job against the constraint in pyproject.toml." >&2
             exit 1
           fi
-          fixable=$(jq '[.dependencies[].vulns[] | select((.fix_versions|length)>0)] | length' audit.json)
-          unfixable=$(jq '[.dependencies[].vulns[] | select((.fix_versions|length)==0)] | length' audit.json)
-          printf " - Poetry dependencies: fixable=%s, unfixable=%s\n" "$fixable" "$unfixable" >> "$summary_tmp"
-          if [ "$unfixable" -gt 0 ]; then
-            echo "::warning title=pip-audit (no fix available)::${unfixable} vulnerability/vulnerabilities without a fix."
-          fi
-          if [ "$fixable" -gt 0 ]; then
-            # Deliberately not phrased as a promise. The scheduled job runs
-            # `poetry update --lock`, which can only move a package inside the
-            # constraints it is given. Home Assistant pins several of its
-            # dependencies exactly (aiohttp, cryptography, Pillow, PyJWT), and a
-            # finding in one of those cannot be resolved by any update run --
-            # only by a Home Assistant release whose own pin carries the fix.
-            # Claiming otherwise is what made four consecutive autofix pull
-            # requests look actionable when they were not.
-            echo "::notice title=pip-audit (fix available upstream)::${fixable} vulnerability/vulnerabilities report a fix version. The scheduled job will attempt an update; findings in packages Home Assistant pins exactly cannot be moved by it."
-          fi
-          echo " - The blocking runtime gate is \`script/audit_manifest.py\` (pytest \`test_no_fixable_integration_owned_vulnerability\`), which audits the \`manifest.json\` requirements users actually install. This job is report-only over the dev/test lock." >> "$summary_tmp"
+          table="$(mktemp)"
+          counts="$(python -m script.summarize_audit audit.json --annotate --summary "$table")"
+          read -r fixable unfixable <<< "$counts"
+          printf -- "- Poetry dependencies: fixable=%s, unfixable=%s\n" "$fixable" "$unfixable" >> "$summary_tmp"
+          cat "$table" >> "$summary_tmp"
+          echo "- The blocking runtime gate is \`script/audit_manifest.py\` (pytest \`test_no_fixable_integration_owned_vulnerability\`), which audits the \`manifest.json\` requirements users actually install. This job is report-only over the dev/test lock." >> "$summary_tmp"
 
           cat "$summary_tmp" >> "$GITHUB_STEP_SUMMARY"
           rm "$summary_tmp"
@@ -153,8 +141,9 @@ jobs:
             echo "::error title=pip-audit measured nothing::The report lists zero packages. The exported requirements carry environment markers (python_full_version >= \"3.14.2\"); running pip-audit under an older interpreter discards every line and reports a clean result that means nothing. Check the python-version of this job against the constraint in pyproject.toml." >&2
             exit 1
           fi
-          fixable=$(jq '[.dependencies[].vulns[] | select((.fix_versions|length)>0)] | length' audit.json)
-          unfixable=$(jq '[.dependencies[].vulns[] | select((.fix_versions|length)==0)] | length' audit.json)
+          table="$(mktemp)"
+          counts="$(python -m script.summarize_audit audit.json --summary "$table")"
+          read -r fixable unfixable <<< "$counts"
 
           fixable_after="$fixable"
 
@@ -190,10 +179,14 @@ jobs:
                 echo "::error title=pip-audit measured nothing after the update::The re-audit lists zero packages, so its count cannot be compared with the pre-update count." >&2
                 exit 1
               fi
-              fixable_after=$(jq '[.dependencies[].vulns[] | select((.fix_versions|length)>0)] | length' audit.json)
+              table_after="$(mktemp)"
+              counts="$(python -m script.summarize_audit audit.json --summary "$table_after")"
+              read -r fixable_after _ <<< "$counts"
 
               if [ "$fixable_after" -lt "$fixable" ]; then
                 changed=1
+                # The summary lists what remains once the pull request is merged.
+                table="$table_after"
               else
                 echo "::notice title=pip-audit (no effective fix)::The update run changed the lock but did not reduce the fixable count (${fixable} -> ${fixable_after}). No pull request is opened."
                 git checkout -- pyproject.toml poetry.lock
@@ -205,6 +198,8 @@ jobs:
           {
             echo "- Poetry dependencies: fixable=${fixable}, unfixable=${unfixable}"
             echo "- After the update run: fixable=${fixable_after}"
+            [ ! -s "$table" ] || echo "- Remaining after this run:"
+            cat "$table"
             echo "- A pull request is opened only when the fixable count drops. Findings in packages Home Assistant pins exactly (aiohttp, cryptography, Pillow, PyJWT) cannot be moved here; they need a Home Assistant release whose own pin carries the fix."
           } >> "$GITHUB_STEP_SUMMARY"
           echo "changed=$changed" >> "$GITHUB_OUTPUT"
