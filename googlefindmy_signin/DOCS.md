@@ -53,7 +53,7 @@ Each button opens your Home Assistant with its repository pre-filled. Without it
 
 ## Usage
 
-1. Start the app and choose **Open web UI**. From the start you have 15 minutes
+1. Start the app and choose **Open Web UI**. From the start you have 15 minutes
    for opening the page and for steps 1 and 2 together; after that the app stops
    and you start it again.
 2. **Step 1 of 3:** sign in to Google on the page that appears.
@@ -68,7 +68,7 @@ Each button opens your Home Assistant with its repository pre-filled. Without it
    included. The app writes the result to `/share/googlefindmy/secrets.json` and
    stops.
 
-If you close the tab before the end, choose **Open web UI** again: the sign-in
+If you close the tab before the end, choose **Open Web UI** again: the sign-in
 goes on where it was. If you stop the app during step 3, the result of steps 1
 and 2 is saved; if you stop it earlier, nothing is.
 

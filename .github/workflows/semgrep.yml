@@ -7,9 +7,9 @@ on:
   # guarded by `if: github.event_name == 'pull_request'` (cc671e25), so none of
   # them ever ran. A full-tree scan of `main` is a different job with a
   # different finding budget and must not be implied by a trigger that skips.
-  # No branch filter: development happens on the version branches (1.7), not on
-  # main, and a pull request there must be scanned like any other. Matches the
-  # unfiltered `pull_request:` entry of ci.yml and pip-audit.yml.
+  # No branch filter: a pull request into any branch is scanned, not only one
+  # into `main`. Matches the unfiltered `pull_request:` entry of ci.yml and
+  # pip-audit.yml.
   pull_request:
 
 jobs:
