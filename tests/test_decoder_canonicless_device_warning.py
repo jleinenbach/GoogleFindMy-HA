@@ -11,9 +11,11 @@ tracks *handling relevance*:
 
 * **Benign classes** (Android phones and reduced-listing Bluetooth accessories such as
   Pixel Buds) are not warn-worthy for their device class and therefore produce **only a
-  DEBUG line**, never a WARNING, as long as they were not previously visible. The class
-  is a guess from the payload shape (a Wear OS watch can land in it, BSkando#224), so
-  that line asks for an issue instead of saying no action is required.
+  DEBUG line**, never this WARNING, as long as they were not previously visible. (A phone
+  that has no row although the phone key is loaded raises its own WARNING, see
+  ``test_decoder_hidden_phone_warning.py``.) The class is a guess from the payload
+  shape (a Wear OS watch can land in it, BSkando#224), so that line asks for an issue
+  instead of saying no action is required.
 * **Warn-worthy drops** still raise the de-duplicated, count-only WARNING:
   a tracker-shaped device (has an ``information`` block, not Android) that lacks a
   canonical ID, OR any device that was visible in the previous run and now disappears
@@ -23,9 +25,9 @@ Valid devices stay silent on both tiers (no behavioural change to the happy path
 
 Command-Query-Separation contract (``emit_canonicless_diagnostics``):
     ``get_devices_with_location`` runs twice per poll with the same cache: once as a
-    capability probe (``api.py:361``, ``_build_can_ring_index``) and once as the main
-    poll (``api.py:702``). Only the main poll passes ``emit_canonicless_diagnostics=True``
-    and is allowed to emit the canonicless diagnostics (DEBUG lines, the count WARNING)
+    capability probe (``_build_can_ring_index`` in ``api.py``) and once as the main
+    poll (``_process_device_list_response``). Only the main poll passes
+    ``emit_canonicless_diagnostics=True`` and is allowed to emit the canonicless diagnostics (DEBUG lines, the count WARNING)
     and to mutate the module-level visibility/count maps. The capability probe runs with
     the default ``False`` and is diagnostically silent and side-effect free, so the
     main poll reads the correct previous-poll visibility set instead of one already

@@ -69,16 +69,22 @@ _LOGGER = logging.getLogger(__name__)
 # argument-free reset is the test-isolation hook.
 _last_canonicless_count_by_entry: dict[str, int] = {}
 
+# The same guard for Android phones that get no row although the phone key is loaded
+# (BSkando/GoogleFindMy-HA#264). Separate from the map above because these drops stay in
+# the benign tally: a "warn" drop would pause the stale-device removal.
+_last_hidden_phone_count_by_entry: dict[str, int] = {}
+
 # Process-wide map of the device names that were emitted (visible) in the PREVIOUS run of
 # get_devices_with_location for each entry scope. It powers the "was visible, now gone"
 # transition discriminator: a benign-class device (phone or reduced-listing accessory)
-# normally drops silently, but if it was visible last run and disappears now, that is a
-# real regression and is treated as warn-worthy. The set is rebuilt from the names
+# does not raise the canonicless WARNING by its class, but if it was visible last run and
+# disappears now, that is a real regression and is treated as warn-worthy. The set is rebuilt from the names
 # actually emitted, but only on the main poll (emit_canonicless_diagnostics=True); the
 # capability probe pass leaves it untouched so the main poll reads the genuine previous
-# poll, not a set the probe already overwrote. A transition therefore warns at most once
-# before falling back to silence. It is cleared per entry on the same unload/reset hook
-# as the count guard.
+# poll, not a set the probe already overwrote. A transition therefore warns at most once.
+# After that the drop is silent again, except for a phone counted by the hidden-phone
+# guard above, which then raises its own WARNING. It is cleared per entry on the same
+# unload/reset hook as the count guard.
 _visible_device_names_by_entry: dict[str, set[str]] = {}
 
 # Process-wide, entry-scoped tally of canonicless drops observed on the LAST main
@@ -140,22 +146,24 @@ def get_canonicless_name_counts(entry_id: str) -> dict[tuple[str, str], int]:
 
 
 def _reset_canonicless_warning_state(entry_id: str | None = None) -> None:
-    """Clear the canonicless-device warning guard and the visibility-transition map.
+    """Clear the canonicless warning guards, the visibility map and the drop tallies.
 
     Args:
-        entry_id: When ``None`` (test isolation), both module-level maps are cleared
+        entry_id: When ``None`` (test isolation), all these module-level maps are cleared
             entirely. When an entry id is given, only that entry's keys are dropped from
-            both maps, so unloading or reloading one config entry re-arms its warning on
+            them, so unloading or reloading one config entry re-arms its warning on
             the next poll without disturbing other entries' guards. A whole-map clear per
             unload would re-introduce the cross-entry coupling the keyed guard fixed.
     """
     if entry_id is None:
         _last_canonicless_count_by_entry.clear()
+        _last_hidden_phone_count_by_entry.clear()
         _visible_device_names_by_entry.clear()
         _canonicless_counts_by_entry.clear()
         _canonicless_name_counts_by_entry.clear()
         return
     _last_canonicless_count_by_entry.pop(entry_id, None)
+    _last_hidden_phone_count_by_entry.pop(entry_id, None)
     _visible_device_names_by_entry.pop(entry_id, None)
     _canonicless_counts_by_entry.pop(entry_id, None)
     _canonicless_name_counts_by_entry.pop(entry_id, None)
@@ -1742,6 +1750,11 @@ def get_devices_with_location(
     canonicless_total = 0
     canonicless_benign = 0
     canonicless_warn = 0
+    # Phones without a row although ``phone_id_for`` was there to give them one. Those
+    # with a usable ID behind an unusable first one are counted apart: ``api.py`` still
+    # shows them through ``get_canonic_ids`` when this function returns no row at all.
+    hidden_phones = 0
+    hidden_phones_with_later_id = 0
     # Names and kinds behind those drops, for the stale-device removal (S-R3d).
     canonicless_names: dict[tuple[str, str], int] = {}
 
@@ -2168,7 +2181,8 @@ def get_devices_with_location(
             # benign class (an Android phone, or a reduced listing with no 'information'
             # block such as a Bluetooth accessory) is not warn-worthy for its class (a
             # guess from the payload shape, see the else branch below), so it only logs at
-            # DEBUG. It becomes warn-worthy only when it is tracker-shaped (has an
+            # DEBUG; a phone that should have had a row also counts for the hidden-phone
+            # WARNING below. It becomes warn-worthy only when it is tracker-shaped (has an
             # 'information' block and is not Android) OR when it was visible in the
             # previous run and is now gone (a real regression). The per-device name stays
             # at DEBUG (AGENTS.md privacy guidance); the default-visible tier is the count
@@ -2209,9 +2223,23 @@ def get_devices_with_location(
                     "(or your Google account), then reload the integration.",
                     device_name or "<unnamed>",
                 )
+            elif is_android_device and phone_id_for is not None:
+                # With the phone key loaded, a phone without a canonical ID can have a
+                # row. One that still has none is missing for the user, so it counts
+                # for the WARNING after the loop. Without the key nothing is wrong yet.
+                if _identifier_structure(device)[2] > 0:  # phoneInformation IDs
+                    hidden_phones_with_later_id += 1
+                else:
+                    hidden_phones += 1
+                _LOGGER.debug(
+                    "Android phone '%s' got no row from this listing although the phone "
+                    "key is loaded. If it is missing in Home Assistant, please open an "
+                    "issue and include the 'IDENTIFIER STRUCTURE' line for it.",
+                    device_name or "<unnamed>",
+                )
             else:
                 # Benign class (an Android phone, or a listing without an
-                # 'information' block): not warn-worthy, so DEBUG only and no
+                # 'information' block): not warn-worthy, so a DEBUG line and no
                 # remediation hint ("reload"/"findable again"). The class is
                 # inferred from the payload shape and can be wrong: a device that
                 # Find My Device locates or rings on its own also lands here
@@ -2230,7 +2258,7 @@ def get_devices_with_location(
 
     # Diagnostics emission and the cross-poll guard mutations are gated to the main poll
     # (emit_canonicless_diagnostics=True). The capability probe pass returns here without
-    # touching either module-level map, so the main poll always reads a previous-poll
+    # touching any module-level map, so the main poll always reads a previous-poll
     # visibility set that the probe has not overwritten (CQS).
     if emit_canonicless_diagnostics:
         # Rebuild the per-entry visibility set from the names emitted in THIS run, strictly
@@ -2249,6 +2277,23 @@ def get_devices_with_location(
             "warn": canonicless_warn,
         }
         _canonicless_name_counts_by_entry[entry_scope] = canonicless_names
+
+        if results:
+            hidden_phones += hidden_phones_with_later_id
+        # Same re-arm rule as the canonicless WARNING below: once per changed count.
+        if not hidden_phones:
+            _last_hidden_phone_count_by_entry.pop(entry_scope, None)
+        elif _last_hidden_phone_count_by_entry.get(entry_scope) != hidden_phones:
+            _last_hidden_phone_count_by_entry[entry_scope] = hidden_phones
+            _LOGGER.warning(
+                "%d Android phone(s) in your Google device list are not shown in Home "
+                "Assistant, because the integration could not assign an ID to them. To "
+                "help us add them, enable debug logging for "
+                "custom_components.googlefindmy, reload the integration and open an "
+                "issue with the 'IDENTIFIER STRUCTURE' line of each missing phone. "
+                "Replace the device name in that line first.",
+                hidden_phones,
+            )
 
         if canonicless_count:
             # Default-visible aggregate: report only how many devices are affected, never
