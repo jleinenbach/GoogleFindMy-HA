@@ -96,6 +96,9 @@ from .key_check import (
 )
 from .local_eid_resolution import _local_eid_resolution_active
 from .map_view import _is_map_view_enabled_for_entry
+from .NovaApi.ExecuteAction.LocateTracker.location_request import (
+    LocationRequestNotAcceptedError,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -127,6 +130,23 @@ def _service_validation_error(
         "translation_placeholders": placeholders,
     }
     return ServiceValidationError(message, **kwargs)
+
+
+def _locate_not_accepted_error(device_id: str) -> HomeAssistantError:
+    """Return the error for a locate request Google did not confirm.
+
+    Not a ``ServiceValidationError``: the call was valid, the request failed.
+    """
+
+    return HomeAssistantError(
+        f"The location request for {device_id} failed before Google confirmed "
+        "it. The log entry for this attempt names the stage; it is usually a "
+        "push connection that is not ready, an expired sign-in, a server or "
+        "network error, or a rate limit.",
+        translation_domain=DOMAIN,
+        translation_key="locate_request_not_accepted",
+        translation_placeholders={"device_id": device_id},
+    )
 
 
 SERVICE_REBUILD_DEVICE_REGISTRY: str = "rebuild_device_registry"
@@ -1271,6 +1291,13 @@ async def async_register_services(hass: HomeAssistant, ctx: dict[str, Any]) -> N
                 await runtime.coordinator.async_locate_device(canonical_id)
         except ServiceValidationError:
             raise
+        except LocationRequestNotAcceptedError as err:
+            # The button does not wait for the result (blocking=False), so an
+            # error would only add a traceback; the coordinator has logged the
+            # reason.
+            if call.data.get("origin") == "button":
+                return
+            raise _locate_not_accepted_error(str(raw_device_id)) from err
         except Exception as err:
             placeholders = {
                 "device_id": str(raw_device_id),
@@ -1468,6 +1495,8 @@ async def async_register_services(hass: HomeAssistant, ctx: dict[str, Any]) -> N
             await runtime.coordinator.async_locate_device(canonical_id)
         except ServiceValidationError:
             raise
+        except LocationRequestNotAcceptedError as err:
+            raise _locate_not_accepted_error(str(raw_device_id)) from err
         except Exception as err:
             placeholders = {
                 "device_id": str(raw_device_id),

@@ -1148,6 +1148,9 @@
     "locate_failed": {
       "message": "Falha ao localizar o dispositivo {device_id}: {error}"
     },
+    "locate_request_not_accepted": {
+      "message": "O pedido de localização para {device_id} falhou antes de o Google o confirmar. A entrada de registo desta tentativa indica a etapa; normalmente é uma ligação push que não está pronta, um início de sessão expirado, um erro de servidor ou de rede, ou um limite de pedidos."
+    },
     "play_sound_failed": {
       "message": "Falha ao reproduzir som em {device_id}: {error}"
     },

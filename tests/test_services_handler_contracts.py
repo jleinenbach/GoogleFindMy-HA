@@ -33,11 +33,18 @@ from custom_components.googlefindmy.const import (
     PlaySoundOutcome,
     StopSoundOutcome,
 )
+from custom_components.googlefindmy.NovaApi.ExecuteAction.LocateTracker.location_request import (
+    LocationRequestNotAcceptedError,
+)
 from custom_components.googlefindmy.services import (
     HomeAssistantError,
     ServiceValidationError,
 )
-from tests.helpers.service_doubles import FakeServiceCall, FakeServiceRegistry
+from tests.helpers.service_doubles import (
+    FakeContext,
+    FakeServiceCall,
+    FakeServiceRegistry,
+)
 from tests.test_stop_sound_fresh_request_uuid import _DEV as HARNESS_DEVICE
 from tests.test_stop_sound_fresh_request_uuid import _PLAY as HARNESS_PLAY
 from tests.test_stop_sound_fresh_request_uuid import _STOP_AT as HARNESS_STOP_AT
@@ -197,6 +204,31 @@ def _hass_with_coordinator(coord: Any) -> SimpleNamespace:
     runtime = SimpleNamespace(coordinator=coord)
     entry = SimpleNamespace(entry_id="e1", runtime_data=runtime, title="Account")
     return _make_hass([entry])
+
+
+def _locate_handlers(
+    ctx: dict[str, Any], monkeypatch: pytest.MonkeyPatch, locate: mock.AsyncMock
+) -> dict[str, Any]:
+    """Handlers in front of a coordinator whose locate is ``locate``.
+
+    A call with a user in its context meets an administrator, so the permission
+    check passes and the coordinator is reached.
+    """
+    hass = _hass_with_coordinator(
+        SimpleNamespace(
+            async_locate_device=locate,
+            get_device_display_name=mock.Mock(return_value="Tag"),
+        )
+    )
+    hass.auth = SimpleNamespace(
+        async_get_user=mock.AsyncMock(return_value=SimpleNamespace(is_admin=True))
+    )
+    monkeypatch.setattr(
+        services.dr,
+        "async_get",
+        lambda _h: SimpleNamespace(async_get=lambda _d: None),
+    )
+    return _register(hass, ctx)
 
 
 class TestResolverDispatch:
@@ -391,6 +423,108 @@ class TestResolverDispatch:
                 _FakeCall({"device_id": "dev1"})
             )
         assert excinfo.value.translation_key == translation_key
+
+    @pytest.mark.parametrize(
+        ("service_const", "extra"),
+        [
+            ("SERVICE_LOCATE_DEVICE", {}),
+            ("SERVICE_LOCATE_EXTERNAL", {}),
+            # Only the locate button sets ``origin``, and it calls locate_device.
+            ("SERVICE_LOCATE_EXTERNAL", {"origin": "button"}),
+        ],
+    )
+    @pytest.mark.parametrize("stage", ["server_error", "phone_request_failed"])
+    @pytest.mark.asyncio
+    async def test_unaccepted_locate_raises_its_own_key(
+        self,
+        full_ctx: dict[str, Any],
+        monkeypatch: pytest.MonkeyPatch,
+        service_const: str,
+        extra: dict[str, Any],
+        stage: str,
+    ) -> None:
+        """A request that was not accepted is an error with a text of its own.
+
+        Not ``locate_failed``: that template would show the internal stage name.
+        Not ``ServiceValidationError``: the call was valid, the request failed.
+        """
+        signal = LocationRequestNotAcceptedError(stage=stage)
+        handlers = _locate_handlers(
+            full_ctx, monkeypatch, mock.AsyncMock(side_effect=signal)
+        )
+        with pytest.raises(HomeAssistantError) as excinfo:
+            await handlers[getattr(services, service_const)](
+                _FakeCall({"device_id": "dev1", **extra})
+            )
+        err = excinfo.value
+        assert not isinstance(err, ServiceValidationError)
+        assert err.__cause__ is signal
+        assert err.translation_domain == services.DOMAIN
+        assert err.translation_key == "locate_request_not_accepted"
+        assert err.translation_placeholders == {"device_id": "dev1"}
+        template = json.loads(
+            (pathlib.Path(services.__file__).parent / "strings.json").read_text(
+                encoding="utf-8"
+            )
+        )["exceptions"]["locate_request_not_accepted"]["message"]
+        assert str(err) == template.format(device_id="dev1")
+
+    @pytest.mark.parametrize("user_id", [None, "user-1"])
+    @pytest.mark.asyncio
+    async def test_unaccepted_locate_from_the_button_ends_quietly(
+        self,
+        full_ctx: dict[str, Any],
+        monkeypatch: pytest.MonkeyPatch,
+        user_id: str | None,
+    ) -> None:
+        """The button does not wait, so an error would only log a traceback.
+
+        ``origin`` alone decides: an automation that presses the button has no
+        user in its context and does not wait either.
+        """
+        locate = mock.AsyncMock(
+            side_effect=LocationRequestNotAcceptedError(stage="no_fcm_token")
+        )
+        handlers = _locate_handlers(full_ctx, monkeypatch, locate)
+        await handlers[services.SERVICE_LOCATE_DEVICE](
+            _FakeCall(
+                {"device_id": "dev1", "origin": "button"},
+                context=FakeContext(user_id=user_id),
+            )
+        )
+        locate.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_button_origin_hides_only_the_unaccepted_request(
+        self, full_ctx: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Any other failure of a button press stays an error."""
+        handlers = _locate_handlers(
+            full_ctx, monkeypatch, mock.AsyncMock(side_effect=RuntimeError("boom"))
+        )
+        with pytest.raises(ServiceValidationError) as excinfo:
+            await handlers[services.SERVICE_LOCATE_DEVICE](
+                _FakeCall({"device_id": "dev1", "origin": "button"})
+            )
+        assert excinfo.value.translation_key == "locate_failed"
+
+    @pytest.mark.parametrize(
+        "service_const", ["SERVICE_LOCATE_DEVICE", "SERVICE_LOCATE_EXTERNAL"]
+    )
+    @pytest.mark.asyncio
+    async def test_an_empty_locate_result_raises_nothing(
+        self,
+        full_ctx: dict[str, Any],
+        monkeypatch: pytest.MonkeyPatch,
+        service_const: str,
+    ) -> None:
+        """An empty result is what a healthy tag out of range looks like."""
+        locate = mock.AsyncMock(return_value={})
+        handlers = _locate_handlers(full_ctx, monkeypatch, locate)
+        await handlers[getattr(services, service_const)](
+            _FakeCall({"device_id": "dev1"})
+        )
+        locate.assert_awaited_once_with("CANON")
 
     @pytest.mark.asyncio
     async def test_stop_sound_passes_request_uuid_through(

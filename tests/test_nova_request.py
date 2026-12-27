@@ -3168,8 +3168,8 @@ class TestTheDocumentedExtentStaysTrue:
     The class has since grown past that one paragraph, because the same shape
     kept recurring: a load-bearing detail stated only in prose. It now also
     derives the guard count in `LocationRequestNotAcceptedError`'s own
-    docstring (five broad handlers with a guard in front, a sixth deliberately
-    without) and checks that every test name cited in the component's
+    docstring (seven broad handlers with a guard in front, an eighth
+    deliberately without) and checks that every test name cited in the component's
     `AGENTS.md` files still resolves to a test. That last one overlaps with
     `TestTheDocumentedRejectionGuardStaysTrue` in
     `tests/test_coordinator_semantic_mappings.py`, which already guards one
@@ -3307,12 +3307,12 @@ class TestTheDocumentedExtentStaysTrue:
     def test_every_broad_handler_that_guards_the_signal_puts_the_guard_first(
         self,
     ) -> None:
-        """The class docstring counts five guards; nothing derived that five.
+        """The class docstring counts seven guards; nothing derived that seven.
 
         `LocationRequestNotAcceptedError` is an `Exception`, so every broad
         `except Exception` on its path catches it as well and turns the raise
         back into the empty result the type was introduced to replace. Its
-        docstring names five such blocks and asserts that all five carry a
+        docstring names seven such blocks and asserts that all seven carry a
         guard placed BEFORE the broad handler. That was a hand-counted number
         in prose, and the failure it guards against is the silent kind: moving
         a guard behind its broad neighbour leaves every existing test green,
@@ -3320,12 +3320,12 @@ class TestTheDocumentedExtentStaysTrue:
 
         What is pinned is ORDER, MEMBERSHIP and SHAPE -- not the handler body
         beyond telling a bare re-raise from a dedicated branch. Three of the
-        five re-raise bare; the two coordinator blocks handle the signal in a
-        branch, which is the documented design, so requiring a bare `raise`
-        everywhere would be wrong. That three is derived here rather than
-        stated: an earlier revision of this docstring wrote "two", which is
-        the failure mode this whole class exists to catch, committed inside
-        the fix for it.
+        seven re-raise bare; the two coordinator blocks and the two locate
+        services handle the signal in a branch, which is the documented
+        design, so requiring a bare `raise` everywhere would be wrong. That
+        three is derived here rather than stated: an earlier revision of this
+        docstring wrote "two", which is the failure mode this whole class
+        exists to catch, committed inside the fix for it.
 
         "Bare" is measured as SHAPE, not meaning: one statement, a `raise` with
         no expression. Adding a log line ahead of an otherwise bare re-raise
@@ -3343,7 +3343,7 @@ class TestTheDocumentedExtentStaysTrue:
         """
 
         blocks = self._guarded_broad_blocks()
-        assert len(blocks) == 5, blocks
+        assert len(blocks) == 7, blocks
         assert all(first for _, first, _ in blocks), blocks
         assert Counter(where.split(":")[0] for where, _, _ in blocks) == Counter(
             {
@@ -3351,6 +3351,7 @@ class TestTheDocumentedExtentStaysTrue:
                 "api.py": 1,
                 "coordinator/locate.py": 1,
                 "coordinator/polling.py": 1,
+                "services.py": 2,
             }
         ), blocks
         assert Counter(
@@ -3365,7 +3366,7 @@ class TestTheDocumentedExtentStaysTrue:
     def test_the_sync_helper_is_the_broad_handler_deliberately_left_unguarded(
         self,
     ) -> None:
-        """The sixth broad handler is a contract, not an oversight -- pin it.
+        """The eighth broad handler is a contract, not an oversight -- pin it.
 
         `api._run_sync_helper` flattens every exception to the caller's
         default, so `api.get_device_location` hands back `{}` for this signal
