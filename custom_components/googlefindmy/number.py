@@ -179,7 +179,8 @@ class GoogleFindMyPollIntervalNumber(GoogleFindMyDeviceEntity, NumberEntity):
         That is the case within ``_SAME_POLL_TOLERANCE_S``, and while the tracker
         is due and waits: the coordinator then answers "now" on every call, but
         the tracker may be asked since the shown time; a wall clock set forward
-        does not change that. Any other time is shown at once, also when a clock
+        does not change that, nor does a new interval under which the tracker is
+        still due. Any other time is shown at once, also when a clock
         set back would leave the shown time in the future. The comparison is
         always with the shown time, so small differences cannot add up.
         """

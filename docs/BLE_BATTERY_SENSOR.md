@@ -184,8 +184,10 @@ is a new state for Home Assistant and a row in the recorder, even for an
 attribute excluded from it. The battery and the unwanted tracking mode sensor
 therefore renew `last_ble_observation` at most every 15 minutes
 (`BLE_SIGHTING_PUBLISH_INTERVAL_S` in `entity.py`), but at once when the state
-or the availability changes; the battery sensor also renews it with a changed
-raw battery level. An automation that reads the attribute can therefore see a
+or the availability changes, when the resolver data returns after a gap, and when
+a sighting lies more than a second before the shown time because the wall clock
+was set back. The battery sensor also renews it with a changed raw battery level.
+An automation that reads the attribute can therefore see a
 time up to about 15 minutes older than the last sighting. The 7-day limit and
 the restore data use the exact sighting time.
 

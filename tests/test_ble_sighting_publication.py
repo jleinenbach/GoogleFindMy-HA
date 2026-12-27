@@ -5,8 +5,10 @@ A tracker in range is sighted every few seconds. Home Assistant writes a
 recorder row for every changed state or attribute, also for an attribute that is
 excluded from the recorder. ``last_ble_observation`` is therefore renewed at most
 every 15 minutes, but at once when the state, the raw battery level or the
-availability changes. The interval appears here as a literal: it is the decided
-behaviour, not a copy of the code under test.
+availability changes, when the resolver data returns after a gap, and when a
+sighting lies more than a second before the shown time because the wall clock was
+set back. The interval appears here as a literal: it is the decided behaviour,
+not a copy of the code under test.
 """
 
 from __future__ import annotations
@@ -50,12 +52,13 @@ class _World:
         self, monkeypatch: pytest.MonkeyPatch, cls: Any, description: Any
     ) -> None:
         self.elapsed = 0.0
+        self.wall_step = 0.0
         self.present = True
         self.known = True
         self.state: BLEBatteryState | None = None
         self.rows: list[tuple[Any, ...]] = []
         clock = SimpleNamespace(
-            time=lambda: START + self.elapsed,
+            time=lambda: START + self.elapsed + self.wall_step,
             monotonic=lambda: 5000.0 + self.elapsed,
         )
         for module in ("entity", "sensor"):
@@ -107,7 +110,9 @@ class _World:
             "decoded_flags": 0,
         }
         fields.update(changes)
-        self.state = BLEBatteryState(observed_at_wall=START + self.elapsed, **fields)
+        self.state = BLEBatteryState(
+            observed_at_wall=START + self.elapsed + self.wall_step, **fields
+        )
 
     def tick(self) -> None:
         self.entity._handle_coordinator_update()
@@ -286,6 +291,52 @@ def test_return_of_resolver_data_shows_the_exact_time(
     world.sight()
     world.tick()
     assert world.shown() == TICK_S
+
+
+@BOTH
+@pytest.mark.parametrize(
+    ("step", "expected"),
+    [
+        pytest.param(-3600.0, TICK_S - 3600.0, id="hour"),
+        pytest.param(-TICK_S - 2.0, -2.0, id="two-seconds"),
+        pytest.param(-TICK_S - 1.0, 0.0, id="within-tolerance"),
+    ],
+)
+def test_sighting_after_a_clock_set_back(
+    monkeypatch: pytest.MonkeyPatch,
+    cls: Any,
+    description: Any,
+    step: float,
+    expected: float,
+) -> None:
+    """A held time more than a second after the sighting is replaced at once."""
+    world = _World(monkeypatch, cls, description)
+    world.sight()
+    world.tick()
+    world.elapsed = TICK_S
+    world.wall_step = step
+    world.sight()
+    world.tick()
+    assert world.shown() == expected
+
+
+def test_battery_lost_while_absent_ends_the_held_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The update that makes the sensor unavailable already drops the time."""
+    world = _World(monkeypatch, GoogleFindMyBLEBatterySensor, BLE_BATTERY_DESCRIPTION)
+    world.sight()
+    world.tick()
+    world.present = False
+    world.elapsed = TICK_S
+    world.sight(battery_level=0, battery_pct=None)
+    world.tick()
+    assert world.rows[-1] == ("unavailable", None)
+    world.present = True
+    world.elapsed = 2 * TICK_S
+    world.sight()
+    world.tick()
+    assert world.shown() == 2 * TICK_S
 
 
 def test_restore_data_keeps_the_exact_sighting(

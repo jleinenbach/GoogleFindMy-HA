@@ -96,6 +96,9 @@ _LOGGER = logging.getLogger(__name__)
 # nothing else about the entity changes. Every published value is a recorder row,
 # even though the attribute itself is excluded from the recorder.
 BLE_SIGHTING_PUBLISH_INTERVAL_S = 15 * 60
+# A sighting further than this before the shown one means that the wall clock was
+# set back; smaller steps are clock corrections.
+_SIGHTING_STEP_BACK_TOLERANCE_S = 1.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,13 +119,16 @@ def hold_sighting(
     sighting time is a new state for Home Assistant. The shown time is therefore
     renewed at most every ``BLE_SIGHTING_PUBLISH_INTERVAL_S``, but at once with a
     changed ``signature`` (the values decoded from the sighting that the entity
-    shows). The interval runs from the last publication, not from the sighting
-    time, so the final sighting of a tracker that left is shown too.
+    shows) or when the wall clock was set back, so that the shown time is never
+    later than the sighting by more than ``_SIGHTING_STEP_BACK_TOLERANCE_S``. The
+    interval runs from the last publication, not from the sighting time, so the
+    final sighting of a tracker that left is shown too.
     """
     now = time.monotonic()
     if (
         published is not None
         and published.signature == signature
+        and published.wall - wall <= _SIGHTING_STEP_BACK_TOLERANCE_S
         and (
             published.wall == wall
             or now - published.published_mono < BLE_SIGHTING_PUBLISH_INTERVAL_S

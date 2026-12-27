@@ -544,6 +544,18 @@ async def test_next_poll_follows_a_changed_interval_at_once(
 
 
 @pytest.mark.asyncio
+async def test_changed_interval_keeps_the_time_of_a_tracker_that_stays_due(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It could be asked since the shown time, under the interval valid then."""
+    _coord, entity, clocks = _scheduled_number(monkeypatch)
+    due = _next_poll(entity)
+    clocks.advance(700)
+    await async_set_value(entity, 11)
+    assert _next_poll(entity) == due
+
+
+@pytest.mark.asyncio
 async def test_next_poll_pulled_forward_to_now_is_shown_at_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
