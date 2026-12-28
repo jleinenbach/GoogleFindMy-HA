@@ -8,12 +8,14 @@ everything after their first sentence, so an error said what failed but not what
 to do about it.
 
 The word lists name forms that belong to the other variant. They were compared
-with the translations Home Assistant ships: each pattern has a lower rate per
-word in its wrong variant than in its own. The terms for *feature group* are
-this integration's own. Some listed words have a second meaning that is correct
-in both variants (*excluir* is also "to leave out"); this integration has no use
-for it, so reword such a text or narrow the pattern. The lists are not a spell checker. A text can pass
-and still be poor Portuguese, so a new text needs a reader of that variant.
+with the translations Home Assistant ships: a pattern has a lower rate per word
+in its wrong variant than in its own. Two kinds are exempt: the terms for
+*feature group* are this integration's own, and a native reader's decision goes
+before the comparison (*Localizador da Google*, *conta Google*). Some listed
+words have a second meaning that is correct in both variants (*excluir* is also
+"to leave out"); this integration has no use for it, so reword such a text or
+narrow the pattern. The lists are not a spell checker. A text can pass and still
+be poor Portuguese, so a new text needs a reader of that variant.
 """
 
 from __future__ import annotations
@@ -44,7 +46,7 @@ BRAZILIAN_FORMS: Mapping[str, str] = {
     r"por padrão": "por predefinição",
     r"status": "estado",
     r"solicitaç(?:ão|ões)": "pedido",
-    r"desenvolvedor(?:es)?": "programação (Ferramentas de programação)",
+    r"desenvolvedor(?:es)?": "Ferramentas (the menu Developer Tools)",
     r"\w*[ôê][nm]ic[oa]s?": "acute accent, as in canónico",
     r"faltando": "em falta",
     r"gerenci\w+": "gerir",
@@ -61,6 +63,8 @@ BRAZILIAN_FORMS: Mapping[str, str] = {
     r"salvar|salvou|salv[oa]s": "guardar",
     r"em uma?": "num, numa",
     r"grupos? de recursos": "grupo de funcionalidades",
+    r"encontre (?:o )?meu|localizador do google": "Localizador da Google",
+    r"contas? do google": "conta Google",
 }
 
 # European form (regular expression, whole words) -> Brazilian wording.
@@ -82,6 +86,15 @@ EUROPEAN_FORMS: Mapping[str, str] = {
 # codespell:ignore-end
 
 VARIANTS = (("pt.json", BRAZILIAN_FORMS), ("pt-BR.json", EUROPEAN_FORMS))
+
+# European words with two meanings: the English text decides which one is right.
+# An English text with both words (polling and search) is not checked.
+# (English pattern, English pattern that lifts the rule, wrong word, right word)
+EUROPEAN_SENSES = (
+    (r"poll(?:s|ed|ing)?", r"search\w*", r"pesquis\w*", "consulta"),
+    (r"search\w*", r"poll(?:s|ed|ing)?", r"consultas?", "pesquisa"),
+    (r"labels?", r"tags?", r"etiquetas?", "rótulo"),
+)
 
 # Placeholders, code spans and link targets hold identifiers, not prose.
 _NOT_PROSE = re.compile(r"\{[^{}]*\}|`[^`]*`|\]\([^)]*\)")
@@ -132,6 +145,22 @@ def variant_findings(
     return findings
 
 
+def _has(pattern: str, text: str) -> bool:
+    return re.search(rf"\b(?:{pattern})\b", text, re.IGNORECASE) is not None
+
+
+def sense_findings(texts: Mapping[str, str], english: Mapping[str, str]) -> list[str]:
+    """Return ``<key>: <right word>`` where a word has the wrong of its meanings."""
+    return [
+        f"{key}: {right}"
+        for key, text in texts.items()
+        for source, lifts, wrong, right in EUROPEAN_SENSES
+        if _has(source, english.get(key, ""))
+        and not _has(lifts, english.get(key, ""))
+        and _has(wrong, text)
+    ]
+
+
 def cut_off_findings(texts: Mapping[str, str], english: Mapping[str, str]) -> list[str]:
     """Return one line per text with outer whitespace or far below English length."""
     findings: list[str] = []
@@ -153,6 +182,14 @@ def test_portuguese_file_keeps_its_variant(name: str, forms: Mapping[str, str]) 
     english = _load(_TRANSLATIONS / "en.json")
     findings = variant_findings(_load(_TRANSLATIONS / name), forms, english)
     assert not findings, f"{name}:\n" + "\n".join(findings)
+
+
+def test_european_words_keep_their_sense() -> None:
+    """*Consulta* is polling, *pesquisa* a search, *rótulo* a label."""
+    findings = sense_findings(
+        _load(_TRANSLATIONS / "pt.json"), _load(_TRANSLATIONS / "en.json")
+    )
+    assert not findings, "\n".join(findings)
 
 
 @pytest.mark.parametrize(
@@ -178,6 +215,12 @@ def test_no_text_is_cut_off(path: Path) -> None:
         (BRAZILIAN_FORMS, "A palavra-passe; controle o dispositivo", []),
         (BRAZILIAN_FORMS, "Erro {status}, atributo `status`, [guia](a/status)", []),
         (BRAZILIAN_FORMS, "Não é possível excluí-lo; a configuração mantém-se", []),
+        (BRAZILIAN_FORMS, "Uma conta do Google", ["conta do Google"]),
+        (BRAZILIAN_FORMS, "As contas do Google", ["contas do Google"]),
+        (BRAZILIAN_FORMS, "Encontre o meu dispositivo", ["Encontre o meu"]),
+        (BRAZILIAN_FORMS, "Localizador do Google", ["Localizador do Google"]),
+        (BRAZILIAN_FORMS, "Localizador da Google, conta Google", []),
+        (BRAZILIAN_FORMS, "O hub do Google Find My. Inicie sessão no Google", []),
         (EUROPEAN_FORMS, "O ficheiro foi detetado", ["ficheiro", "detetado"]),
         (EUROPEAN_FORMS, "O arquivo foi detectado por um detetive", []),
     ],
@@ -190,6 +233,25 @@ def test_variant_predicate(
     assert sorted(line.split(": ", 1)[1].split(" -> ")[0] for line in found) == sorted(
         words
     )
+
+
+@pytest.mark.parametrize(
+    ("source", "text", "findings"),
+    [
+        ("Next poll", "Próxima pesquisa", ["key: consulta"]),
+        ("Next poll", "Próxima consulta", []),
+        ("Polled updates", "Atualizações pesquisadas", ["key: consulta"]),
+        ("Polling is off", "A pesquisa está desativada", ["key: consulta"]),
+        ("Full search", "Consulta completa", ["key: pesquisa"]),
+        ("Full search", "Pesquisa completa. Consulte o registo.", []),
+        ("The search needs polling", "A pesquisa precisa da consulta", []),
+        ("Source label", "Etiqueta de origem", ["key: rótulo"]),
+        ("Label of the tag", "Rótulo da etiqueta", []),
+    ],
+)
+def test_sense_predicate(source: str, text: str, findings: list[str]) -> None:
+    """The English text decides which of two Portuguese words is right."""
+    assert sense_findings({"key": text}, {"key": source}) == findings
 
 
 def test_untranslated_text_is_skipped_but_a_label_is_not() -> None:
@@ -206,7 +268,8 @@ BRAZILIAN_EXAMPLES = (
     "arquivos senha conexões conectado excluída registro configurações reparo "
     "detecção;por padrão;status solicitações desenvolvedor eletrônico faltando "
     "gerenciar revise usuário tela celular aplicativo compartilhar você contato "
-    "rastreamento criptografia salvar;em um;grupo de recursos"
+    "rastreamento criptografia salvar;em um;grupo de recursos;encontre meu;"
+    "conta do Google"
 )
 EUROPEAN_EXAMPLES = (
     "ficheiro palavra-passe registo definições deteção eletrónico utilizador ecrã "
@@ -226,7 +289,9 @@ def test_every_pattern_matches_its_example(
         phrase
         for part in examples.split(";")
         for phrase in (
-            [part] if part.startswith(("por ", "em ", "grupo ")) else part.split()
+            [part]
+            if part.startswith(("por ", "em ", "grupo ", "encontre ", "conta "))
+            else part.split()
         )
     ]
     assert len(phrases) == len(forms)
