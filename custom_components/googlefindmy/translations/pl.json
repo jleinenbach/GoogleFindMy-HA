@@ -1151,6 +1151,18 @@
     "locate_request_not_accepted": {
       "message": "Żądanie lokalizacji dla {device_id} nie powiodło się, zanim Google je potwierdził. Wpis w dzienniku dla tej próby podaje etap; zwykle jest to niegotowe połączenie push, wygasłe logowanie, błąd serwera lub sieci albo ograniczenie liczby żądań."
     },
+    "locate_sign_in_rejected": {
+      "message": "Google odrzucił logowanie podczas lokalizowania {device_id}. Zaloguj się ponownie, gdy Home Assistant o to poprosi. Jeśli nie poprosi, a ten błąd się powtórzy, otwórz integrację i wybierz Skonfiguruj ponownie."
+    },
+    "locate_request_rejected": {
+      "message": "Google odrzucił żądanie lokalizacji dla {device_id}. Przyczyną nie jest logowanie. Sprawdź w aplikacji Find Hub od Google, czy urządzenie nadal należy do tego konta."
+    },
+    "locate_key_unavailable": {
+      "message": "Nie można odszyfrować lokalizacji {device_id}, ponieważ Home Assistant nie ma pasującego klucza. Jeśli Home Assistant poprosi o ponowne zalogowanie, zrób to; w przeciwnym razie postępuj zgodnie z wpisem w dzienniku dla tej próby."
+    },
+    "locate_not_readable": {
+      "message": "Google potwierdził żądanie lokalizacji dla {device_id}, ale nie udało się odczytać lokalizacji. Jeśli Home Assistant poprosi o ponowne zalogowanie, zrób to; w przeciwnym razie spróbuj ponownie później."
+    },
     "play_sound_failed": {
       "message": "Nie udało się odtworzyć dźwięku na {device_id}: {error}"
     },

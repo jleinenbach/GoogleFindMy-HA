@@ -1151,6 +1151,18 @@
     "locate_request_not_accepted": {
       "message": "Het locatieverzoek voor {device_id} is mislukt voordat Google het bevestigde. De logregel van deze poging noemt de fase; meestal is dat een pushverbinding die niet gereed is, een verlopen aanmelding, een server- of netwerkfout, of een snelheidslimiet."
     },
+    "locate_sign_in_rejected": {
+      "message": "Google heeft de aanmelding geweigerd bij het lokaliseren van {device_id}. Meld je opnieuw aan zodra Home Assistant daarom vraagt. Vraagt het daar niet om en komt deze fout terug, open dan de integratie en kies Opnieuw configureren."
+    },
+    "locate_request_rejected": {
+      "message": "Google heeft het locatieverzoek voor {device_id} geweigerd. De aanmelding is niet de oorzaak. Controleer in de Find Hub-app van Google of het apparaat nog bij dit account hoort."
+    },
+    "locate_key_unavailable": {
+      "message": "De locatie van {device_id} kan niet worden ontsleuteld, omdat Home Assistant geen passende sleutel heeft. Vraagt Home Assistant je om je opnieuw aan te melden, doe dat dan; volg anders de logregel van deze poging."
+    },
+    "locate_not_readable": {
+      "message": "Google heeft het locatieverzoek voor {device_id} bevestigd, maar de locatie kon niet worden gelezen. Vraagt Home Assistant je om je opnieuw aan te melden, doe dat dan; probeer het anders later opnieuw."
+    },
     "play_sound_failed": {
       "message": "Kan geluid niet afspelen op {device_id}: {error}"
     },

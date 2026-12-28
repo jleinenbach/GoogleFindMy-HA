@@ -5900,8 +5900,9 @@ async def async_handle_manual_locate(
           line names no cause: the coordinator logs the reason where it knows it.
         - On failure: raise HomeAssistantError and mirror a redacted error record
           into the coordinator diagnostics buffer (if present). A request that
-          was not accepted passes through as `LocationRequestNotAcceptedError`,
-          without such a record.
+          was not accepted (`LocationRequestNotAcceptedError`) and a locate that
+          failed for a known reason (`LocateFailedError`) pass through without
+          such a record.
 
     This function should be called by your button entity handler.
     """
@@ -5909,7 +5910,7 @@ async def async_handle_manual_locate(
         canonical_id, friendly = _resolve_canonical_from_any(hass, arg)
         # The return value is the evidence, so it is read rather than dropped:
         # async_locate_device returns an empty mapping when the request was
-        # refused, got no answer, or its answer was dropped. Logging success
+        # held back, got no answer, or its answer was dropped. Logging success
         # for that case claims an effect that never happened -- the same class
         # of unbacked success claim as the Stop Sound report in BSkando#195.
         # The empty case names no cause either, because several of those paths

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 from homeassistant.exceptions import HomeAssistantError as HassHomeAssistantError
 
-from .const import DOMAIN
+from .const import DOMAIN, LocateFailureReason
 
 _MISSING_CACHE = (
     "Token cache missing. Provide the entry-specific TokenCache (for example, "
@@ -58,3 +58,16 @@ class FatalRegistrationError(HomeAssistantError):
     def __init__(self, message: str, *, is_auth_error: bool = False) -> None:
         super().__init__(message)
         self.is_auth_error = is_auth_error
+
+
+class LocateFailedError(Exception):
+    """Raised for a manual locate that failed for a known ``reason``.
+
+    Unlike ``LocationRequestNotAcceptedError`` it names a cause, not a position
+    in the request flow. Only a manual locate raises it: the automatic poll reads
+    an empty result, and an exception there could mark entities unavailable.
+    """
+
+    def __init__(self, reason: LocateFailureReason, detail: str = "") -> None:
+        super().__init__(detail or f"Locate failed ({reason})")
+        self.reason = reason

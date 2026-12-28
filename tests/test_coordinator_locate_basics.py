@@ -25,6 +25,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 
 from custom_components.googlefindmy.const import (
     DEFAULT_MIN_POLL_INTERVAL,
+    LocateFailureReason,
     PlaySoundOutcome,
     PlaySoundResult,
     SoundDispatchOutcome,
@@ -32,6 +33,7 @@ from custom_components.googlefindmy.const import (
 )
 from custom_components.googlefindmy.coordinator import locate as locate_module
 from custom_components.googlefindmy.coordinator.ring_sessions import WaitResult
+from custom_components.googlefindmy.exceptions import LocateFailedError
 from custom_components.googlefindmy.NovaApi.ExecuteAction.LocateTracker.decrypt_locations import (
     DecryptionError,
     OwnerKeyLookupTransientError,
@@ -315,8 +317,9 @@ class TestAsyncLocateDeviceGating:
         )
         coord._api_push_ready.return_value = False
         coord._push_cooldown_until = 200.0
-        result = await coord.async_locate_device("dev-1")
-        assert result == {}
+        with pytest.raises(LocateFailedError) as excinfo:
+            await coord.async_locate_device("dev-1")
+        assert excinfo.value.reason is LocateFailureReason.PUSH_RECOVERING
         coord.api.async_get_device_location.assert_not_called()
 
     async def test_empty_payload_returns_empty(
@@ -422,16 +425,16 @@ class TestAsyncLocateDeviceDecryptFailure:
         self, coord: LocateStub
     ) -> None:
         """A per-tracker StaleOwnerKeyError feeds note_decrypt_failure(stale=True),
-        never starts an account reauth, and returns an empty result."""
+        never starts an account reauth, and names the missing key."""
         coord.note_decrypt_failure = MagicMock(return_value=False)
         coord.config_entry.async_start_reauth = MagicMock()
         coord.api.async_get_device_location.side_effect = StaleOwnerKeyError(
             "tracker v1 < v2"
         )
 
-        result = await coord.async_locate_device("dev-1")
-
-        assert result == {}
+        with pytest.raises(LocateFailedError) as excinfo:
+            await coord.async_locate_device("dev-1")
+        assert excinfo.value.reason is LocateFailureReason.KEY_UNAVAILABLE
         coord.note_decrypt_failure.assert_called_once()
         assert coord.note_decrypt_failure.call_args.kwargs.get("stale") is True
         coord.config_entry.async_start_reauth.assert_not_called()
@@ -440,7 +443,7 @@ class TestAsyncLocateDeviceDecryptFailure:
         self, coord: LocateStub
     ) -> None:
         """An owner-key version gap reaches note_decrypt_failure with the error
-        itself (stale=False), never starts a reauth, and returns an empty result."""
+        itself (stale=False), never starts a reauth, and names the missing key."""
         coord.note_decrypt_failure = MagicMock(return_value=False)
         coord.note_error = MagicMock()
         coord.config_entry.async_start_reauth = MagicMock()
@@ -452,9 +455,9 @@ class TestAsyncLocateDeviceDecryptFailure:
         )
         coord.api.async_get_device_location.side_effect = gap
 
-        result = await coord.async_locate_device("dev-1")
-
-        assert result == {}
+        with pytest.raises(LocateFailedError) as excinfo:
+            await coord.async_locate_device("dev-1")
+        assert excinfo.value.reason is LocateFailureReason.KEY_UNAVAILABLE
         coord.note_decrypt_failure.assert_called_once()
         kwargs = coord.note_decrypt_failure.call_args.kwargs
         assert kwargs["stale"] is False
@@ -463,30 +466,29 @@ class TestAsyncLocateDeviceDecryptFailure:
         assert coord.note_error.call_args.args[0] is gap
         coord.config_entry.async_start_reauth.assert_not_called()
 
-    async def test_decrypt_failure_below_threshold_returns_empty(
+    async def test_decrypt_failure_below_threshold_starts_no_reauth(
         self, coord: LocateStub
     ) -> None:
-        """Below the escalation threshold the manual locate degrades gracefully to
-        an empty result (mirrors the poll path that keeps polling), and must not
-        start a reauth flow."""
+        """Below the escalation threshold the manual locate names the missing key
+        and must not start a reauth flow."""
         coord.note_decrypt_failure = MagicMock(return_value=False)
         coord.config_entry.async_start_reauth = MagicMock()
         coord.api.async_get_device_location.side_effect = SharedKeyMismatchError(
             "stale shared key"
         )
 
-        result = await coord.async_locate_device("dev-1")
-
-        assert result == {}
+        with pytest.raises(LocateFailedError) as excinfo:
+            await coord.async_locate_device("dev-1")
+        assert excinfo.value.reason is LocateFailureReason.KEY_UNAVAILABLE
         coord.note_decrypt_failure.assert_called_once()
         assert coord.note_decrypt_failure.call_args.kwargs.get("stale") is False
         coord.config_entry.async_start_reauth.assert_not_called()
 
-    async def test_transient_owner_key_lookup_returns_empty_no_reauth_counter(
+    async def test_transient_owner_key_lookup_touches_no_reauth_counter(
         self, coord: LocateStub
     ) -> None:
-        """R4/AP5: a transient owner-key lookup miss during a manual locate degrades
-        to an empty result WITHOUT feeding the account-wide reauth counter.
+        """A transient owner-key lookup miss during a manual locate is
+        reported as unreadable WITHOUT feeding the account-wide reauth counter.
 
         ``OwnerKeyLookupTransientError`` is not a ``DecryptionError``, so the
         dedicated ``except OwnerKeyLookupTransientError`` block (before the
@@ -499,9 +501,9 @@ class TestAsyncLocateDeviceDecryptFailure:
             "Owner key retrieval did not complete (transient)."
         )
 
-        result = await coord.async_locate_device("dev-1")
-
-        assert result == {}
+        with pytest.raises(LocateFailedError) as excinfo:
+            await coord.async_locate_device("dev-1")
+        assert excinfo.value.reason is LocateFailureReason.NOT_READABLE
         coord.note_decrypt_failure.assert_not_called()
         coord._set_auth_state.assert_not_called()
         coord.config_entry.async_start_reauth.assert_not_called()
@@ -552,9 +554,10 @@ class TestAsyncLocateDeviceNovaAuthClassification:
         coord.api.async_get_device_location.side_effect = NovaAuthError(403, "denied")
 
         with caplog.at_level(logging.DEBUG):
-            result = await coord.async_locate_device("dev-1")
+            with pytest.raises(LocateFailedError) as excinfo:
+                await coord.async_locate_device("dev-1")
 
-        assert result == {}
+        assert excinfo.value.reason is LocateFailureReason.SIGN_IN_REJECTED
         coord._set_auth_state.assert_called_once()
         assert coord._set_auth_state.call_args.kwargs.get("failed") is True
         assert "failed (authentication)" in caplog.text
@@ -578,9 +581,9 @@ class TestAsyncLocateDeviceNovaAuthClassification:
         """
         coord.api.async_get_device_location.side_effect = NovaAuthError(404, "gone")
 
-        result = await coord.async_locate_device("dev-1")
-
-        assert result == {}
+        with pytest.raises(LocateFailedError) as excinfo:
+            await coord.async_locate_device("dev-1")
+        assert excinfo.value.reason is LocateFailureReason.REQUEST_REJECTED
         assert not [
             c for c in coord._set_auth_state.call_args_list if c.kwargs.get("failed")
         ]
@@ -600,7 +603,8 @@ class TestAsyncLocateDeviceNovaAuthClassification:
         """
         coord.api.async_get_device_location.side_effect = NovaAuthError(404, "gone")
 
-        await coord.async_locate_device("dev-1")
+        with pytest.raises(LocateFailedError):
+            await coord.async_locate_device("dev-1")
 
         coord.note_error.assert_called_once()
         assert coord.note_error.call_args.kwargs.get("where") == "async_locate_device"
@@ -611,7 +615,8 @@ class TestAsyncLocateDeviceNovaAuthClassification:
         coord.api.async_get_device_location.side_effect = NovaAuthError(404, "gone")
 
         with caplog.at_level(logging.DEBUG):
-            await coord.async_locate_device("dev-1")
+            with pytest.raises(LocateFailedError):
+                await coord.async_locate_device("dev-1")
 
         assert "failed (client error): HTTP 404" in caplog.text
         assert "failed (authentication)" not in caplog.text
@@ -1594,9 +1599,9 @@ class TestAsyncLocateDeviceResultBranches:
             side_effect=RuntimeError("refresh failed") if refresh_fails else None
         )
 
-        result = await coord.async_locate_device("dev-1")
-
-        assert result == {}
+        with pytest.raises(LocateFailedError) as excinfo:
+            await coord.async_locate_device("dev-1")
+        assert excinfo.value.reason is LocateFailureReason.SIGN_IN_REJECTED
         coord.async_request_refresh.assert_awaited_once()
         assert coord._set_auth_state.call_args.kwargs["failed"] is True
 

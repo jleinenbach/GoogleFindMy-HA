@@ -264,6 +264,21 @@ class StopSoundOutcome(StrEnum):
 
 
 # --------------------------------------------------------------------------------------
+# Manual locate failure (coordinator -> service boundary)
+# --------------------------------------------------------------------------------------
+
+
+class LocateFailureReason(StrEnum):
+    """Why a manual locate failed, told apart by what the user has to do."""
+
+    SIGN_IN_REJECTED = "sign_in_rejected"
+    REQUEST_REJECTED = "request_rejected"
+    KEY_UNAVAILABLE = "key_unavailable"
+    NOT_READABLE = "not_readable"
+    PUSH_RECOVERING = "push_recovering"
+
+
+# --------------------------------------------------------------------------------------
 # Play Sound outcome (coordinator -> service boundary)
 # --------------------------------------------------------------------------------------
 

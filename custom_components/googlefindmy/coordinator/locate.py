@@ -32,15 +32,21 @@ from ..const import (
     STOP_SOUND_DELAY_AFTER_RING_START_S,
     STOP_SOUND_RING_START_WAIT_MAX_S,
     TRACKER_POLL_INTERVAL_MIN_S,
+    LocateFailureReason,
     PlaySoundOutcome,
     SoundDispatchOutcome,
     StopSoundOutcome,
 )
+from ..exceptions import LocateFailedError
 from ..location_row_markers import POSITION_REUSED_KEY
 from ..NovaApi.ExecuteAction.LocateTracker.decrypt_locations import (
     DecryptionError,
+    OwnerKeyInvalidError,
     OwnerKeyLookupTransientError,
     OwnerKeyVersionUnavailableError,
+    OwnReportIdentityMismatchError,
+    SharedKeyMismatchError,
+    SharedKeyMissingError,
     StaleOwnerKeyError,
 )
 from ..NovaApi.ExecuteAction.LocateTracker.location_request import (
@@ -132,6 +138,28 @@ def _coordinate_kind(value: object) -> str:
     if isinstance(value, (list, tuple)):
         return "a sequence"
     return "another type"
+
+
+# What the caller of a manual locate has to do about each decryption failure.
+# Keyed by the exact type: a subclass without a line of its own turns
+# ``test_every_decryption_failure_has_a_reason`` red. The reason never depends on
+# ``note_decrypt_failure``, whose answer is also False after an escalation.
+_DECRYPTION_FAILURE_REASONS: dict[type[DecryptionError], LocateFailureReason] = {
+    DecryptionError: LocateFailureReason.KEY_UNAVAILABLE,
+    OwnReportIdentityMismatchError: LocateFailureReason.KEY_UNAVAILABLE,
+    OwnerKeyInvalidError: LocateFailureReason.SIGN_IN_REJECTED,
+    OwnerKeyVersionUnavailableError: LocateFailureReason.KEY_UNAVAILABLE,
+    SharedKeyMismatchError: LocateFailureReason.KEY_UNAVAILABLE,
+    SharedKeyMissingError: LocateFailureReason.KEY_UNAVAILABLE,
+    StaleOwnerKeyError: LocateFailureReason.KEY_UNAVAILABLE,
+}
+
+
+def _decryption_failed(err: DecryptionError) -> LocateFailedError:
+    """Return the error for a manual locate whose answer did not decrypt."""
+    return LocateFailedError(
+        _DECRYPTION_FAILURE_REASONS.get(type(err), LocateFailureReason.KEY_UNAVAILABLE)
+    )
 
 
 class LocateOperations(_MixinBase):
@@ -436,11 +464,14 @@ class LocateOperations(_MixinBase):
 
         Returns:
             A dictionary containing the location data. It is empty on gating,
-            when the tracker had nothing to report, and for the failures that
-            ``api.py`` or a branch below still turns into an empty result, a
-            rejected sign-in (``ConfigEntryAuthFailed``) among them.
+            when the tracker had nothing to report or did not answer, when the
+            answer was dropped, and for the failures that ``api.py`` or a branch
+            below still turns into an empty result.
 
         Raises:
+            LocateFailedError: The locate failed for a known reason: a rejected
+                sign-in or request, an answer that did not decrypt, or the pause
+                after a push failure. The reason is logged before it is raised.
             LocationRequestNotAcceptedError: The request failed before Google
                 confirmed it. The caller decides what the user sees; the reason
                 is logged here.
@@ -483,7 +514,7 @@ class LocateOperations(_MixinBase):
                             "Manual locate for %s blocked (push transport recovering).",
                             name,
                         )
-                        return {}
+                        raise LocateFailedError(LocateFailureReason.PUSH_RECOVERING)
                     _LOGGER.debug(
                         "Push transport not confirmed ready for %s; attempting locate anyway.",
                         name,
@@ -784,7 +815,7 @@ class LocateOperations(_MixinBase):
                     )
                     raise HomeAssistantError(message) from auth_err
                 except ConfigEntryAuthFailed as auth_exc:
-                    # Mark error and request a refresh; no need to re-raise here for manual action.
+                    # Mark error and request a refresh; the caller gets LocateFailedError.
                     self._set_auth_state(
                         failed=True,
                         reason=f"Auth failed during manual locate: {auth_exc}",
@@ -793,7 +824,9 @@ class LocateOperations(_MixinBase):
                         await self.async_request_refresh()
                     except Exception:
                         pass
-                    return {}
+                    raise LocateFailedError(
+                        LocateFailureReason.SIGN_IN_REJECTED
+                    ) from auth_exc
                 except NovaAuthError as auth_err:
                     # Branch on the STATUS, never on the type. A device removed from
                     # the account arrived here as an auth error and flipped the
@@ -817,7 +850,9 @@ class LocateOperations(_MixinBase):
                         self.note_error(
                             auth_err, where="async_locate_device", device=name
                         )
-                        return {}
+                        raise LocateFailedError(
+                            LocateFailureReason.REQUEST_REJECTED
+                        ) from auth_err
 
                     # Expected: Authentication/permission issue from Nova API
                     _LOGGER.warning(
@@ -830,7 +865,9 @@ class LocateOperations(_MixinBase):
                         failed=True, reason=f"Nova auth error: {auth_err}"
                     )
                     self.note_error(auth_err, where="async_locate_device", device=name)
-                    return {}
+                    raise LocateFailedError(
+                        LocateFailureReason.SIGN_IN_REJECTED
+                    ) from auth_err
                 except NovaRateLimitError as rate_err:
                     # Expected: Rate limiting from Nova API (429 Too Many Requests)
                     _LOGGER.warning(
@@ -874,26 +911,26 @@ class LocateOperations(_MixinBase):
                 except OwnerKeyVersionUnavailableError as gap_err:
                     # Owner-key version gap (issue #246): per tracker, never
                     # account-wide. Record it through the shared entry point (status
-                    # owner_key_version_unavailable, no account counter) and return an
-                    # empty result. Must precede the DecryptionError handler below.
+                    # owner_key_version_unavailable, no account counter) and tell the
+                    # caller. Must precede the DecryptionError handler below.
                     self.note_decrypt_failure(stale=False, error=gap_err, device=name)
                     self.note_error(gap_err, where="async_locate_device", device=name)
-                    return {}
+                    raise _decryption_failed(gap_err) from gap_err
                 except StaleOwnerKeyError as stale_err:
                     # Per-tracker outdated owner key: an account-wide reauth would not
                     # fix a single outdated tracker. Record it through the shared entry
-                    # point (per-tracker log, no account counter) and return an empty
-                    # result rather than a generic HomeAssistantError. Must precede the
+                    # point (per-tracker log, no account counter) and tell the caller
+                    # with LocateFailedError, not a generic HomeAssistantError. Must precede the
                     # DecryptionError handler below -- it is a subclass.
                     self.note_decrypt_failure(stale=True, error=stale_err, device=name)
                     self.note_error(stale_err, where="async_locate_device", device=name)
-                    return {}
+                    raise _decryption_failed(stale_err) from stale_err
                 except OwnerKeyLookupTransientError as transient_err:
                     # Transient owner-key lookup miss (partial server response,
                     # network/gRPC failure). NOT a credential defect: do NOT feed the
-                    # account-wide reauth counter and do NOT escalate. Treat it as a
-                    # plain skip (empty result), like a "no pending report" cycle, so a
-                    # transient single-device failure never drives a spurious reauth.
+                    # account-wide reauth counter and do NOT escalate, so a
+                    # transient single-device failure never drives a spurious reauth. The
+                    # caller still learns that this locate failed.
                     # Must precede the DecryptionError handler; it is NOT a subclass, so
                     # this explicit catch keeps it out of the escalation path.
                     _LOGGER.debug(
@@ -904,14 +941,16 @@ class LocateOperations(_MixinBase):
                     self.note_error(
                         transient_err, where="async_locate_device", device=name
                     )
-                    return {}
+                    raise LocateFailedError(
+                        LocateFailureReason.NOT_READABLE
+                    ) from transient_err
                 except DecryptionError as dec_err:
                     # Account-wide stale/missing shared key. Feed the SAME escalation
                     # counter as the poll and push paths (single source of truth) so a
                     # user clicking "Locate" contributes to -- and can trigger -- the
                     # reauth flow instead of silently swallowing into a generic error.
-                    # Below threshold: graceful empty result, like the poll path keeps
-                    # polling. At threshold: start reauth (HA cannot refresh the shared
+                    # Below threshold: LocateFailedError for the caller, no reauth, like the
+                    # poll path keeps polling. At threshold: start reauth (HA cannot refresh the shared
                     # key itself; the user must supply a fresh secrets.json).
                     #
                     # This path only advances the shared counter, never resets it: the
@@ -926,7 +965,7 @@ class LocateOperations(_MixinBase):
                     )
                     self.note_error(dec_err, where="async_locate_device", device=name)
                     if not should_reauth:
-                        return {}
+                        raise _decryption_failed(dec_err) from dec_err
                     self._set_auth_state(
                         failed=True,
                         reason=(

@@ -1151,6 +1151,18 @@
     "locate_request_not_accepted": {
       "message": "A solicitação de localização para {device_id} falhou antes que o Google a confirmasse. A entrada de log desta tentativa indica a etapa; normalmente é uma conexão push que não está pronta, um login expirado, um erro de servidor ou de rede, ou um limite de requisições."
     },
+    "locate_sign_in_rejected": {
+      "message": "O Google rejeitou o login ao localizar {device_id}. Faça login novamente quando o Home Assistant pedir. Se ele não pedir e este erro voltar a ocorrer, abra a integração e selecione Reconfigurar."
+    },
+    "locate_request_rejected": {
+      "message": "O Google rejeitou a solicitação de localização para {device_id}. O login não é a causa. Verifique no app Find Hub do Google se o dispositivo ainda pertence a esta conta."
+    },
+    "locate_key_unavailable": {
+      "message": "Não é possível descriptografar a localização de {device_id} porque o Home Assistant não tem uma chave adequada. Se o Home Assistant pedir que você faça login novamente, faça isso; caso contrário, siga a entrada de log desta tentativa."
+    },
+    "locate_not_readable": {
+      "message": "O Google confirmou a solicitação de localização para {device_id}, mas não foi possível ler a localização. Se o Home Assistant pedir que você faça login novamente, faça isso; caso contrário, tente de novo mais tarde."
+    },
     "play_sound_failed": {
       "message": "Falha ao reproduzir som em {device_id}: {error}"
     },

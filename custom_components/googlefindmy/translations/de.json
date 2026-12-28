@@ -1151,6 +1151,18 @@
     "locate_request_not_accepted": {
       "message": "Die Ortungsanfrage für {device_id} ist gescheitert, bevor Google sie bestätigt hat. Der Log-Eintrag zu diesem Versuch nennt die Stufe; meist ist es eine Push-Verbindung, die noch nicht bereit ist, eine abgelaufene Anmeldung, ein Server- oder Netzwerkfehler oder eine Ratenbegrenzung."
     },
+    "locate_sign_in_rejected": {
+      "message": "Google hat die Anmeldung beim Orten von {device_id} abgelehnt. Melde dich erneut an, sobald Home Assistant dich dazu auffordert. Kommt keine Aufforderung und tritt dieser Fehler wieder auf, öffne die Integration und wähle „Neu konfigurieren“."
+    },
+    "locate_request_rejected": {
+      "message": "Google hat die Ortungsanfrage für {device_id} abgelehnt. An der Anmeldung liegt es nicht. Prüfe in Googles App „Find Hub“, ob das Gerät noch zu diesem Konto gehört."
+    },
+    "locate_key_unavailable": {
+      "message": "Der Standort von {device_id} lässt sich nicht entschlüsseln, weil Home Assistant keinen passenden Schlüssel hat. Fordert Home Assistant dich auf, dich erneut anzumelden, dann tu das; folge sonst dem Log-Eintrag zu diesem Versuch."
+    },
+    "locate_not_readable": {
+      "message": "Google hat die Ortungsanfrage für {device_id} bestätigt, aber der Standort ließ sich nicht lesen. Fordert Home Assistant dich auf, dich erneut anzumelden, dann tu das; versuche es sonst später noch einmal."
+    },
     "play_sound_failed": {
       "message": "Tonwiedergabe auf {device_id} fehlgeschlagen: {error}"
     },

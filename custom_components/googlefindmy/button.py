@@ -1564,8 +1564,8 @@ class GoogleFindMyLocateButton(GoogleFindMyButtonEntity):
             # never observed here. This call site therefore cannot claim
             # success: a ServiceValidationError raised inside the handler is
             # reported by HA core, never by the except-branch below, and a
-            # locate that is gated or not accepted returns quietly (the
-            # coordinator logs it). Say what is known -- dispatched --
+            # locate that is gated, not accepted or failed returns quietly (the
+            # reason is in the log). Say what is known -- dispatched --
             # and nothing more. An Unauthorized raised by the service is logged
             # by HA core as well and never arrives here.
             _LOGGER.info(

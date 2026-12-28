@@ -1151,6 +1151,18 @@
     "locate_request_not_accepted": {
       "message": "The location request for {device_id} failed before Google confirmed it. The log entry for this attempt names the stage; it is usually a push connection that is not ready, an expired sign-in, a server or network error, or a rate limit."
     },
+    "locate_sign_in_rejected": {
+      "message": "Google rejected the sign-in while locating {device_id}. Sign in again when Home Assistant asks you to. If it does not ask and this error comes back, open the integration and select Reconfigure."
+    },
+    "locate_request_rejected": {
+      "message": "Google rejected the location request for {device_id}. The sign-in is not the cause. Check in Google's Find Hub app whether the device still belongs to this account."
+    },
+    "locate_key_unavailable": {
+      "message": "The location of {device_id} cannot be decrypted because Home Assistant has no key that fits. If Home Assistant asks you to sign in again, do so; otherwise follow the log entry for this attempt."
+    },
+    "locate_not_readable": {
+      "message": "Google confirmed the location request for {device_id}, but the location could not be read. If Home Assistant asks you to sign in again, do so; otherwise try again later."
+    },
     "play_sound_failed": {
       "message": "Failed to play sound on {device_id}: {error}"
     },
