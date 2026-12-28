@@ -1562,10 +1562,10 @@ class GoogleFindMyLocateButton(GoogleFindMyButtonEntity):
             self._update_last_pressed()
             # blocking=False by design (responsive UI), so the service result is
             # never observed here. This call site therefore cannot claim
-            # success: a ServiceValidationError raised inside the handler is
-            # reported by HA core, never by the except-branch below, and a
-            # locate that is gated, not accepted or failed returns quietly (the
-            # reason is in the log). Say what is known -- dispatched --
+            # success: an error raised inside the handler is reported by HA
+            # core, never by the except-branch below, and a locate that is
+            # gated, not accepted or failed with LocateFailedError returns
+            # quietly (the reason is in the log). Say what is known -- dispatched --
             # and nothing more. An Unauthorized raised by the service is logged
             # by HA core as well and never arrives here.
             _LOGGER.info(

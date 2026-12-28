@@ -339,6 +339,8 @@ async def test_decryption_advice_ignores_the_escalation_cooldown(
         coordinator._locate_requested_mono = None
         with pytest.raises(HomeAssistantError) as excinfo:
             await _call(full_ctx, monkeypatch, coordinator)
+        # Stale credentials are no wrong input, not even when they escalate.
+        assert not isinstance(excinfo.value, ServiceValidationError)
         keys.append(excinfo.value.translation_key)
     # The third failure escalates and keeps its own error.
     assert keys == [

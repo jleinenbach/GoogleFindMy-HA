@@ -181,6 +181,21 @@ _LOCATE_FAILURE_TEXTS: dict[LocateFailureReason, tuple[str, str]] = {
 }
 
 
+def _locate_failed_error(device_id: str, err: Exception) -> HomeAssistantError:
+    """Return the error for a locate that failed without a reason of its own.
+
+    Not ``ServiceValidationError``: Home Assistant reserves that class for wrong
+    input, shows it as a validation error and answers a REST call with 400.
+    """
+
+    return HomeAssistantError(
+        f"Failed to locate device {device_id}: {err}",
+        translation_domain=DOMAIN,
+        translation_key="locate_failed",
+        translation_placeholders={"device_id": device_id, "error": str(err)},
+    )
+
+
 def _locate_error(
     device_id: str, err: LocationRequestNotAcceptedError | LocateFailedError
 ) -> HomeAssistantError:
@@ -192,12 +207,7 @@ def _locate_error(
     ):
         return _locate_not_accepted_error(device_id)
     if err.reason is LocateFailureReason.UNEXPECTED:
-        return HomeAssistantError(
-            f"Failed to locate device {device_id}: {err}",
-            translation_domain=DOMAIN,
-            translation_key="locate_failed",
-            translation_placeholders={"device_id": device_id, "error": str(err)},
-        )
+        return _locate_failed_error(device_id, err)
     key, text = _LOCATE_FAILURE_TEXTS[err.reason]
     return HomeAssistantError(
         text.format(device_id=device_id),
@@ -1357,15 +1367,7 @@ async def async_register_services(hass: HomeAssistant, ctx: dict[str, Any]) -> N
                 return
             raise _locate_error(str(raw_device_id), err) from err
         except Exception as err:
-            placeholders = {
-                "device_id": str(raw_device_id),
-                "error": str(err),
-            }
-            raise _service_validation_error(
-                "Failed to locate device '{device_id}': {error}".format(**placeholders),
-                translation_key="locate_failed",
-                translation_placeholders=placeholders,
-            ) from err
+            raise _locate_failed_error(str(raw_device_id), err) from err
 
     async def async_play_sound_service(call: ServiceCall) -> None:
         """Handle play sound service call."""
@@ -1556,15 +1558,7 @@ async def async_register_services(hass: HomeAssistant, ctx: dict[str, Any]) -> N
         except (LocationRequestNotAcceptedError, LocateFailedError) as err:
             raise _locate_error(str(raw_device_id), err) from err
         except Exception as err:
-            placeholders = {
-                "device_id": str(raw_device_id),
-                "error": str(err),
-            }
-            raise _service_validation_error(
-                "Failed to locate device '{device_id}': {error}".format(**placeholders),
-                translation_key="locate_failed",
-                translation_placeholders=placeholders,
-            ) from err
+            raise _locate_failed_error(str(raw_device_id), err) from err
 
     async def async_refresh_device_urls_service(call: ServiceCall) -> None:
         """Write the map link of every device of the integration.
