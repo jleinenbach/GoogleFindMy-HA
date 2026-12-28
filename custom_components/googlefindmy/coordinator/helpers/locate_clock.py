@@ -112,7 +112,8 @@ def stamp_on_dispatch(
     try:
         # The kind also labels the context for the request layer
         # (``nova_request.current_dispatch_kind``): the phone locate path reads
-        # it for its measurement line and its per-trigger counters.
+        # it for its measurement line and its per-trigger counters, and the layers
+        # below raise ``LocateFailedError`` only for ``"manual"``.
         with observe_request_dispatch(_stamp, kind=kind):
             yield
     finally:

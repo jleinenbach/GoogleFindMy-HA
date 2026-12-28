@@ -809,10 +809,11 @@ async def test_locate_on_a_healthy_idle_tag_returns_empty_and_clears_nothing(
     other side.
 
     Why the old assertion could not survive it: an empty dict is weak evidence
-    that the request was accepted, not proof of it. Four pre-accept failures still
-    arrive here as an empty dict, and this method cannot tell them from the idle
-    tag. The reset therefore sits behind the empty guard, and an empty result now
-    clears nothing at all.
+    that the request was accepted, not proof of it. An answer for another device
+    arrives here as an empty dict too, and this method cannot tell it from the idle
+    tag. (The four pre-accept failures no longer do: a manual locate raises
+    ``LocateFailedError`` for them.) The reset therefore sits behind the empty
+    guard, and an empty result now clears nothing at all.
 
     What is NOT given up: a result with content still clears the auth state, and a
     record carrying only ``last_seen`` still counts as proof even though the method

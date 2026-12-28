@@ -276,6 +276,7 @@ class LocateFailureReason(StrEnum):
     KEY_UNAVAILABLE = "key_unavailable"
     NOT_READABLE = "not_readable"
     PUSH_RECOVERING = "push_recovering"
+    UNEXPECTED = "unexpected"
 
 
 # --------------------------------------------------------------------------------------

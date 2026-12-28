@@ -17,6 +17,7 @@ import aiohttp
 from cryptography.exceptions import InvalidTag
 
 # Keep heavy/protobuf-related imports lazy (done inside functions/callbacks)
+from custom_components.googlefindmy._reauth_reason import ReauthReasonCode
 from custom_components.googlefindmy.Auth.token_cache import TokenCache
 from custom_components.googlefindmy.const import (
     CACHE_KEY_CONTRIBUTOR_MODE,
@@ -25,9 +26,13 @@ from custom_components.googlefindmy.const import (
     CONTRIBUTOR_MODE_IN_ALL_AREAS,
     DEFAULT_CONTRIBUTOR_MODE,
     LOCATION_REQUEST_TIMEOUT_S,
+    LocateFailureReason,
 )
 from custom_components.googlefindmy.example_data_provider import get_example_data
-from custom_components.googlefindmy.exceptions import MissingTokenCacheError
+from custom_components.googlefindmy.exceptions import (
+    LocateFailedError,
+    MissingTokenCacheError,
+)
 
 # NOTE: OwnerKeyLookupTransientError (from decrypt_locations) and
 # SpotApiEmptyResponseError (from get_eid_info_request) are intentionally NOT
@@ -48,6 +53,7 @@ from custom_components.googlefindmy.NovaApi.nova_request import (
     NovaHTTPError,
     NovaRateLimitError,
     async_nova_request,
+    current_dispatch_kind,
     is_credential_rejection,
 )
 from custom_components.googlefindmy.NovaApi.scopes import NOVA_ACTION_API_SCOPE
@@ -62,7 +68,9 @@ _LOGGER = logging.getLogger(__name__)
 # failure MEANS is api.py's job: this module names the status in its log records
 # but "still only re-raises -- it does not classify"
 # (``custom_components/googlefindmy/AGENTS.md``, the paragraph on how this layer
-# treats a Nova auth error).
+# treats a Nova auth error). The one exception is ``LocateFailedError``: for a
+# manual locate this module names the cause of an error its FCM callback absorbed,
+# because api.py never gets to see that error.
 # Six markers name a former ``return []`` reachable ONLY before the accept log
 # line. The seventh, ``surfacing_before_accept``, belongs to the outer handler,
 # whose own return sits AFTER that line; telling its two sides apart therefore
@@ -690,6 +698,7 @@ def _make_location_callback(  # noqa: PLR0915, PLR0913
                     )
                     _LOGGER.debug("Async decryption error for %s", name)
                     _LOGGER.debug("Traceback: %s", traceback.format_exc())
+                    ctx.error = err
                     ctx.data = cast(list[dict[str, Any]], [])
                     ctx.event.set()
                     return
@@ -795,6 +804,9 @@ async def get_location_data_for_device(  # noqa: PLR0912, PLR0913, PLR0915
         that is the whole of the distinction this function draws.
 
     Raises:
+        LocateFailedError: Only for a manual locate
+            (``current_dispatch_kind() == "manual"``): the FCM callback could not
+            decrypt the answer. Every other caller gets the empty list above.
         LocationRequestNotAcceptedError: The request never got past this
             integration's accept point (no FCM token, failed FCM registration, 429,
             5xx, network
@@ -808,6 +820,7 @@ async def get_location_data_for_device(  # noqa: PLR0912, PLR0913, PLR0915
         NovaAuthError / NovaAuthPermanentError / SpotAuthPermanentError /
             SpotApiEmptyResponseError / DecryptionError / OwnerKeyLookupTransientError:
             re-raised unchanged; this layer still does not classify them.
+            Only ``LocateFailedError`` above names a cause.
     """
     _LOGGER.debug("Requesting location data for %s", name)
 
@@ -1161,6 +1174,16 @@ async def get_location_data_for_device(  # noqa: PLR0912, PLR0913, PLR0915
             # silently returning no location. DecryptionError covers all subclasses.
             if isinstance(ctx.error, DecryptionError):
                 raise ctx.error
+            # Every other failure in the callback stays an empty result for the
+            # automatic poll. A manual locate has a caller who must hear of it,
+            # unless a second push has delivered a location in the meantime.
+            if current_dispatch_kind() == "manual" and not ctx.data:
+                raise LocateFailedError(
+                    LocateFailureReason.SIGN_IN_REJECTED
+                    if getattr(ctx.error, "reauth_code", None)
+                    is ReauthReasonCode.OWNER_KEY_PERMANENT
+                    else LocateFailureReason.NOT_READABLE
+                ) from ctx.error
 
         data = ctx.data or []
         if data and data[0].get("canonic_id", "").lower() == canonic_device_id.lower():
@@ -1220,7 +1243,7 @@ async def get_location_data_for_device(  # noqa: PLR0912, PLR0913, PLR0915
         # (DEBUG skip, no counter touch) instead of being swallowed by the broad
         # ``except Exception`` into ``return []``.
         raise
-    except LocationRequestNotAcceptedError:
+    except (LocationRequestNotAcceptedError, LocateFailedError):
         # Second and last swallow guard. Six of the seven raise sites are inside
         # this try body, so without it the broad handler below would catch the
         # signal and hand back the empty result again -- and worse, the branch at

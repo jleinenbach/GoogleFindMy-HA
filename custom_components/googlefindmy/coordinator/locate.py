@@ -465,13 +465,15 @@ class LocateOperations(_MixinBase):
         Returns:
             A dictionary containing the location data. It is empty on gating,
             when the tracker had nothing to report or did not answer, when the
-            answer was dropped, and for the failures that ``api.py`` or a branch
-            below still turns into an empty result.
+            answer was dropped, and for the failures that a layer below or a
+            branch here still turns into an empty result.
 
         Raises:
             LocateFailedError: The locate failed for a known reason: a rejected
-                sign-in or request, an answer that did not decrypt, or the pause
-                after a push failure. The reason is logged before it is raised.
+                sign-in or request, an answer that did not decrypt, the pause
+                after a push failure, or a failure that ``api.py`` or
+                ``location_request.py`` keeps from the automatic poll. The
+                reason is logged before it is raised.
             LocationRequestNotAcceptedError: The request failed before Google
                 confirmed it. The caller decides what the user sees; the reason
                 is logged here.
@@ -575,9 +577,9 @@ class LocateOperations(_MixinBase):
                     # A result WITH content, and only that, proves on this path that
                     # the credentials worked -- the same rule the sound handlers
                     # state at their own sites. An empty return proves only that
-                    # nothing raised, and it reaches this method from several
-                    # pre-accept failures as well as from a healthy idle tag, so the
-                    # guard above runs first. It used not to, and a manual locate on
+                    # nothing raised, and it reaches this method from a dropped answer
+                    # and an unanswered request as well as from a healthy idle tag, so
+                    # the guard above runs first. It used not to, and a manual locate on
                     # an idle tag then wiped a pending credential finding raised by
                     # another device.
                     #
@@ -1007,6 +1009,9 @@ class LocateOperations(_MixinBase):
                         "(the shared key is stale); please re-authenticate."
                     )
                     raise HomeAssistantError(message) from dec_err
+                except LocateFailedError:
+                    # Raised and logged by the layer below; only the caller hears of it.
+                    raise
                 except LocationRequestNotAcceptedError as not_accepted_err:
                     # The request never got past this integration's accept point.
                     # The `_set_auth_state(failed=False)` on the success path above

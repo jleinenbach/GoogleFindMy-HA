@@ -191,6 +191,13 @@ def _locate_error(
         or err.reason is LocateFailureReason.PUSH_RECOVERING
     ):
         return _locate_not_accepted_error(device_id)
+    if err.reason is LocateFailureReason.UNEXPECTED:
+        return HomeAssistantError(
+            f"Failed to locate device {device_id}: {err}",
+            translation_domain=DOMAIN,
+            translation_key="locate_failed",
+            translation_placeholders={"device_id": device_id, "error": str(err)},
+        )
     key, text = _LOCATE_FAILURE_TEXTS[err.reason]
     return HomeAssistantError(
         text.format(device_id=device_id),

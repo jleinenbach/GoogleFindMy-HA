@@ -585,6 +585,7 @@ the predicate and not the type; `coordinator/polling.py`, whose `except NovaAuth
 transient-auth counter alone in both directions AND does not record the rejection as the cycle's `last_exception`;
 and `coordinator/locate.py`, whose branch does not flip the account-wide auth state. `location_request.py` names the status in its log records instead of calling every 4xx an
 authentication error, but still only re-raises -- it does not classify.
+(Its one exception: an error the FCM callback absorbed gets its reason there, as `LocateFailedError` for a manual locate.)
 Why the location handler raises rather than returning `{}`, since the empty return looks like the gentler option. The
 original reason no longer holds and is kept here as history: both callers used to treat ANY non-raising return as
 positive proof that the credentials work, running their "Success path" reset BEFORE the `if not location` guard, so an
@@ -687,7 +688,9 @@ non-acceptance and IS device-specific, it is just not the server saying so. What
 contributed no evidence.
 What an empty sibling proves is narrower than it looks, and the guard is built so that it never has to prove much. The
 transport failures that used to flatten into `{}` -- the 5xx, the 429, the `aiohttp.ClientError`, the generic Nova
-failure -- now raise `LocationRequestNotAcceptedError`. FOUR pre-accept failures still arrive as an empty dict,
+failure -- now raise `LocationRequestNotAcceptedError`. FOUR pre-accept failures still arrive as an empty dict
+for the automatic poll and for a request without a dispatch kind (a manual locate gets `LocateFailedError` for them,
+see `_empty_unless_manual` in `api.py`),
 because they are raised BEFORE the outer handler that would convert them: an unregistered FCM receiver provider
 (`RuntimeError`), a provider that returns `None` (`RuntimeError`), a missing token cache
 (`MissingTokenCacheError`), and a failure while binding the lazily imported decrypt / eid-info modules (`ImportError` /
@@ -702,7 +705,7 @@ statements therefore yields four with the WRONG membership, which is why the uni
 number is prose only: unlike the extent counts guarded by
 `tests/test_nova_request.py::TestTheDocumentedExtentStaysTrue`, no AST test derives it, so it is on whoever adds a
 pre-accept failure to come back here and to the enumeration at the post-loop guard in `coordinator/polling.py` that
-this paragraph restates. `api.py` flattens all four, and for the first it does so deliberately, as a
+this paragraph restates. For those callers `api.py` flattens all four, and for the first it does so deliberately, as a
 documented cold-boot race that retries on the next cycle. An empty dict is therefore WEAK
 evidence of acceptance, never proof, and the sum guard is conservative for exactly that reason: an unrecognised failure
 makes it stay silent, never fire wrongly.
@@ -991,7 +994,8 @@ these rules:
   label, because the label is a context variable), because action 4 showed a notification on the phone in every
   measured request. Such a row
   carries no `locate_route` mark, so the phone floor does not apply to it and it follows the account interval.
-  A new send site may stamp `"manual"` only when a person or an automation built by the user triggers it. The table
+  A new send site may stamp `"manual"` only when a person or an automation built by the user triggers it,
+  and must expect `LocateFailedError` (not a `HomeAssistantError`) where other callers get an empty result. The table
   carries the targets of the phone action for the button, the services and the sensors.
   Ring and stop of such a phone take the tracker path when the list reports 31 and 32 without 1 and 5.
   The ring-start hold asks the route (`api.sound_takes_phone_route`), not the kind of ID: a stop that takes the phone route when it is requested is not held.
