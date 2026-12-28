@@ -86,7 +86,7 @@
     "flow_title": "{email}",
     "step": {
       "user": {
-        "title": "Autenticação Encontre Meu Dispositivo do Google",
+        "title": "Autenticação do Localizador da Google",
         "description": "Escolha como quer iniciar sessão. GoogleFindMyTools secrets.json é a escolha certa se já tiver esse ficheiro ou se puder executar o GoogleFindMyTools com o Chrome num computador.",
         "data": {
           "auth_method": "Método de autenticação"
@@ -125,17 +125,17 @@
       },
       "device_selection": {
         "title": "Definições de consulta",
-        "description": "Os dispositivos recém-descobertos aparecem desativados e podem ser ativados nas definições do dispositivo. Configure os parâmetros gerais de consulta:\n• Intervalo de pesquisa predefinido: usado por cada rastreador sem intervalo próprio (5–1440 minutos)\n• Intervalo entre pesquisas do dispositivo: intervalo entre as pesquisas individuais a cada dispositivo dentro de um ciclo (1–60 segundos)\n\nFiltro Google Home: ativado por predefinição com as palavras-chave nest/google/home/mini/hub/display/chromecast/speaker. As correspondências substituem as deteções de Google/Nest/Chromecast pelas coordenadas da zona Casa e ignoram atualizações \"home\" repetidas durante 15 minutos. Ajuste aqui as palavras-chave se os seus dispositivos usarem nomes diferentes.",
+        "description": "Os dispositivos recém-descobertos aparecem desativados e podem ser ativados nas definições do dispositivo. Configure os parâmetros gerais de consulta:\n• Intervalo de consulta de localização predefinido: usado por cada rastreador sem intervalo próprio (5–1440 minutos)\n• Atraso entre consultas de dispositivos: atraso entre as consultas individuais a cada dispositivo dentro de um ciclo (1–60 segundos)\n\nFiltro Google Home: ativado por predefinição com as palavras-chave nest/google/home/mini/hub/display/chromecast/speaker. As correspondências substituem as deteções de Google/Nest/Chromecast pelas coordenadas da zona Casa e ignoram atualizações \"home\" repetidas durante 15 minutos. Ajuste aqui as palavras-chave se os seus dispositivos usarem nomes diferentes.",
         "data": {
-          "location_poll_interval": "Intervalo de pesquisa predefinido para rastreadores (min)",
-          "device_poll_delay": "Intervalo entre pesquisas do dispositivo",
+          "location_poll_interval": "Intervalo de consulta de localização predefinido para rastreadores (min)",
+          "device_poll_delay": "Atraso entre consultas de dispositivos",
           "google_home_filter_enabled": "Filtrar dispositivos Google Home",
           "google_home_filter_keywords": "Filtrar palavras-chave (separadas por vírgula)",
           "enable_stats_entities": "Criar entidades estatísticas",
           "map_view_enabled": "Ativar a visualização do mapa"
         },
         "data_description": {
-          "location_poll_interval": "Aplica-se a cada rastreador sem intervalo próprio; na página do dispositivo, pode definir um valor próprio para cada rastreador com «Intervalo de pesquisa de localização». O valor mínimo é de 5 minutos: longe do seu próprio telemóvel, um pedido mais frequente raramente traz algo novo, porque a Google limita os relatórios de dispositivos localizadores de um rastreador a um a cada 5 ou 10 minutos. Os relatórios de telemóveis de outras pessoas (a rede de localização) chegam quase só como resposta a um pedido; um intervalo longo atrasa-os até ao pedido seguinte. Nenhum intervalo é mais curto do que o definido; cada pedido pode atrasar-se pelo tempo de que esta conta precisa para os rastreadores que vencem antes dele: até 65 s por rastreador para a resposta da Google (cerca de 30 s quando não há nenhum dispositivo localizador por perto) mais o intervalo entre dispositivos. Uma atualização de localização entretanto (push ou localização manual) reinicia o intervalo. O botão «Localize agora» só fica desativado enquanto decorre um pedido de localização para este rastreador, até 5 minutos depois de o seu último pedido ter chegado à Google, e enquanto o rastreador for considerado ausente. Se a conta não conseguir atender todos os seus rastreadores, os intervalos aumentam; o atributo «Último intervalo automático» mostra o valor medido."
+          "location_poll_interval": "Aplica-se a cada rastreador sem intervalo próprio; na página do dispositivo, pode definir um valor próprio para cada rastreador com «Intervalo de consulta de localização». O valor mínimo é de 5 minutos: longe do seu próprio telemóvel, um pedido mais frequente raramente traz algo novo, porque a Google limita os relatórios de dispositivos localizadores de um rastreador a um a cada 5 ou 10 minutos. Os relatórios de telemóveis de outras pessoas (a rede de localização) chegam quase só como resposta a um pedido; um intervalo longo atrasa-os até ao pedido seguinte. Nenhum intervalo é mais curto do que o definido; cada pedido pode atrasar-se pelo tempo de que esta conta precisa para os rastreadores que vencem antes dele: até 65 s por rastreador para a resposta da Google (cerca de 30 s quando não há nenhum dispositivo localizador por perto) mais o atraso entre consultas de dispositivos. Uma atualização de localização entretanto (push ou localização manual) reinicia o intervalo. O botão «Localize agora» só fica desativado enquanto decorre um pedido de localização para este rastreador, até 5 minutos depois de o seu último pedido ter chegado à Google, e enquanto o rastreador for considerado ausente. Se a conta não conseguir atender todos os seus rastreadores, os intervalos aumentam; o atributo «Último intervalo automático» mostra o valor medido."
         }
       },
       "select_hub_for_visibility": {
@@ -146,8 +146,8 @@
         }
       },
       "reconfigure": {
-        "title": "Reconfigurar o Google Encontre Meu Dispositivo",
-        "description": "Reveja a configuração atual para **{email}**. Continue para atualizar as credenciais ou ajustar as opções de consulta."
+        "title": "Reconfigurar o Localizador da Google",
+        "description": "Reveja a configuração atual de **{email}**. Continue para atualizar as credenciais ou ajustar as opções de consulta."
       },
       "reauth_confirm": {
         "title": "Reautenticar",
@@ -159,7 +159,7 @@
       },
       "migrate_complete": {
         "title": "Migração concluída",
-        "description": "O Encontre Meu Dispositivo do Google para **{email}** foi migrado para a nova estrutura de grupos de funcionalidades. Reveja os seus dispositivos e recarregue a integração se alguma entidade continuar offline."
+        "description": "O Localizador da Google para **{email}** foi migrado para a nova estrutura de grupos de funcionalidades. Reveja os seus dispositivos e recarregue a integração se alguma entidade continuar offline."
       }
     },
     "error": {
@@ -168,7 +168,7 @@
       "invalid_token": "Token/e-mail inválido fornecido ou campos obrigatórios ausentes.",
       "invalid_json": "Formato JSON inválido no conteúdo secrets.json.",
       "keys_missing": "secrets.json não contém a chave de encriptação (shared_key); não é possível desencriptar localizações. Gere-o novamente com a obtenção completa das chaves: a CLI incluída (main.py) obtém ambas as chaves automaticamente, ou no GoogleFindMyTools selecione um dispositivo para localizar antes de exportar.",
-      "no_devices": "Nenhum dispositivo encontrado. Certifique-se de que o Encontre Meu Dispositivo está ativado na sua conta Google.",
+      "no_devices": "Não foram encontrados dispositivos. Certifique-se de que o Localizador da Google está ativado na sua conta Google.",
       "cannot_connect": "Falha ao ligar à API da Google. Pode ser temporário; tente novamente mais tarde.",
       "dependency_not_ready": "Faltam dependências necessárias da integração. Instale os requisitos do Google Find My Device e reinicie o Home Assistant.",
       "import_failed": "Falha ao importar o auxiliar de autenticação. Instale os requisitos do Google Find My Device (Selenium + controlador do Chrome) e tente novamente.",
@@ -178,26 +178,26 @@
       "email_mismatch": "As credenciais fornecidas pertencem a uma conta Google diferente. Para adicionar essa conta, crie uma nova integração; a reautenticação não pode alterar a conta desta entrada."
     },
     "abort": {
-      "already_configured": "O Encontre Meu Dispositivo do Google já está configurado.",
+      "already_configured": "O Localizador da Google já está configurado.",
       "credentials_updated": "As credenciais guardadas desta conta foram substituídas pelas que foram encontradas.",
       "credentials_kept": "As credenciais guardadas foram mantidas. Nada foi alterado.",
       "bundle_older_than_imported": "Estes dados de início de sessão não são mais recentes do que os já importados. Nada foi alterado.",
-      "cannot_connect": "Falha ao ligar ao Encontre Meu Dispositivo do Google.",
-      "dependency_not_ready": "As dependências do Encontre Meu Dispositivo do Google não estão instaladas. Instale os requisitos e tente novamente.",
-      "invalid_discovery_info": "Os dados de descoberta eram inválidos. Verifique as credenciais e tente novamente.",
+      "cannot_connect": "Falha ao ligar ao Localizador da Google.",
+      "dependency_not_ready": "As dependências do Localizador da Google não estão instaladas. Instale os requisitos e tente novamente.",
+      "invalid_discovery_info": "Os dados de descoberta são inválidos. Verifique as credenciais e tente novamente.",
       "keys_missing": "secrets.json não contém a chave de encriptação (shared_key); não é possível desencriptar localizações. Gere-o novamente com a obtenção completa das chaves: a CLI incluída (main.py) obtém ambas as chaves automaticamente, ou no GoogleFindMyTools selecione um dispositivo para localizar antes de exportar.",
       "reauth_successful": "Reautenticação bem-sucedida.",
       "migration_successful": "Migração concluída.",
       "migration_failed": "A migração falhou. Remova a integração e adicione-a novamente.",
       "reconfigure_successful": "Reconfiguração bem-sucedida.",
-      "no_hubs_configured": "Nenhum hub Find My do Google está configurado ainda."
+      "no_hubs_configured": "Nenhum hub Google Find My está configurado ainda."
     },
     "progress": {
       "discovery_secrets_new": "Auth/secrets.json detetado para {email}",
       "discovery_secrets_update": "Novas credenciais detetadas para {email}",
-      "automatic_polling_notice_title": "Pesquisa automática de localização ativada para {device}",
-      "automatic_polling_notice_phone": "Através da conta Google associada, este telemóvel só pode ser encontrado localizando-o novamente. De cada vez, o próprio telemóvel mostra uma mensagem a indicar que foi encontrado, tanto nas pesquisas automáticas como com «Localize agora». Enquanto a pesquisa automática de localização estiver ativada, essa mensagem irá, por isso, aparecer regularmente no telemóvel. Se não o pretender, desative-a novamente; «Localize agora» continua disponível.",
-      "automatic_polling_notice_tracker": "Os rastreadores destinam-se a ajudar a encontrar objetos perdidos, e não a seguir pessoas às escondidas. A Google e a Apple protegem contra isso com alertas de rastreadores desconhecidos: se um rastreador se deslocar durante algum tempo com outra pessoa sem o seu proprietário, o telemóvel dessa pessoa avisa-a, e o rastreador pode emitir um som. Para proteger contra abusos, a Google analisa, entre outras coisas, quando consulta a localização dos seus objetos. Não se sabe se pesquisas automáticas frequentes desencadeiam um alerta deste tipo; não é possível excluí-lo, mesmo que o objeto não esteja perdido. Consulte a localização apenas com a frequência de que realmente precisa e localize apenas os seus próprios objetos. Pode desativar novamente a pesquisa automática de localização a qualquer momento."
+      "automatic_polling_notice_title": "Consulta automática de localização ativada para {device}",
+      "automatic_polling_notice_phone": "Através da conta Google associada, este telemóvel só pode ser encontrado localizando-o novamente. De cada vez, o próprio telemóvel mostra uma mensagem a indicar que foi encontrado, tanto nas consultas automáticas como com «Localize agora». Enquanto a consulta automática de localização estiver ativada, essa mensagem irá, por isso, aparecer regularmente no telemóvel. Se não o pretender, desative-a novamente; «Localize agora» continua disponível.",
+      "automatic_polling_notice_tracker": "Os rastreadores destinam-se a ajudar a encontrar objetos perdidos, e não a seguir pessoas às escondidas. A Google e a Apple protegem contra isso com alertas de rastreadores desconhecidos: se um rastreador se deslocar durante algum tempo com outra pessoa sem o seu proprietário, o telemóvel dessa pessoa avisa-a, e o rastreador pode emitir um som. Para proteger contra abusos, a Google analisa, entre outras coisas, quando consulta a localização dos seus objetos. Não se sabe se consultas automáticas frequentes desencadeiam um alerta deste tipo; não é possível excluí-lo, mesmo que o objeto não esteja perdido. Consulte a localização apenas com a frequência de que realmente precisa e localize apenas os seus próprios objetos. Pode desativar novamente a consulta automática de localização a qualquer momento."
     }
   },
   "config_subentries": {
@@ -316,10 +316,10 @@
       },
       "settings": {
         "title": "Opções",
-        "description": "Ajustar definições de localização:\n• Intervalo de pesquisa predefinido: Aplica-se a cada rastreador sem intervalo próprio (5–1440 minutos)\n• Intervalo entre pesquisas do dispositivo: Intervalo entre pedidos por dispositivo (1–60 segundos)\n• Limite de obsolescência: Após este tempo sem atualizações, o estado do rastreador muda para desconhecido\n\nFiltro Google Home:\n• Ativar para associar deteções de dispositivos Google Home à zona Casa\n• As palavras-chave suportam correspondências parciais (separadas por vírgulas)\n• Exemplo: \"nest\" corresponde a \"Kitchen Nest Mini\"",
+        "description": "Ajustar definições de localização:\n• Intervalo de consulta de localização predefinido: Aplica-se a cada rastreador sem intervalo próprio (5–1440 minutos)\n• Atraso entre consultas de dispositivos: Atraso entre as consultas a cada dispositivo (1–60 segundos)\n• Limite de obsolescência: Após este tempo sem atualizações, o estado do rastreador muda para desconhecido\n\nFiltro Google Home:\n• Ativar para associar deteções de dispositivos Google Home à zona Casa\n• As palavras-chave suportam correspondências parciais (separadas por vírgulas)\n• Exemplo: \"nest\" corresponde a \"Kitchen Nest Mini\"",
         "data": {
-          "location_poll_interval": "Intervalo de pesquisa predefinido para rastreadores (min)",
-          "device_poll_delay": "Intervalo entre pesquisas do dispositivo",
+          "location_poll_interval": "Intervalo de consulta de localização predefinido para rastreadores (min)",
+          "device_poll_delay": "Atraso entre consultas de dispositivos",
           "stale_threshold": "Limite de obsolescência (s)",
           "show_location_age": "Mostrar atributo de idade da localização",
           "speed_gate_enabled": "Rejeitar saltos de localização impossíveis",
@@ -347,18 +347,18 @@
           "outlier_hold_enabled": "Quando ativado (predefinição), um relatório isolado da rede é retido em vez de apresentado se for mais impreciso do que 75 m, pelo menos quatro vezes menos preciso do que a posição atual, não estiver mais afastado do que dez vezes a sua própria imprecisão e fizer o localizador sair da zona em que se encontra. O relatório seguinte decide: se também estiver fora dessa zona, é apresentado e o relatório retido é descartado; se estiver novamente na zona, o relatório retido é descartado. Se não chegar nenhum relatório em 30 minutos, o relatório retido é apresentado, e o sensor 'Estado de retenção' do dispositivo assinala-o como não confirmado até ao relatório seguinte. Os relatórios do próprio dispositivo nunca são retidos, e a opção 'Descartar uma posição imprecisa que substituiria uma melhor' não é afetada. Alterar qualquer definição, incluindo desativar esta opção, descarta um relatório retido.",
           "zone_snap_enabled": "Quando ativado (predefinição), a posição apresentada permanece dentro da zona a que o Home Assistant atribui o localizador. Aplica-se apenas quando o ponto medido está fora do círculo dessa zona e em nenhuma outra zona (as zonas passivas não contam), e apenas a posições medidas com uma precisão medida, não a precisões estimadas nem a locais definidos pelo utilizador. O ponto é deslocado no máximo pela sua precisão, para o local da zona mais próximo do último ponto apresentado. O estado e a precisão mantêm-se inalterados, e a medição continua disponível nos atributos measured_latitude e measured_longitude. Quando o localizador sai da zona, é apresentada a posição medida.",
           "delete_caches_on_remove": "Remove os tokens em cache e os metadados do dispositivo quando esta entrada é eliminada. Isto não termina o token na Google; pode continuar válido lá.",
-          "automatic_clock_search": "Quando ativada (desativada por predefinição), a integração faz uma pesquisa curta (cerca de 60 segundos) do relógio do beacon de um localizador depois de a Google indicar uma nova data de emparelhamento para ele e de este não ser atribuído por Bluetooth. Se não encontrar nada enquanto um relatório de localização recente situa o localizador em casa (para isso, o respetivo interruptor *Pesquisa automática de localização* tem de estar ligado), uma reparação pede que o coloque junto a um scanner Bluetooth; só a sua confirmação inicia a pesquisa completa, que pode sobrecarregar um núcleo do CPU várias horas, consoante o sistema e o dispositivo; a reparação indica a estimativa. Nenhuma pesquisa envia nada nem se repete sozinha. Quando desativada, só a ação googlefindmy.recover_beacon_clock pesquisa. Desativá-la também fecha as respetivas reparações abertas. A pesquisa precisa da resolução local por Bluetooth ativada em pelo menos uma conta; enquanto estiver desativada em todas as contas, não é feita nenhuma pesquisa e as respetivas reparações são removidas até a resolução voltar a ser ativada.",
+          "automatic_clock_search": "Quando ativada (desativada por predefinição), a integração faz uma pesquisa curta (cerca de 60 segundos) do relógio do beacon de um localizador depois de a Google indicar uma nova data de emparelhamento para ele e de este não ser atribuído por Bluetooth. Se não encontrar nada enquanto um relatório de localização recente situa o localizador em casa (para isso, o respetivo interruptor *Consulta automática de localização* tem de estar ligado), uma reparação pede que o coloque junto a um scanner Bluetooth; só a sua confirmação inicia a pesquisa completa, que pode sobrecarregar um núcleo do CPU várias horas, consoante o sistema e o dispositivo; a reparação indica a estimativa. Nenhuma pesquisa envia nada nem se repete sozinha. Quando desativada, só a ação googlefindmy.recover_beacon_clock pesquisa. Desativá-la também fecha as respetivas reparações abertas. A pesquisa precisa da resolução local por Bluetooth ativada em pelo menos uma conta; enquanto estiver desativada em todas as contas, não é feita nenhuma pesquisa e as respetivas reparações são removidas até a resolução voltar a ser ativada.",
           "map_view_token_expiration": "Aplica-se apenas a hiperligações públicas copiadas de uma versão anterior. Quando ativado, expiram uma a duas semanas depois de copiadas. Quando desativado, funcionam até as revogar. As novas hiperligações têm expiração própria, escolhida na janela Partilhar do mapa.",
           "map_view_enabled": "Ativado por predefinição. Quando desativado, o mapa não pode ser aberto e as páginas dos dispositivos não têm hiperligação para ele. As hiperligações públicas partilhadas antes continuam inválidas após a reativação. As hiperligações públicas são criadas e revogadas uma a uma na janela Partilhar do mapa; 'Revogar todas as hiperligações públicas do mapa' no dispositivo da conta revoga todas.",
           "local_eid_resolution_enabled": "Ativada por predefinição. Associa aos seus localizadores os anúncios Bluetooth que o Home Assistant recebe. Desativá-la poupa tempo de CPU e compensa quando nenhum adaptador ou proxy Bluetooth está ao alcance dos seus localizadores. Só tem efeito quando todas as contas desta integração a tiverem desativado. As entidades Bluetooth existentes mantêm-se, mas os valores de bateria guardados são apresentados durante 7 dias, no máximo, e o Bermuda deixa de associar os seus localizadores. Os relógios recuperados continuam guardados; as associações aprendidas expiram após 90 minutos sem receção e voltam a formar-se na receção seguinte. A pesquisa automática do relógio do beacon também precisa dela: enquanto estiver desativada em todas as contas, não é feita nenhuma pesquisa e as respetivas reparações são removidas até voltar a ser ativada.",
           "contributor_mode": "Escolha como o seu dispositivo contribui para a rede da Google (Todas as áreas por predefinição, para relatórios colaborativos, ou Apenas áreas de muito tráfego).",
           "secrets_extra_watch_paths": "Opcional. Caminhos absolutos adicionais para ficheiros secrets.json que a integração deve monitorizar para deteção automática, um por linha. Deixe vazio para monitorizar apenas os locais predefinidos.",
-          "location_poll_interval": "Aplica-se a cada rastreador sem intervalo próprio; na página do dispositivo, pode definir um valor próprio para cada rastreador com «Intervalo de pesquisa de localização». O valor mínimo é de 5 minutos: longe do seu próprio telemóvel, um pedido mais frequente raramente traz algo novo, porque a Google limita os relatórios de dispositivos localizadores de um rastreador a um a cada 5 ou 10 minutos. Os relatórios de telemóveis de outras pessoas (a rede de localização) chegam quase só como resposta a um pedido; um intervalo longo atrasa-os até ao pedido seguinte. Nenhum intervalo é mais curto do que o definido; cada pedido pode atrasar-se pelo tempo de que esta conta precisa para os rastreadores que vencem antes dele: até 65 s por rastreador para a resposta da Google (cerca de 30 s quando não há nenhum dispositivo localizador por perto) mais o intervalo entre dispositivos. Uma atualização de localização entretanto (push ou localização manual) reinicia o intervalo. O botão «Localize agora» só fica desativado enquanto decorre um pedido de localização para este rastreador, até 5 minutos depois de o seu último pedido ter chegado à Google, e enquanto o rastreador for considerado ausente. Se a conta não conseguir atender todos os seus rastreadores, os intervalos aumentam; o atributo «Último intervalo automático» mostra o valor medido."
+          "location_poll_interval": "Aplica-se a cada rastreador sem intervalo próprio; na página do dispositivo, pode definir um valor próprio para cada rastreador com «Intervalo de consulta de localização». O valor mínimo é de 5 minutos: longe do seu próprio telemóvel, um pedido mais frequente raramente traz algo novo, porque a Google limita os relatórios de dispositivos localizadores de um rastreador a um a cada 5 ou 10 minutos. Os relatórios de telemóveis de outras pessoas (a rede de localização) chegam quase só como resposta a um pedido; um intervalo longo atrasa-os até ao pedido seguinte. Nenhum intervalo é mais curto do que o definido; cada pedido pode atrasar-se pelo tempo de que esta conta precisa para os rastreadores que vencem antes dele: até 65 s por rastreador para a resposta da Google (cerca de 30 s quando não há nenhum dispositivo localizador por perto) mais o atraso entre consultas de dispositivos. Uma atualização de localização entretanto (push ou localização manual) reinicia o intervalo. O botão «Localize agora» só fica desativado enquanto decorre um pedido de localização para este rastreador, até 5 minutos depois de o seu último pedido ter chegado à Google, e enquanto o rastreador for considerado ausente. Se a conta não conseguir atender todos os seus rastreadores, os intervalos aumentam; o atributo «Último intervalo automático» mostra o valor medido."
         }
       },
       "visibility": {
         "title": "Visibilidade do dispositivo",
-        "description": "Restaure dispositivos anteriormente ignorados para torná-los visíveis novamente. Selecione um ou mais dispositivos para restaurar e guarde. Ignorar um dispositivo remove-o do Home Assistant juntamente com as suas entidades. Por isso, ao restaurá-lo a integração é recarregada para as recriar; entretanto, todas as entidades desta conta ficam brevemente indisponíveis.",
+        "description": "Restaure dispositivos anteriormente ignorados para torná-los visíveis novamente. Selecione um ou mais dispositivos para restaurar e guarde as alterações. Ignorar um dispositivo remove-o do Home Assistant juntamente com as suas entidades. Por isso, ao restaurá-lo a integração é recarregada para as recriar; entretanto, todas as entidades desta conta ficam brevemente indisponíveis.",
         "data": {
           "unignore_devices": "Dispositivos para restaurar",
           "subentry": "Grupo de funcionalidades"
@@ -427,7 +427,7 @@
       "fields": {
         "device_id": {
           "name": "Dispositivo",
-          "description": "Selecione um dispositivo Encontre Meu Google (ou indique um ID canónico através das Ferramentas de programação)."
+          "description": "Selecione um dispositivo do Localizador da Google (ou indique um ID canónico no menu Ferramentas)."
         }
       }
     },
@@ -437,7 +437,7 @@
       "fields": {
         "device_id": {
           "name": "Dispositivo",
-          "description": "Selecione um dispositivo Encontre Meu Google (ou indique um ID canónico através das Ferramentas de programação)."
+          "description": "Selecione um dispositivo do Localizador da Google (ou indique um ID canónico no menu Ferramentas)."
         }
       }
     },
@@ -447,7 +447,7 @@
       "fields": {
         "device_id": {
           "name": "Dispositivo",
-          "description": "Selecione um dispositivo Encontre Meu Google (ou indique um ID canónico através das Ferramentas de programação)."
+          "description": "Selecione um dispositivo do Localizador da Google (ou indique um ID canónico no menu Ferramentas)."
         },
         "request_uuid": {
           "name": "UUID do pedido (obsoleto)",
@@ -471,7 +471,7 @@
       "fields": {
         "device_id": {
           "name": "Dispositivo",
-          "description": "Selecione um dispositivo Encontre Meu Google (ou indique um ID canónico através das Ferramentas de programação)."
+          "description": "Selecione um dispositivo do Localizador da Google (ou indique um ID canónico no menu Ferramentas)."
         },
         "device_name": {
           "name": "Nome do dispositivo (opcional)",
@@ -551,7 +551,7 @@
       "fields": {
         "device_id": {
           "name": "Dispositivo",
-          "description": "Selecione um dispositivo Encontre Meu Google (ou indique um ID canónico através das Ferramentas de programação)."
+          "description": "Selecione um dispositivo do Localizador da Google (ou indique um ID canónico no menu Ferramentas)."
         },
         "listen_seconds": {
           "name": "Ouvir primeiro (opcional)",
@@ -695,7 +695,7 @@
             "name": "Estado"
           },
           "semantic_name": {
-            "name": "Etiqueta semântica"
+            "name": "Rótulo semântico"
           },
           "last_seen": {
             "name": "Visto pela última vez (reportado)"
@@ -704,7 +704,7 @@
             "name": "Visto pela última vez (UTC)"
           },
           "source_label": {
-            "name": "Etiqueta de origem"
+            "name": "Rótulo de origem"
           },
           "source_rank": {
             "name": "Classificação de origem"
@@ -760,7 +760,7 @@
             "name": "Estado"
           },
           "semantic_name": {
-            "name": "Etiqueta semântica"
+            "name": "Rótulo semântico"
           },
           "last_seen": {
             "name": "Visto pela última vez (reportado)"
@@ -769,7 +769,7 @@
             "name": "Visto pela última vez (UTC)"
           },
           "source_label": {
-            "name": "Etiqueta de origem"
+            "name": "Rótulo de origem"
           },
           "source_rank": {
             "name": "Classificação de origem"
@@ -881,7 +881,7 @@
             "name": "Estado"
           },
           "semantic_name": {
-            "name": "Etiqueta semântica"
+            "name": "Rótulo semântico"
           },
           "last_seen": {
             "name": "Visto pela última vez (reportado)"
@@ -890,7 +890,7 @@
             "name": "Visto pela última vez (UTC)"
           },
           "source_label": {
-            "name": "Etiqueta de origem"
+            "name": "Rótulo de origem"
           },
           "source_rank": {
             "name": "Classificação de origem"
@@ -913,7 +913,7 @@
         }
       },
       "semantic_labels": {
-        "name": "Etiquetas semânticas"
+        "name": "Rótulos semânticos"
       },
       "encryption_key_status": {
         "name": "Estado da chave de encriptação",
@@ -929,7 +929,7 @@
         "name": "Atualizações em segundo plano"
       },
       "stat_polled_updates": {
-        "name": "Atualizações pesquisadas"
+        "name": "Atualizações por consulta"
       },
       "stat_crowd_sourced_updates": {
         "name": "Atualizações coletivas"
@@ -949,10 +949,10 @@
     },
     "number": {
       "location_poll_interval": {
-        "name": "Intervalo de pesquisa de localização",
+        "name": "Intervalo de consulta de localização",
         "state_attributes": {
           "next_automatic_poll": {
-            "name": "Próxima pesquisa automática"
+            "name": "Próxima consulta automática"
           },
           "last_automatic_interval_s": {
             "name": "Último intervalo automático"
@@ -962,7 +962,7 @@
     },
     "switch": {
       "automatic_location_polling": {
-        "name": "Pesquisa automática de localização"
+        "name": "Consulta automática de localização"
       }
     },
     "event": {
@@ -1004,7 +1004,7 @@
     },
     "multiple_config_entries": {
       "title": "Várias entradas de configuração detetadas",
-      "description": "O Google Find My Device suporta agora várias entradas de configuração, uma por conta do Google. Se cada entrada tiver como alvo uma conta diferente, nenhuma ação é necessária. Quando a mesma conta é adicionada duas vezes, o Home Assistant cria um problema de reparação **Entradas de conta duplicadas** para a nova entrada, para que possa remover ou reativar a correta."
+      "description": "O Google Find My Device suporta agora várias entradas de configuração, uma por conta Google. Se cada entrada tiver como alvo uma conta diferente, nenhuma ação é necessária. Quando a mesma conta é adicionada duas vezes, o Home Assistant cria um problema de reparação **Entradas de conta duplicadas** para a nova entrada, para que possa remover ou reativar a correta."
     },
     "unique_id_collision": {
       "title": "Colisão de ID único de entidade detetada",
@@ -1012,7 +1012,7 @@
     },
     "duplicate_account_entries": {
       "title": "Entradas de conta duplicadas detetadas",
-      "description": "Esta conta do Google (**{email}**) já está configurada por outra entrada:\n\n{entries}\n\nDesative ou remova a entrada duplicada para que apenas uma entrada por conta permaneça ativa e, em seguida, recarregue a integração (ou reinicie o Home Assistant)."
+      "description": "Esta conta Google (**{email}**) já está configurada por outra entrada:\n\n{entries}\n\nDesative ou remova a entrada duplicada para que apenas uma entrada por conta permaneça ativa e, em seguida, recarregue a integração (ou reinicie o Home Assistant)."
     },
     "cache_purged": {
       "title": "Cache de autenticação limpa",
@@ -1116,12 +1116,12 @@
       }
     },
     "automatic_polling_default_off": {
-      "title": "A pesquisa automática de localização está agora desativada para os rastreadores que não ativou",
+      "title": "A consulta automática de localização está agora desativada para os rastreadores que não ativou",
       "fix_flow": {
         "step": {
           "confirm": {
-            "title": "A pesquisa automática de localização está agora desativada",
-            "description": "Desde esta atualização, a integração consulta um rastreador automaticamente apenas se ativar o respetivo interruptor *Pesquisa automática de localização*. Rastreadores desta conta que já não são consultados automaticamente: {count}. Este aviso não significa que uma localização está desatualizada nem que um rastreador está avariado; a localização manual continua a funcionar. Para voltar a consultar um rastreador, abra a página do dispositivo e ative o interruptor. Selecione **Entendido** para fechar este aviso.",
+            "title": "A consulta automática de localização está agora desativada",
+            "description": "Desde esta atualização, a integração consulta um rastreador automaticamente apenas se ativar o respetivo interruptor *Consulta automática de localização*. Rastreadores desta conta que já não são consultados automaticamente: {count}. Este aviso não significa que uma localização está desatualizada nem que um rastreador está avariado; a localização manual continua a funcionar. Para voltar a consultar um rastreador, abra a página do dispositivo e ative o interruptor. Selecione **Entendido** para fechar este aviso.",
             "submit": "Entendido"
           }
         }
@@ -1150,7 +1150,7 @@
       "message": "O dispositivo {device_id} não foi encontrado ou não faz parte desta integração."
     },
     "no_active_entry": {
-      "message": "Nenhuma entrada ativa do Encontre Meu Dispositivo do Google está disponível. Entradas ativas: {active_count}/{total_count}. Ative uma das entradas configuradas ou adicione uma nova conta e tente novamente."
+      "message": "Nenhuma entrada ativa do Localizador da Google está disponível. Entradas ativas: {active_count}/{total_count}. Ative uma das entradas configuradas ou adicione uma nova conta e tente novamente."
     },
     "locate_failed": {
       "message": "Falha ao localizar o dispositivo {device_id}: {error}"
@@ -1195,10 +1195,10 @@
       "message": "A ação Parar som para {device_id} terminou com um resultado interno inesperado. Consulte o registo do Home Assistant para ver os detalhes."
     },
     "missing_token_cache": {
-      "message": "Cache de tokens ausente. Forneça o TokenCache específico da entrada (por exemplo, entry.runtime_data.token_cache)."
+      "message": "Falta a cache de tokens. Forneça o TokenCache específico da entrada (por exemplo, entry.runtime_data.token_cache)."
     },
     "missing_namespace": {
-      "message": "Espaço de nomes ausente. Indique o espaço de nomes específico da entrada ou o ID da ConfigEntry para manter isolados os metadados em cache."
+      "message": "Falta o espaço de nomes. Indique o espaço de nomes específico da entrada ou o ID da ConfigEntry para manter isolados os metadados em cache."
     },
     "device_list_rate_limited": {
       "message": "A Google está a limitar temporariamente os pedidos da lista de dispositivos. A integração voltará a tentar automaticamente."
@@ -1216,7 +1216,7 @@
       "message": "A Google comunicou um erro ao obter a lista de dispositivos."
     },
     "multi_entry_guard": {
-      "message": "Estão ativas várias entradas do Encontre Meu Dispositivo do Google, mas este pedido não estava associado a nenhuma delas. A integração voltará a tentar automaticamente."
+      "message": "Estão ativas várias entradas do Localizador da Google, mas este pedido não estava associado a nenhuma delas. A integração voltará a tentar automaticamente."
     },
     "device_list_failed": {
       "message": "Não foi possível obter a lista de dispositivos."
@@ -1270,7 +1270,7 @@
       "message": "A pesquisa do relógio do localizador foi cancelada antes de começar: a ação `googlefindmy.stop_beacon_clock_search` parou-a, ou o Home Assistant ou a integração está a parar."
     },
     "poll_interval_not_whole_minutes": {
-      "message": "O intervalo de pesquisa de localização deve ser um número inteiro de minutos; {value} não é."
+      "message": "O intervalo de consulta de localização deve ser um número inteiro de minutos; {value} não é."
     },
     "map_links_not_saved": {
       "message": "As hiperligações públicas do mapa já não funcionam, mas não foi possível guardar essa alteração. Após um reinício poderiam voltar a funcionar. Prima o botão novamente; os detalhes estão no registo."
