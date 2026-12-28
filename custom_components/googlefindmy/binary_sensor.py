@@ -60,8 +60,10 @@ from .coordinator import GoogleFindMyCoordinator, format_epoch_utc
 from .entity import (
     GoogleFindMyDeviceEntity,
     GoogleFindMyEntity,
+    PublishedSighting,
     ensure_config_subentry_id,
     ensure_dispatcher_dependencies,
+    hold_sighting,
     known_ids_for_subentry_type,
     resolve_coordinator,
     sanitize_state_text,
@@ -1073,6 +1075,7 @@ class GoogleFindMyUWTModeSensor(GoogleFindMyDeviceEntity, BinarySensorEntity):
     _attr_has_entity_name = True
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     entity_description = UWT_MODE_DESC
+    _published_sighting: PublishedSighting | None = None
 
     _unrecorded_attributes = frozenset(
         {
@@ -1130,8 +1133,9 @@ class GoogleFindMyUWTModeSensor(GoogleFindMyDeviceEntity, BinarySensorEntity):
         optional and may be sent rarely, so a short TTL would flap; and there is
         no measurement in this project that would justify any particular TTL
         value. Ageing is therefore left to the consumer, which is why
-        ``last_ble_observation`` is exposed as an attribute. Revisit when field
-        data from FMDN_FLAGS_PROBE exists (BSkando#210).
+        ``last_ble_observation`` is exposed as an attribute; it can be up to about
+        15 minutes older than the last sighting (``hold_sighting``). Revisit when
+        field data from FMDN_FLAGS_PROBE exists (BSkando#210).
         """
         resolver = self._get_resolver()
         if resolver is None or self._device_id is None:
@@ -1178,13 +1182,18 @@ class GoogleFindMyUWTModeSensor(GoogleFindMyDeviceEntity, BinarySensorEntity):
         """Return diagnostic attributes (excluded from recorder)."""
         resolver = self._get_resolver()
         if resolver is None or self._device_id is None:
+            self._published_sighting = None
             return None
         state = resolver.get_ble_battery_state(self._device_id)
         if state is None:
+            self._published_sighting = None
             return None
+        self._published_sighting = hold_sighting(
+            self._published_sighting, (state.uwt_mode,), state.observed_at_wall
+        )
         return {
             "last_ble_observation": datetime.fromtimestamp(
-                state.observed_at_wall, tz=UTC
+                self._published_sighting.wall, tz=UTC
             ).isoformat(),
             "google_device_id": self._device_id,
         }
@@ -1192,6 +1201,9 @@ class GoogleFindMyUWTModeSensor(GoogleFindMyDeviceEntity, BinarySensorEntity):
     @callback
     def _handle_coordinator_update(self) -> None:
         """Refresh Home Assistant state when coordinator data changes."""
+        if not self.available:
+            # Core reads no attributes now; show the exact time on return.
+            self._published_sighting = None
         self.async_write_ha_state()
 
     @property

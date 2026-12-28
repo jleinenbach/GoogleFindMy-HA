@@ -63,8 +63,10 @@ from .coordinator.helpers.geo import OUTLIER_HOLD_STATES
 from .entity import (
     GoogleFindMyDeviceEntity,
     GoogleFindMyEntity,
+    PublishedSighting,
     ensure_config_subentry_id,
     ensure_dispatcher_dependencies,
+    hold_sighting,
     known_ids_for_subentry_type,
     resolve_coordinator,
     schedule_add_entities,
@@ -2202,6 +2204,7 @@ class GoogleFindMyBLEBatterySensor(GoogleFindMyDeviceEntity, RestoreSensor):
     _attr_entity_registry_enabled_default = True
     entity_description = BLE_BATTERY_DESCRIPTION
     _last_observation_wall: float | None = None
+    _published_sighting: PublishedSighting | None = None
 
     _unrecorded_attributes = frozenset(
         {
@@ -2341,14 +2344,21 @@ class GoogleFindMyBLEBatterySensor(GoogleFindMyDeviceEntity, RestoreSensor):
         """Return diagnostic attributes (excluded from recorder)."""
         resolver = self._get_resolver()
         if resolver is None or self._device_id is None:
+            self._published_sighting = None
             return None
         state = resolver.get_ble_battery_state(self._device_id)
         if state is None:
+            self._published_sighting = None
             return None
+        self._published_sighting = hold_sighting(
+            self._published_sighting,
+            (self.native_value, state.battery_level),
+            state.observed_at_wall,
+        )
         return {
             "battery_raw_level": state.battery_level,
             "last_ble_observation": datetime.fromtimestamp(
-                state.observed_at_wall, tz=UTC
+                self._published_sighting.wall, tz=UTC
             ).isoformat(),
             "google_device_id": self._device_id,
         }
@@ -2356,19 +2366,20 @@ class GoogleFindMyBLEBatterySensor(GoogleFindMyDeviceEntity, RestoreSensor):
     @callback
     def _handle_coordinator_update(self) -> None:
         """Propagate coordinator updates and keep device label in sync."""
-        if not self.coordinator_has_device():
-            self.async_write_ha_state()
-            return
+        if self.coordinator_has_device():
+            self.refresh_device_label_from_coordinator(log_prefix="BLEBattery")
 
-        self.refresh_device_label_from_coordinator(log_prefix="BLEBattery")
+            # Update cached native_value and sighting time from resolver data
+            # within the age limit, for restore persistence
+            state = self._fresh_resolver_state()
+            if state is not None:
+                self._attr_native_value = state.battery_pct
+                self._last_observation_wall = state.observed_at_wall
 
-        # Update cached native_value and sighting time from resolver data
-        # within the age limit, for restore persistence
-        state = self._fresh_resolver_state()
-        if state is not None:
-            self._attr_native_value = state.battery_pct
-            self._last_observation_wall = state.observed_at_wall
-
+        # Checked last: the cached value above decides about the availability.
+        if not self.available:
+            # Core reads no attributes now; show the exact time on return.
+            self._published_sighting = None
         self.async_write_ha_state()
 
     async def async_added_to_hass(self) -> None:

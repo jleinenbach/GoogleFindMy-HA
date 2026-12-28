@@ -19,13 +19,17 @@ Design notes
   share it, because the phone route answers within a second of its request.
   Home Assistant checks the bounds before ``async_set_native_value`` runs.
 * ``next_automatic_poll`` and ``last_automatic_interval_s`` change with every
-  request and stay out of the recorder.
+  request and stay out of the recorder. Excluding an attribute does not save
+  the recorder row of a changed state, so ``next_automatic_poll`` keeps its
+  value while it means the same request (``_steady_next_poll``).
 """
 
 from __future__ import annotations
 
 import logging
 import math
+import time
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.number import NumberEntityDescription, NumberMode
@@ -60,6 +64,10 @@ PARALLEL_UPDATES = 1
 
 _FEATURE = "number"
 POLL_INTERVAL_KEY = "location_poll_interval"
+
+# Two readings of the next request closer than this mean the same moment: the
+# conversion from the monotonic to the wall clock varies by microseconds.
+_SAME_POLL_TOLERANCE_S = 1.0
 
 POLL_INTERVAL_DESCRIPTION = NumberEntityDescription(
     key=POLL_INTERVAL_KEY,
@@ -104,6 +112,7 @@ class GoogleFindMyPollIntervalNumber(GoogleFindMyDeviceEntity, NumberEntity):
     _unrecorded_attributes = frozenset(
         {"next_automatic_poll", "last_automatic_interval_s"}
     )
+    _shown_next_poll: datetime | None = None
 
     def __init__(
         self,
@@ -154,13 +163,37 @@ class GoogleFindMyPollIntervalNumber(GoogleFindMyDeviceEntity, NumberEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return the next automatic request and the last measured interval."""
-        next_poll = self.coordinator.next_automatic_poll_utc(self.device_id)
+        next_poll = self._steady_next_poll(
+            self.coordinator.next_automatic_poll_utc(self.device_id)
+        )
         return {
             "next_automatic_poll": None if next_poll is None else next_poll.isoformat(),
             "last_automatic_interval_s": self.coordinator.last_automatic_poll_gap_s(
                 self.device_id
             ),
         }
+
+    def _steady_next_poll(self, next_poll: datetime | None) -> datetime | None:
+        """Return the shown time while ``next_poll`` means the same request.
+
+        That is the case within ``_SAME_POLL_TOLERANCE_S``, and while the tracker
+        is due and waits: the coordinator then answers "now" on every call, but
+        the tracker may be asked since the shown time; a wall clock set forward
+        does not change that, nor does a new interval under which the tracker is
+        still due. Any other time is shown at once, also when a clock
+        set back would leave the shown time in the future. The comparison is
+        always with the shown time, so small differences cannot add up.
+        """
+        shown = self._shown_next_poll
+        if shown is not None and next_poll is not None:
+            now = datetime.fromtimestamp(time.time(), tz=UTC)
+            if (
+                abs((next_poll - shown).total_seconds()) <= _SAME_POLL_TOLERANCE_S
+                or max(next_poll, shown) <= now
+            ):
+                return shown
+        self._shown_next_poll = next_poll
+        return next_poll
 
     async def async_set_native_value(self, value: float) -> None:
         """Store ``value`` minutes as the tracker's own poll interval.
@@ -185,5 +218,8 @@ class GoogleFindMyPollIntervalNumber(GoogleFindMyDeviceEntity, NumberEntity):
     @callback
     def _handle_coordinator_update(self) -> None:
         """Refresh device metadata and propagate state updates."""
+        if not self.available:
+            # Core reads no attributes now; a request may pass unseen meanwhile.
+            self._shown_next_poll = None
         self.refresh_device_label_from_coordinator(log_prefix="PollInterval")
         self.async_write_ha_state()

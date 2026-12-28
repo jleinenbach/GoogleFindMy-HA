@@ -439,6 +439,241 @@ async def test_next_poll_attribute_is_none_for_an_ignored_tracker(
     assert entity.extra_state_attributes["next_automatic_poll"] is None
 
 
+class _Clocks:
+    """Wall and monotonic clock of the schedule and the number, moved by hand."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.wall = 1_800_000_000.0
+        self.mono = 50_000.0
+        clock = SimpleNamespace(time=lambda: self.wall, monotonic=lambda: self.mono)
+        for module in ("coordinator.polling", "number"):
+            monkeypatch.setattr(f"custom_components.googlefindmy.{module}.time", clock)
+
+    def advance(self, seconds: float, *, jitter: float = 0.0) -> None:
+        self.mono += seconds
+        self.wall += seconds + jitter
+
+
+def _scheduled_number(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[GoogleFindMyCoordinator, number.GoogleFindMyPollIntervalNumber, _Clocks]:
+    """A number whose tracker was asked just now and is due in 600 s."""
+    coord = _coordinator(
+        monkeypatch,
+        account=600,
+        floor=60,
+        options={"automatic_polling_enabled": [_TRACKER]},
+    )
+    clocks = _Clocks(monkeypatch)
+    coord._poll_start_offset_s = 0.0  # random per coordinator otherwise
+    coord._poll_anchor_mono = {_TRACKER: clocks.mono}
+    return coord, _number(coord), clocks
+
+
+def _next_poll(entity: number.GoogleFindMyPollIntervalNumber) -> float:
+    shown = entity.extra_state_attributes["next_automatic_poll"]
+    assert shown is not None
+    return datetime.fromisoformat(shown).timestamp()
+
+
+@pytest.mark.asyncio
+async def test_next_poll_is_steady_despite_clock_jitter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Microseconds between the clock readings are not a new time.
+
+    The offsets are the ones measured on a live system within one minute.
+    """
+    _coord, entity, clocks = _scheduled_number(monkeypatch)
+    seen = {entity.extra_state_attributes["next_automatic_poll"]}
+    for jitter in (1e-6, 11e-6, -9e-6, -9e-6, 17e-6, -13e-6):
+        clocks.advance(2, jitter=jitter)
+        seen.add(entity.extra_state_attributes["next_automatic_poll"])
+    assert len(seen) == 1
+
+
+@pytest.mark.asyncio
+async def test_next_poll_stands_still_while_the_tracker_waits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A due tracker keeps the time since which it may be asked."""
+    _coord, entity, clocks = _scheduled_number(monkeypatch)
+    due = _next_poll(entity)
+    assert due == clocks.wall + 600
+    seen = set()
+    for _ in range(5):
+        clocks.advance(200)
+        seen.add(_next_poll(entity))
+    assert clocks.wall == due + 400
+    assert seen == {due}
+
+
+@pytest.mark.asyncio
+async def test_next_poll_without_a_schedule_stands_still(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A tracker that was never asked is due since it was first shown."""
+    coord, entity, clocks = _scheduled_number(monkeypatch)
+    coord._poll_anchor_mono = {}
+    first = _next_poll(entity)
+    assert first == clocks.wall
+    clocks.advance(60)
+    assert _next_poll(entity) == first
+
+
+@pytest.mark.asyncio
+async def test_next_poll_follows_the_next_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    coord, entity, clocks = _scheduled_number(monkeypatch)
+    _next_poll(entity)
+    clocks.advance(700)
+    _next_poll(entity)
+    coord._poll_anchor_mono = {_TRACKER: clocks.mono}
+    assert _next_poll(entity) == clocks.wall + 600
+
+
+@pytest.mark.asyncio
+async def test_next_poll_follows_a_changed_interval_at_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _coord, entity, clocks = _scheduled_number(monkeypatch)
+    _next_poll(entity)
+    await async_set_value(entity, 11)
+    assert _next_poll(entity) == clocks.wall + 660
+
+
+@pytest.mark.asyncio
+async def test_changed_interval_keeps_the_time_of_a_tracker_that_stays_due(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It could be asked since the shown time, under the interval valid then."""
+    _coord, entity, clocks = _scheduled_number(monkeypatch)
+    due = _next_poll(entity)
+    clocks.advance(700)
+    await async_set_value(entity, 11)
+    assert _next_poll(entity) == due
+
+
+@pytest.mark.asyncio
+async def test_next_poll_pulled_forward_to_now_is_shown_at_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A future time does not survive when the tracker becomes due early."""
+    coord, entity, clocks = _scheduled_number(monkeypatch)
+    _next_poll(entity)
+    clocks.advance(100)
+    coord._poll_anchor_mono = {}
+    assert _next_poll(entity) == clocks.wall
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("step", [3600.0, -3600.0, 2.0, -2.0])
+async def test_next_poll_follows_a_wall_clock_step(
+    monkeypatch: pytest.MonkeyPatch, step: float
+) -> None:
+    _coord, entity, clocks = _scheduled_number(monkeypatch)
+    before = _next_poll(entity)
+    clocks.wall += step
+    assert _next_poll(entity) == before + step
+
+
+@pytest.mark.asyncio
+async def test_next_poll_of_a_waiting_tracker_follows_a_clock_set_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """While the tracker is due, its time never lies in the future."""
+    _coord, entity, clocks = _scheduled_number(monkeypatch)
+    _next_poll(entity)
+    clocks.advance(700)
+    _next_poll(entity)
+    clocks.wall -= 3600
+    assert _next_poll(entity) == clocks.wall
+
+
+@pytest.mark.asyncio
+async def test_next_poll_of_a_waiting_tracker_survives_a_clock_set_forward(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The tracker may still be asked since the shown time."""
+    _coord, entity, clocks = _scheduled_number(monkeypatch)
+    due = _next_poll(entity)
+    clocks.advance(700)
+    _next_poll(entity)
+    clocks.wall += 3600
+    assert _next_poll(entity) == due
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("step", [1.0, -1.0])
+async def test_next_poll_within_one_second_is_the_same_time(
+    monkeypatch: pytest.MonkeyPatch, step: float
+) -> None:
+    """The tolerance includes its limit."""
+    _coord, entity, clocks = _scheduled_number(monkeypatch)
+    before = _next_poll(entity)
+    clocks.wall += step
+    assert _next_poll(entity) == before
+
+
+@pytest.mark.asyncio
+async def test_small_shifts_of_the_next_poll_do_not_add_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The shown time is never more than a second off."""
+    coord, entity, clocks = _scheduled_number(monkeypatch)
+    _next_poll(entity)
+    for _ in range(10):
+        clocks.wall += 0.4
+        assert abs(_next_poll(entity) - (clocks.wall + 600)) <= 1.0
+
+
+@pytest.mark.asyncio
+async def test_next_poll_is_fresh_after_polling_was_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    coord, entity, clocks = _scheduled_number(monkeypatch)
+    coord._poll_anchor_mono = {}
+    _next_poll(entity)
+    options = coord.config_entry.options
+    coord.config_entry.options = {
+        **options,
+        "automatic_polling_disabled": [_TRACKER],
+    }
+    assert entity.extra_state_attributes["next_automatic_poll"] is None
+    clocks.advance(60)
+    coord.config_entry.options = options
+    assert _next_poll(entity) == clocks.wall
+
+
+@pytest.mark.asyncio
+async def test_next_poll_is_fresh_after_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A request may pass while Core reads no attributes.
+
+    The tracker is due before and after the gap, but not since the same time.
+    """
+    coord, entity, clocks = _scheduled_number(monkeypatch)
+    visible = True
+    monkeypatch.setattr(
+        coord, "is_device_visible_in_subentry", lambda _key, _did: visible
+    )
+    due = _next_poll(entity)
+    clocks.advance(700)
+    entity._handle_coordinator_update()
+    assert _next_poll(entity) == due, "an update alone does not renew the time"
+    visible = False
+    entity._handle_coordinator_update()
+    assert not entity.available
+    coord._poll_anchor_mono = {_TRACKER: clocks.mono}
+    clocks.advance(700)
+    visible = True
+    entity._handle_coordinator_update()
+    assert entity.available
+    assert _next_poll(entity) == clocks.wall
+
+
 # ---------------------------------------------------------------------------
 # Platform setup
 # ---------------------------------------------------------------------------
