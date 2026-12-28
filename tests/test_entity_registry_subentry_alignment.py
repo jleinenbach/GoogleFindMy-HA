@@ -180,14 +180,16 @@ async def test_entity_registry_subentry_alignment(
 
     # Per-device tracker-scope sensors are identified by their unique_id suffix:
     # last_seen (timestamp), plus_code (Open Location Code), location_status
-    # (age class), coarse_fix (discarded coarse fix) and outlier_hold (hold
-    # state) belong to the tracker subentry, not the diagnostic service scope.
+    # (age class), coarse_fix (discarded coarse fix), outlier_hold (hold
+    # state) and ownership (own or shared device) belong to the tracker
+    # subentry, not the diagnostic service scope.
     tracker_sensor_suffixes = (
         "_last_seen",
         "_plus_code",
         "_location_status",
         "_coarse_fix",
         "_outlier_hold",
+        "_ownership",
     )
 
     service_entries = [

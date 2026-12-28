@@ -76,6 +76,7 @@ from .entity import (
 )
 from .ha_typing import RestoreSensor, SensorEntity, SensorExtraStoredData, callback
 from .phone_identity import is_phone_id
+from .ProtoDecoders.decoder import OWNERSHIP_STATES
 
 if TYPE_CHECKING:
     from .eid_resolver import BLEBatteryState, GoogleFindMyEIDResolver
@@ -139,6 +140,16 @@ OUTLIER_HOLD_DESCRIPTION = SensorEntityDescription(
     translation_key="outlier_hold",
     device_class=SensorDeviceClass.ENUM,
     options=list(OUTLIER_HOLD_STATES),
+    entity_category=EntityCategory.DIAGNOSTIC,
+)
+
+# Diagnostic enum, enabled by default; icons come from icons.json. See
+# GoogleFindMyOwnershipSensor. No tracker attribute carries this state.
+OWNERSHIP_DESCRIPTION = SensorEntityDescription(
+    key="ownership",
+    translation_key="ownership",
+    device_class=SensorDeviceClass.ENUM,
+    options=list(OWNERSHIP_STATES),
     entity_category=EntityCategory.DIAGNOSTIC,
 )
 
@@ -690,8 +701,8 @@ async def async_setup_entry(
                             added_unique_ids.add(pc_uid)
                         entities.append(plus_code_entity)
 
-                    # --- Location status, coarse-fix and hold-state sensors
-                    # (always, alongside LastSeen) ---
+                    # --- Location status, coarse-fix, hold-state and
+                    # ownership sensors (always, alongside LastSeen) ---
                     # In this setup path they are built only here, right after
                     # LastSeen was added for this device for the first time,
                     # and their unique_ids are derived from the same device id:
@@ -716,6 +727,14 @@ async def async_setup_entry(
                     )
                     entities.append(
                         GoogleFindMyOutlierHoldSensor(
+                            coordinator,
+                            device,
+                            subentry_key=tracker_scope.subentry_key,
+                            subentry_identifier=tracker_identifier,
+                        )
+                    )
+                    entities.append(
+                        GoogleFindMyOwnershipSensor(
                             coordinator,
                             device,
                             subentry_key=tracker_scope.subentry_key,
@@ -1066,6 +1085,9 @@ async def async_setup_entry(
                     expected.add(
                         f"{DOMAIN}_{entry_id}_{tracker_scope.identifier}_{dev_id}_outlier_hold"
                     )
+                    expected.add(
+                        f"{DOMAIN}_{entry_id}_{tracker_scope.identifier}_{dev_id}_ownership"
+                    )
             return expected
 
         def _build_entities(missing: set[str]) -> list[SensorEntity]:
@@ -1113,6 +1135,7 @@ async def async_setup_entry(
                     st_uid = f"{DOMAIN}_{entry_id}_{tracker_scope.identifier}_{dev_id}_location_status"
                     cf_uid = f"{DOMAIN}_{entry_id}_{tracker_scope.identifier}_{dev_id}_coarse_fix"
                     oh_uid = f"{DOMAIN}_{entry_id}_{tracker_scope.identifier}_{dev_id}_outlier_hold"
+                    ow_uid = f"{DOMAIN}_{entry_id}_{tracker_scope.identifier}_{dev_id}_ownership"
                     if ls_uid in missing:
                         built.append(
                             GoogleFindMyLastSeenSensor(
@@ -1152,6 +1175,15 @@ async def async_setup_entry(
                     if oh_uid in missing:
                         built.append(
                             GoogleFindMyOutlierHoldSensor(
+                                coordinator,
+                                device,
+                                subentry_key=tracker_scope.subentry_key,
+                                subentry_identifier=tracker_scope.identifier,
+                            )
+                        )
+                    if ow_uid in missing:
+                        built.append(
+                            GoogleFindMyOwnershipSensor(
                                 coordinator,
                                 device,
                                 subentry_key=tracker_scope.subentry_key,
@@ -2015,6 +2047,85 @@ class GoogleFindMyOutlierHoldSensor(GoogleFindMyDeviceEntity, SensorEntity):
         """Expose DeviceInfo using the shared entity helper."""
 
         return super().device_info
+
+
+# ----------------------------- Per-Device Ownership ----------------------------
+
+
+class GoogleFindMyOwnershipSensor(GoogleFindMyDeviceEntity, SensorEntity):
+    """Per-device diagnostic enum: own device or shared with this account.
+
+    Read live on every coordinator tick from ``get_device_ownership``. ``None``
+    (HA state ``unknown``) when Google's device list says nothing about it, as
+    measured for a phone and a Fast Pair device, or in a form nobody has
+    measured. Such a device keeps the sensor, so that the user sees "unknown"
+    instead of wondering where it is. The sensor has no attributes: which other
+    account is involved is personal data and stays in the decoder.
+    """
+
+    _attr_has_entity_name = True
+    _attr_entity_registry_enabled_default = True
+    entity_description = OWNERSHIP_DESCRIPTION
+
+    def __init__(
+        self,
+        coordinator: GoogleFindMyCoordinator,
+        device: dict[str, Any],
+        *,
+        subentry_key: str,
+        subentry_identifier: str,
+    ) -> None:
+        """Initialize the sensor."""
+        super().__init__(
+            coordinator,
+            device,
+            subentry_key=subentry_key,
+            subentry_identifier=subentry_identifier,
+            fallback_label=device.get("name"),
+        )
+        self._device_id: str | None = device.get("id")
+        safe_id = self._device_id if self._device_id is not None else "unknown"
+        entry_id = self.entry_id or "default"
+        self._attr_unique_id = self.build_unique_id(
+            DOMAIN,
+            entry_id,
+            subentry_identifier,
+            f"{safe_id}_ownership",
+            separator="_",
+        )
+
+    @property
+    def native_value(self) -> str | None:
+        """Return ``own``/``shared_with_account`` or ``None`` when unknown."""
+        dev_id = self._device_id
+        if not dev_id:
+            return None
+        get_ownership = getattr(self.coordinator, "get_device_ownership", None)
+        if not callable(get_ownership):
+            return None
+        value = get_ownership(dev_id)
+        return value if value in OWNERSHIP_STATES else None
+
+    @property
+    def available(self) -> bool:
+        """Mirror device presence, falling back to coordinator availability."""
+        if not super().available:
+            return False
+        if not self._device_id:
+            return False
+        return self.coordinator_has_device()
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        """Keep the device label in sync and push the recomputed state."""
+        if not self.coordinator_has_device():
+            self.async_write_ha_state()
+            return
+        self.refresh_device_label_from_coordinator(log_prefix="Ownership")
+        current_name = self._device.get("name")
+        if isinstance(current_name, str):
+            self.maybe_update_device_registry_name(current_name)
+        self.async_write_ha_state()
 
 
 # ----------------------------- Per-Device BLE Battery ---------------------------

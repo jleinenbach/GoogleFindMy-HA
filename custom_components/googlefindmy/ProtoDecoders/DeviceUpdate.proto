@@ -410,6 +410,12 @@ enum SpotDeviceType {
     DEVICE_TYPE_EARBUDS = 26;
 }
 
+// One entry per account that can see the device. Observed 2026-12-28 in the
+// device lists of two accounts: one entry for 13 unshared trackers, two for two
+// shared trackers in both lists, none for a phone and a Fast Pair device.
+// `isOwner` was set for the owner only, `thisAccount` for the asking account
+// only, `hasAccess` always. Only `ownership_of` in decoder.py evaluates the
+// values.
 message AccessInformation {
   string email = 1;
   bool hasAccess = 2;

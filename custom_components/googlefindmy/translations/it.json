@@ -861,6 +861,13 @@
           "unconfirmed": "Non confermata"
         }
       },
+      "ownership": {
+        "name": "Proprietà",
+        "state": {
+          "own": "Dispositivo proprio",
+          "shared_with_account": "Condiviso con questo account"
+        }
+      },
       "last_seen": {
         "name": "Ultima volta visto",
         "state_attributes": {

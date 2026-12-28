@@ -116,6 +116,7 @@ async def test_setup_iterates_sensor_subentries(stub_coordinator_factory: Any) -
         f"{DOMAIN}_{entry.entry_id}_{tracker_subentry.subentry_id}_device-1_location_status",
         f"{DOMAIN}_{entry.entry_id}_{tracker_subentry.subentry_id}_device-1_coarse_fix",
         f"{DOMAIN}_{entry.entry_id}_{tracker_subentry.subentry_id}_device-1_outlier_hold",
+        f"{DOMAIN}_{entry.entry_id}_{tracker_subentry.subentry_id}_device-1_ownership",
     }
 
 
@@ -173,14 +174,14 @@ async def test_dispatcher_adds_new_tracker_subentries(
     await asyncio.gather(*pending)
 
     configs = [config for _, config in added]
-    # Each tracker device emits five sensors: last_seen, plus_code,
-    # location_status, coarse_fix and outlier_hold.
-    assert configs.count(tracker_subentry.subentry_id) == 5
-    assert configs.count(new_subentry.subentry_id) == 5
+    # Each tracker device emits six sensors: last_seen, plus_code,
+    # location_status, coarse_fix, outlier_hold and ownership.
+    assert configs.count(tracker_subentry.subentry_id) == 6
+    assert configs.count(new_subentry.subentry_id) == 6
     # Service scope now emits three diagnostic sensors: semantic_labels,
     # encryption_key_status (AP-10) and the background_updates stat.
     assert configs.count(service_subentry.subentry_id) == 3
-    assert len({entity.unique_id for entity, _ in added}) == 13
+    assert len({entity.unique_id for entity, _ in added}) == 15
     assert entry._unload_callbacks, "dispatcher listener should be cleaned up on unload"
 
 
@@ -232,10 +233,10 @@ async def test_dispatcher_deduplicates_existing_subentry_signals(
     async_dispatcher_send(hass, signal, service_subentry.subentry_id)
     await asyncio.gather(*pending)
 
-    # Eight entities: service semantic_labels + encryption_key_status (AP-10) +
+    # Nine entities: service semantic_labels + encryption_key_status (AP-10) +
     # background_updates stat, plus the tracker last_seen, plus_code,
-    # location_status, coarse_fix and outlier_hold sensors.
-    assert len(added) == initial_count == 8
+    # location_status, coarse_fix, outlier_hold and ownership sensors.
+    assert len(added) == initial_count == 9
     assert {config for _, config in added} == {
         service_subentry.subentry_id,
         tracker_subentry.subentry_id,
@@ -288,6 +289,7 @@ async def test_hidden_tracker_sensors_skip_invisible_devices(
         f"{DOMAIN}_{entry.entry_id}_{tracker_subentry.subentry_id}_visible-device_location_status",
         f"{DOMAIN}_{entry.entry_id}_{tracker_subentry.subentry_id}_visible-device_coarse_fix",
         f"{DOMAIN}_{entry.entry_id}_{tracker_subentry.subentry_id}_visible-device_outlier_hold",
+        f"{DOMAIN}_{entry.entry_id}_{tracker_subentry.subentry_id}_visible-device_ownership",
         f"{DOMAIN}_{entry.entry_id}_service_background_updates",
         f"{DOMAIN}_{entry.entry_id}_service_semantic_labels",
         f"{DOMAIN}_{entry.entry_id}_service_encryption_key_status",
@@ -361,6 +363,8 @@ async def test_recovery_skips_hidden_tracker_sensors(
     hidden_coarse_unique_id = f"{DOMAIN}_{entry.entry_id}_{tracker_subentry.subentry_id}_hidden-device_coarse_fix"
     visible_hold_unique_id = f"{DOMAIN}_{entry.entry_id}_{tracker_subentry.subentry_id}_visible-device_outlier_hold"
     hidden_hold_unique_id = f"{DOMAIN}_{entry.entry_id}_{tracker_subentry.subentry_id}_hidden-device_outlier_hold"
+    visible_ownership_unique_id = f"{DOMAIN}_{entry.entry_id}_{tracker_subentry.subentry_id}_visible-device_ownership"
+    hidden_ownership_unique_id = f"{DOMAIN}_{entry.entry_id}_{tracker_subentry.subentry_id}_hidden-device_ownership"
     service_unique_id = f"{DOMAIN}_{entry.entry_id}_service_background_updates"
 
     assert registration.expected_unique_ids() == {
@@ -369,6 +373,7 @@ async def test_recovery_skips_hidden_tracker_sensors(
         visible_status_unique_id,
         visible_coarse_unique_id,
         visible_hold_unique_id,
+        visible_ownership_unique_id,
         service_unique_id,
     }
 
@@ -382,7 +387,9 @@ async def test_recovery_skips_hidden_tracker_sensors(
         visible_coarse_unique_id,
         hidden_coarse_unique_id,
         visible_hold_unique_id,
+        visible_ownership_unique_id,
         hidden_hold_unique_id,
+        hidden_ownership_unique_id,
         service_unique_id,
     }
     recovered = registration.entity_factory(missing)
@@ -393,8 +400,15 @@ async def test_recovery_skips_hidden_tracker_sensors(
         visible_status_unique_id,
         visible_coarse_unique_id,
         visible_hold_unique_id,
+        visible_ownership_unique_id,
         service_unique_id,
     }
+
+    # Only what is missing is built.
+    for unique_id in (visible_unique_id, visible_ownership_unique_id):
+        assert [e.unique_id for e in registration.entity_factory({unique_id})] == [
+            unique_id
+        ]
 
     config_by_unique_id = {entity.unique_id: config for entity, config in added}
     assert config_by_unique_id.get(visible_unique_id) == tracker_subentry.subentry_id
@@ -455,6 +469,7 @@ _RECOVERY_TRACKER_KINDS = (
     "location_status",
     "coarse_fix",
     "outlier_hold",
+    "ownership",
 )
 
 

@@ -861,6 +861,13 @@
           "unconfirmed": "Onbevestigd"
         }
       },
+      "ownership": {
+        "name": "Eigendom",
+        "state": {
+          "own": "Eigen apparaat",
+          "shared_with_account": "Gedeeld met dit account"
+        }
+      },
       "last_seen": {
         "name": "Laatst gezien",
         "state_attributes": {

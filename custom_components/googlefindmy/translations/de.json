@@ -861,6 +861,13 @@
           "unconfirmed": "Unbestätigt"
         }
       },
+      "ownership": {
+        "name": "Besitz",
+        "state": {
+          "own": "Eigenes Gerät",
+          "shared_with_account": "Mit diesem Konto geteilt"
+        }
+      },
       "last_seen": {
         "name": "Zuletzt gesehen",
         "state_attributes": {

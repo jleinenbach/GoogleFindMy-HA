@@ -531,6 +531,17 @@ pending hold is resolved or released as usual. The
 functions allowed to name the store are pinned in `_HOLD_STORE_INVENTORY` of `tests/test_cache_outlier_hold.py`; a new one is
 added there with its reason.
 
+**Ownership.** `ProtoDecoders/decoder.py::ownership_of` is the only place that evaluates the values of
+`DeviceInformation.accessInformation`; generic walks over a whole message (`unknown_field_tree.py`) pass the entries as well. It
+returns `own`, `shared_with_account` or `None`; the e-mail addresses and `sharingKeys` of the entries never leave it, not into a
+row, a log record, an attribute or diagnostics (`tests/test_sensor_ownership.py::test_no_account_data_leaves_the_decoder`). It
+needs exactly one entry with `thisAccount` and exactly one with `isOwner`, both with `hasAccess` (measured with one and two entries;
+further entries without either flag do not change the answer); anything else yields `None`. Do not widen the rule without a measurement, and do not use `isShared`, which is set for the
+owner as well. The poll clears `_device_caps[device_id]["ownership"]` of every device and then writes what the latest device list
+says, so an old owner cannot stay behind, not even for a device the list no longer names (`test_an_accepted_empty_list_clears_it`,
+`test_a_device_missing_from_the_list_has_none`); a deferred empty list counts as the previous list. Keep it out of `_METADATA_KEYS`
+and `_PERSISTED_METADATA_KEYS`: both restore an old value when a new one is missing (`test_ownership_is_not_preserved_metadata`).
+
 **Zone snapping.** `zone_snap.py` moves the *published* point of a tracker into its active zone when Home Assistant assigns it to a
 zone by tolerance while the point lies in no circle of a zone that is not passive. It is display only: `_zone_snapped_position` in
 `device_tracker.py` is the one caller, and the cache, the fusion and every gate keep the measured position

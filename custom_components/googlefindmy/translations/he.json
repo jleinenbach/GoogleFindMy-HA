@@ -861,6 +861,13 @@
           "unconfirmed": "לא מאומת"
         }
       },
+      "ownership": {
+        "name": "בעלות",
+        "state": {
+          "own": "מכשיר של חשבון זה",
+          "shared_with_account": "שותף עם חשבון זה"
+        }
+      },
       "last_seen": {
         "name": "נראה לאחרונה",
         "state_attributes": {
