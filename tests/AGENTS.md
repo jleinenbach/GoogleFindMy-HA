@@ -1498,6 +1498,14 @@ following to preserve migration coverage:
 test whenever new locales or service-device translation keys are introduced so it
 continues to guard localized device names.
 
+`tests/test_translation_portuguese_variants.py` keeps `pt.json` European and
+`pt-BR.json` Brazilian, and rejects cut-off texts in every language. When a
+reviewer corrects a word of the wrong variant, add the form to `BRAZILIAN_FORMS`
+or `EUROPEAN_FORMS` in the same change, with an example for the pattern. List a
+form only if its share of all words in the translations Home Assistant ships is
+clearly lower in the wrong variant, and leave it out if this integration needs
+a second meaning that is correct there.
+
 ## Docstring semantics guards
 
 `tests/test_uwt_mode_binary_sensor.py::TestUWTModeSensorDocumentationMatchesSpec`
