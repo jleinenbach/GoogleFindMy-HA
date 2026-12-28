@@ -6231,14 +6231,14 @@ files = [
 
 [[package]]
 name = "types-cffi"
-version = "2.1.0.20261216"
+version = "2.1.0.20261220"
 description = "Typing stubs for cffi"
 optional = false
 python-versions = ">=3.10"
 groups = ["dev"]
 files = [
-    {file = "types_cffi-2.1.0.20261216-py3-none-any.whl", hash = "sha256:3dcb6213e913a43d9a3c857871b47b674f4afefd0df26eea9ad2930e94cfab38"},
-    {file = "types_cffi-2.1.0.20261216.tar.gz", hash = "sha256:bb665d486275a5cd8e8f9e9f5ed1ec0c5c727d64f6f2dfa66bca9efcedfd1e12"},
+    {file = "types_cffi-2.1.0.20261220-py3-none-any.whl", hash = "sha256:1249db797a95276903bae58d968a6efa914e0d8871cec7fe1611eeb609e6761f"},
+    {file = "types_cffi-2.1.0.20261220.tar.gz", hash = "sha256:1eeb1daa8e28be3887eaba06da6bd36999929fd021a32cf9889d48375022f8ef"},
 ]
 
 [package.dependencies]
