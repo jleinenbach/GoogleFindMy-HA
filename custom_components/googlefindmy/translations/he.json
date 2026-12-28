@@ -1151,6 +1151,18 @@
     "locate_request_not_accepted": {
       "message": "בקשת המיקום עבור {device_id} נכשלה לפני ש-Google אישרה אותה. רשומת היומן של הניסיון הזה מציינת את השלב; לרוב מדובר בחיבור Push שאינו מוכן, בהתחברות שפגה, בשגיאת שרת או רשת, או במגבלת קצב."
     },
+    "locate_sign_in_rejected": {
+      "message": "Google דחתה את ההתחברות בעת איתור {device_id}. יש להתחבר מחדש כאשר Home Assistant יבקש זאת. אם לא מופיעה בקשה והשגיאה חוזרת, יש לפתוח את השילוב ולבחור הגדרה מחדש."
+    },
+    "locate_request_rejected": {
+      "message": "Google דחתה את בקשת המיקום עבור {device_id}. ההתחברות אינה הסיבה. יש לבדוק באפליקציית Find Hub של Google אם המכשיר עדיין שייך לחשבון הזה."
+    },
+    "locate_key_unavailable": {
+      "message": "לא ניתן לפענח את המיקום של {device_id} כי ל-Home Assistant אין מפתח מתאים. אם Home Assistant מבקש להתחבר מחדש, יש לעשות זאת; אחרת יש לפעול לפי רשומת היומן של הניסיון הזה."
+    },
+    "locate_not_readable": {
+      "message": "Google אישרה את בקשת המיקום עבור {device_id}, אך לא ניתן היה לקרוא את המיקום. אם Home Assistant מבקש להתחבר מחדש, יש לעשות זאת; אחרת יש לנסות שוב מאוחר יותר."
+    },
     "play_sound_failed": {
       "message": "השמעת צליל על {device_id} נכשלה: {error}"
     },

@@ -111,6 +111,7 @@ rules:
         - "custom_components/googlefindmy/services.py:_resolve_runtime_for_device_id"
         - "tests/test_hass_data_layout.py:test_service_no_active_entry_placeholders"
         - "tests/test_services_handler_contracts.py:TestResolverDispatch.test_unaccepted_locate_raises_its_own_key"
+        - "tests/test_locate_failures_reach_caller.py:test_failed_locate_reaches_the_service_caller"
     - id: config-entry-unloading
       status: done
       evidence:

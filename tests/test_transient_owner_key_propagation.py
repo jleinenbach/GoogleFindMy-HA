@@ -27,7 +27,9 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from custom_components.googlefindmy.const import LocateFailureReason
 from custom_components.googlefindmy.coordinator import GoogleFindMyCoordinator
+from custom_components.googlefindmy.exceptions import LocateFailedError
 from custom_components.googlefindmy.NovaApi.ExecuteAction.LocateTracker.decrypt_locations import (
     OwnerKeyLookupTransientError,
 )
@@ -176,10 +178,10 @@ async def test_manual_locate_transient_owner_key_debug_skip_no_counter_no_reauth
     locate_coord: LocateStub,
 ) -> None:
     """Path (b): a transient raised from ``api.async_get_device_location`` reaches the
-    locate sink and degrades to an empty result without a counter touch or reauth.
+    locate sink and is reported to the caller without a counter touch or reauth.
 
     Asserts the sink at ``coordinator/locate.py`` (~:605):
-      * the result is the empty mapping,
+      * the caller gets ``LocateFailedError``,
       * ``note_decrypt_failure`` is NEVER called (no reauth-budget event),
       * no auth state is set / no reauth flow is started.
 
@@ -196,10 +198,11 @@ async def test_manual_locate_transient_owner_key_debug_skip_no_counter_no_reauth
         )
     )
 
-    result = await coord.async_locate_device("dev-1")
+    with pytest.raises(LocateFailedError) as excinfo:
+        await coord.async_locate_device("dev-1")
 
-    # DEBUG skip: empty result, no escalation.
-    assert result == {}
+    # The caller hears of it; no escalation.
+    assert excinfo.value.reason is LocateFailureReason.NOT_READABLE
     coord.note_decrypt_failure.assert_not_called()
     coord._set_auth_state.assert_not_called()
     coord.config_entry.async_start_reauth.assert_not_called()

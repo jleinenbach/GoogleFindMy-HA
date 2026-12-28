@@ -388,12 +388,12 @@ class TestResolverDispatch:
         assert "dev1" not in caplog.text
 
     @pytest.mark.parametrize(
-        ("service_const", "coord_attr", "translation_key"),
+        ("service_const", "coord_attr", "translation_key", "is_input_error"),
         [
-            ("SERVICE_LOCATE_DEVICE", "async_locate_device", "locate_failed"),
-            ("SERVICE_LOCATE_EXTERNAL", "async_locate_device", "locate_failed"),
-            ("SERVICE_PLAY_SOUND", "async_play_sound", "play_sound_failed"),
-            ("SERVICE_STOP_SOUND", "async_stop_sound", "stop_sound_failed"),
+            ("SERVICE_LOCATE_DEVICE", "async_locate_device", "locate_failed", False),
+            ("SERVICE_LOCATE_EXTERNAL", "async_locate_device", "locate_failed", False),
+            ("SERVICE_PLAY_SOUND", "async_play_sound", "play_sound_failed", True),
+            ("SERVICE_STOP_SOUND", "async_stop_sound", "stop_sound_failed", True),
         ],
     )
     @pytest.mark.asyncio
@@ -404,9 +404,14 @@ class TestResolverDispatch:
         service_const: str,
         coord_attr: str,
         translation_key: str,
+        is_input_error: bool,
     ) -> None:
         """Any coordinator exception is surfaced as the handler's translated
-        ``*_failed`` error, never as a raw traceback."""
+        ``*_failed`` error, never as a raw traceback.
+
+        Home Assistant reserves ``ServiceValidationError`` for wrong input, so a
+        locate that failed at run time is a plain ``HomeAssistantError``. The
+        sound services still report theirs as an input error."""
         coord = SimpleNamespace(
             **{coord_attr: mock.AsyncMock(side_effect=RuntimeError("boom"))},
             get_device_display_name=mock.Mock(return_value="Tag"),
@@ -418,10 +423,11 @@ class TestResolverDispatch:
             lambda _h: SimpleNamespace(async_get=lambda _d: None),
         )
         handlers = _register(hass, full_ctx)
-        with pytest.raises(ServiceValidationError) as excinfo:
+        with pytest.raises(HomeAssistantError) as excinfo:
             await handlers[getattr(services, service_const)](
                 _FakeCall({"device_id": "dev1"})
             )
+        assert isinstance(excinfo.value, ServiceValidationError) is is_input_error
         assert excinfo.value.translation_key == translation_key
 
     @pytest.mark.parametrize(
@@ -495,17 +501,18 @@ class TestResolverDispatch:
         locate.assert_awaited_once()
 
     @pytest.mark.asyncio
-    async def test_button_origin_hides_only_the_unaccepted_request(
+    async def test_button_origin_keeps_an_unexpected_failure(
         self, full_ctx: dict[str, Any], monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Any other failure of a button press stays an error."""
+        """Only the two locate signals end quietly for a button press."""
         handlers = _locate_handlers(
             full_ctx, monkeypatch, mock.AsyncMock(side_effect=RuntimeError("boom"))
         )
-        with pytest.raises(ServiceValidationError) as excinfo:
+        with pytest.raises(HomeAssistantError) as excinfo:
             await handlers[services.SERVICE_LOCATE_DEVICE](
                 _FakeCall({"device_id": "dev1", "origin": "button"})
             )
+        assert not isinstance(excinfo.value, ServiceValidationError)
         assert excinfo.value.translation_key == "locate_failed"
 
     @pytest.mark.parametrize(

@@ -59,6 +59,7 @@ from .const import (
     SERVICE_STOP_SOUND,
     SERVICE_SUBENTRY_KEY,
     TRACKER_SUBENTRY_KEY,
+    LocateFailureReason,
     PlaySoundOutcome,
     StopSoundOutcome,
     service_device_identifier,
@@ -88,6 +89,7 @@ from .eid_resolver import (
     CLOCK_RECOVERY_NO_PAIR_DATE,
     _normalize_encrypted_blob,
 )
+from .exceptions import LocateFailedError
 from .key_check import (
     ReadOnlyKeyDecryptor,
     async_check_device_keys,
@@ -145,6 +147,72 @@ def _locate_not_accepted_error(device_id: str) -> HomeAssistantError:
         "network error, or a rate limit.",
         translation_domain=DOMAIN,
         translation_key="locate_request_not_accepted",
+        translation_placeholders={"device_id": device_id},
+    )
+
+
+_LOCATE_FAILURE_TEXTS: dict[LocateFailureReason, tuple[str, str]] = {
+    LocateFailureReason.SIGN_IN_REJECTED: (
+        "locate_sign_in_rejected",
+        "Google rejected the sign-in while locating {device_id}. Sign "
+        "in again when Home Assistant asks you to. If it does not ask "
+        "and this error comes back, open the integration and select "
+        "Reconfigure.",
+    ),
+    LocateFailureReason.REQUEST_REJECTED: (
+        "locate_request_rejected",
+        "Google rejected the location request for {device_id}. The sign-in is "
+        "not the cause. Check in Google's Find Hub app whether the device still "
+        "belongs to this account.",
+    ),
+    LocateFailureReason.KEY_UNAVAILABLE: (
+        "locate_key_unavailable",
+        "The location of {device_id} cannot be decrypted because Home "
+        "Assistant has no key that fits. If Home Assistant asks you to "
+        "sign in again, do so; otherwise follow the log entry for this "
+        "attempt.",
+    ),
+    LocateFailureReason.NOT_READABLE: (
+        "locate_not_readable",
+        "Google confirmed the location request for {device_id}, but the"
+        " location could not be read. If Home Assistant asks you to "
+        "sign in again, do so; otherwise try again later.",
+    ),
+}
+
+
+def _locate_failed_error(device_id: str, err: Exception) -> HomeAssistantError:
+    """Return the error for a locate that failed without a reason of its own.
+
+    Not ``ServiceValidationError``: Home Assistant reserves that class for wrong
+    input, shows it as a validation error and answers a REST call with 400.
+    """
+
+    return HomeAssistantError(
+        f"Failed to locate device {device_id}: {err}",
+        translation_domain=DOMAIN,
+        translation_key="locate_failed",
+        translation_placeholders={"device_id": device_id, "error": str(err)},
+    )
+
+
+def _locate_error(
+    device_id: str, err: LocationRequestNotAcceptedError | LocateFailedError
+) -> HomeAssistantError:
+    """Return the translated error for a failed manual locate."""
+
+    if (
+        isinstance(err, LocationRequestNotAcceptedError)
+        or err.reason is LocateFailureReason.PUSH_RECOVERING
+    ):
+        return _locate_not_accepted_error(device_id)
+    if err.reason is LocateFailureReason.UNEXPECTED:
+        return _locate_failed_error(device_id, err)
+    key, text = _LOCATE_FAILURE_TEXTS[err.reason]
+    return HomeAssistantError(
+        text.format(device_id=device_id),
+        translation_domain=DOMAIN,
+        translation_key=key,
         translation_placeholders={"device_id": device_id},
     )
 
@@ -1291,23 +1359,15 @@ async def async_register_services(hass: HomeAssistant, ctx: dict[str, Any]) -> N
                 await runtime.coordinator.async_locate_device(canonical_id)
         except ServiceValidationError:
             raise
-        except LocationRequestNotAcceptedError as err:
+        except (LocationRequestNotAcceptedError, LocateFailedError) as err:
             # The button does not wait for the result (blocking=False), so an
-            # error would only add a traceback; the coordinator has logged the
-            # reason.
+            # error would only add a traceback; the reason is in the log, for a
+            # few temporary failures only at debug level.
             if call.data.get("origin") == "button":
                 return
-            raise _locate_not_accepted_error(str(raw_device_id)) from err
+            raise _locate_error(str(raw_device_id), err) from err
         except Exception as err:
-            placeholders = {
-                "device_id": str(raw_device_id),
-                "error": str(err),
-            }
-            raise _service_validation_error(
-                "Failed to locate device '{device_id}': {error}".format(**placeholders),
-                translation_key="locate_failed",
-                translation_placeholders=placeholders,
-            ) from err
+            raise _locate_failed_error(str(raw_device_id), err) from err
 
     async def async_play_sound_service(call: ServiceCall) -> None:
         """Handle play sound service call."""
@@ -1495,18 +1555,10 @@ async def async_register_services(hass: HomeAssistant, ctx: dict[str, Any]) -> N
             await runtime.coordinator.async_locate_device(canonical_id)
         except ServiceValidationError:
             raise
-        except LocationRequestNotAcceptedError as err:
-            raise _locate_not_accepted_error(str(raw_device_id)) from err
+        except (LocationRequestNotAcceptedError, LocateFailedError) as err:
+            raise _locate_error(str(raw_device_id), err) from err
         except Exception as err:
-            placeholders = {
-                "device_id": str(raw_device_id),
-                "error": str(err),
-            }
-            raise _service_validation_error(
-                "Failed to locate device '{device_id}': {error}".format(**placeholders),
-                translation_key="locate_failed",
-                translation_placeholders=placeholders,
-            ) from err
+            raise _locate_failed_error(str(raw_device_id), err) from err
 
     async def async_refresh_device_urls_service(call: ServiceCall) -> None:
         """Write the map link of every device of the integration.

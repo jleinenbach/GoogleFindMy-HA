@@ -35,6 +35,10 @@ _ROOT = Path(__file__).resolve().parents[1] / "custom_components" / "googlefindm
 NEW_KEYS: tuple[str, ...] = (
     "exceptions.map_links_not_saved.message",
     "exceptions.locate_request_not_accepted.message",
+    "exceptions.locate_sign_in_rejected.message",
+    "exceptions.locate_request_rejected.message",
+    "exceptions.locate_key_unavailable.message",
+    "exceptions.locate_not_readable.message",
     "entity.button.renew_map_links.name",
     "options.step.settings.data.map_view_token_expiration",
     "options.step.settings.data_description.map_view_token_expiration",

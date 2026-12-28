@@ -59,7 +59,9 @@ from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import UpdateFailed
 
 from ._reauth_reason import ReauthReasonCode
+from .Auth.adm_token_retrieval import is_non_retryable_auth_kind
 from .Auth.token_cache import TokenCache
+from .Auth.token_retrieval import InvalidAasTokenError
 from .Auth.username_provider import username_string
 from .const import (
     CONF_OAUTH_TOKEN,  # used by the ephemeral flow cache
@@ -67,9 +69,11 @@ from .const import (
     CONTRIBUTOR_MODE_IN_ALL_AREAS,
     DEFAULT_CONTRIBUTOR_MODE,
     DOMAIN,
+    LocateFailureReason,
     PlaySoundResult,
     SoundDispatchOutcome,
 )
+from .exceptions import LocateFailedError
 from .NovaApi import nova_request
 from .NovaApi.ExecuteAction.LocatePhone.phone_action_request import PhoneAction
 from .NovaApi.ExecuteAction.LocatePhone.phone_locate import (
@@ -127,6 +131,9 @@ from .ProtoDecoders.decoder import (
     parse_device_list_protobuf,
 )
 from .sound_pair import TRACKER_PAIR, SoundRoute, sound_route
+from .SpotApi.GetEidInfoForE2eeDevices.get_eid_info_request import (
+    SpotApiEmptyResponseError,
+)
 from .SpotApi.spot_request import SpotAuthPermanentError
 
 _LOGGER = logging.getLogger(__name__)
@@ -592,6 +599,21 @@ class _EphemeralCache:
 
 # ----------------------------- API class ------------------------------------
 _PREVIOUS_GOOGLEFINDMYAPI = globals().get("GoogleFindMyAPI")
+
+
+def _empty_unless_manual(err: Exception) -> dict[str, Any]:
+    """Return ``{}``, or raise ``LocateFailedError`` for a manual locate.
+
+    The automatic poll reads an empty result as a skipped tracker; an exception
+    there could mark every entity of the account unavailable.
+    """
+    if nova_request.current_dispatch_kind() != "manual":
+        return {}
+    if isinstance(err, InvalidAasTokenError) or is_non_retryable_auth_kind(err):
+        raise LocateFailedError(LocateFailureReason.SIGN_IN_REJECTED) from err
+    if isinstance(err, SpotApiEmptyResponseError):
+        raise LocateFailedError(LocateFailureReason.NOT_READABLE) from err
+    raise LocateFailedError(LocateFailureReason.UNEXPECTED, _short_err(err)) from err
 
 
 class GoogleFindMyAPI:
@@ -1684,8 +1706,9 @@ class GoogleFindMyAPI:
             A return WITH CONTENT means the credentials were accepted, and both
             callers rely on that: they clear the account auth state on it. An
             EMPTY return means only that nothing raised. Callers must not read it
-            as proof -- four pre-accept failures still arrive this way, and so
-            does every healthy idle BLE tag. Since
+            as proof -- four pre-accept failures still arrive this way (for a
+            manual locate they raise `LocateFailedError`), and so does every
+            healthy idle BLE tag. Since
             `PLAN_GFMY_AUTH_RESET_POSITIVE_PROOF` both callers check for
             emptiness first, and in the poll loop an empty result counts merely
             as "this request was not refused", which is enough to break a streak
@@ -1706,11 +1729,15 @@ class GoogleFindMyAPI:
             catches once the accept line has been passed); and every failure the
             FCM callback absorbs on its own, which is a fully-catching layer of
             its own after that line -- an unreadable push, a decode failure, a
-            push for another device. Reading an empty result as "healthy" was the
-            defect; reading it as "one of exactly three things" would be the next
-            one.
+            push for another device. A manual locate gets `LocateFailedError`
+            instead when that layer failed to decrypt the answer. Reading an empty
+            result as "healthy" was the defect; reading it as "one of exactly three
+            things" would be the next one.
 
         Raises:
+            LocateFailedError: Only for a manual locate, decided by
+                `nova_request.current_dispatch_kind()`: a failure that every other
+                caller gets as an empty dictionary.
             ConfigEntryAuthFailed: Re-auth must start at once -- an HTTP 401/403
                 (`NovaHTTPError`), or a permanent Nova auth failure. The
                 coordinator starts re-authentication.
@@ -2033,7 +2060,7 @@ class GoogleFindMyAPI:
             # `except DecryptionError: raise` guard above.
             raise
 
-        except LocationRequestNotAcceptedError:
+        except (LocationRequestNotAcceptedError, LocateFailedError):
             # The locate request never got past this integration's accept point (no FCM
             # token, a failed FCM registration, a 429, a 5xx, a network error, an
             # unclassified Nova failure, or a surfacing error before the accept
@@ -2050,7 +2077,9 @@ class GoogleFindMyAPI:
             # Note what this pass-through does NOT do: it does not classify. The
             # signal names a POSITION in the request flow, never a cause, so the
             # auth mapping documented above is untouched by it -- an unreachable
-            # server says nothing about the credentials.
+            # server says nothing about the credentials. `LocateFailedError` does name
+            # a cause, found by the layer below for a manual locate; it passes here
+            # so that the handler below does not name another one.
             #
             # This receiver was installed one step BEFORE the seven raise sites in
             # `location_request.py` existed. The order is deliberate, though not
@@ -2073,7 +2102,7 @@ class GoogleFindMyAPI:
                     device_name,
                     device_id,
                 )
-                return {}
+                return _empty_unless_manual(err)
             _LOGGER.error(
                 "Runtime error while getting async location for device %s: %s",
                 device_id,
@@ -2084,7 +2113,7 @@ class GoogleFindMyAPI:
                 device_id,
                 device_name,
             )
-            return {}
+            return _empty_unless_manual(err)
 
         except Exception as err:
             _LOGGER.error(
@@ -2097,7 +2126,7 @@ class GoogleFindMyAPI:
                 device_id,
                 device_name,
             )
-            return {}
+            return _empty_unless_manual(err)
 
     def get_device_location(self, device_id: str, device_name: str) -> dict[str, Any]:
         """Thin sync wrapper around async_get_device_location for non-HA contexts.
