@@ -87,6 +87,13 @@
           "unconfirmed": "mdi:map-marker-question"
         }
       },
+      "ownership": {
+        "default": "mdi:account-question",
+        "state": {
+          "own": "mdi:account-check",
+          "shared_with_account": "mdi:account-arrow-left"
+        }
+      },
       "semantic_labels": {
         "default": "mdi:format-list-text"
       },

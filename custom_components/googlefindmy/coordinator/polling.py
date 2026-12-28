@@ -1813,6 +1813,12 @@ class PollingOperations(_MixinBase):
 
             # 2) Update internal name/capability caches for ALL devices
             name_cache = self._ensure_device_name_cache()
+            # Own or shared (``get_device_ownership``): only this list counts, so
+            # every stored answer goes first. A device can change its owner, and
+            # one the list does not name (an accepted empty list names none) can
+            # stay visible. A deferred empty list is the previous list here.
+            for caps in self._device_caps.values():
+                caps.pop("ownership", None)
             for dev in filtered_devices:
                 dev_id = dev["id"]
                 raw_name = dev.get("name")
@@ -1845,6 +1851,11 @@ class PollingOperations(_MixinBase):
                 image_url = dev.get("image_url")
                 if decoder.is_allowed_image_url(image_url):
                     self._device_caps.setdefault(dev_id, {})["image_url"] = image_url
+
+                # What this list says about the owner, ``None`` included.
+                self._device_caps.setdefault(dev_id, {})["ownership"] = dev.get(
+                    "ownership"
+                )
 
             # 2.2) Seed the location cache with list-provided coordinates when available
             for dev in filtered_devices:

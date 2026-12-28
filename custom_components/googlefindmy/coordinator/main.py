@@ -3193,6 +3193,22 @@ class GoogleFindMyCoordinator(
         value = slot.get("image_url")
         return value if decoder.is_allowed_image_url(value) else None
 
+    def get_device_ownership(self, device_id: str) -> str | None:
+        """Return whether this account owns a device, ``None`` when unknown.
+
+        One of ``decoder.OWNERSHIP_STATES``, written by the poll cycle from the
+        latest device list into ``_device_caps[device_id]["ownership"]``. It is
+        neither preserved metadata (``_METADATA_KEYS``) nor stored: a list
+        without the information or without the device and a restart all read as
+        ``None``. A first empty list is deferred by the poll and changes nothing.
+        """
+        caps = getattr(self, "_device_caps", None) or {}
+        slot = caps.get(device_id)
+        if not isinstance(slot, Mapping):
+            return None
+        value = slot.get("ownership")
+        return value if value in decoder.OWNERSHIP_STATES else None
+
     def get_device_name_map(self) -> dict[str, str]:
         """Return a shallow copy of the internal device-id -> name mapping.
 

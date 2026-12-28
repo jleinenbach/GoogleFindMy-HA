@@ -498,6 +498,7 @@ def _build_phone_row(
         return None
     row = _build_device_stub(device_name, phone_id)
     row["image_url"] = image_url_of(device)
+    row["ownership"] = ownership_of(device)
     row["locate_route"] = "phone"
     row["identifier_type"] = "android"
     row["manufacturer"], row["model"] = phone_manufacturer_model(device)
@@ -1096,6 +1097,40 @@ def image_url_of(device: Any) -> str | None:
     return None
 
 
+# States of the "Ownership" sensor (``sensor.py``) and values of ``row["ownership"]``.
+OWNERSHIP_OWN = "own"
+OWNERSHIP_SHARED = "shared_with_account"
+OWNERSHIP_STATES: tuple[str, ...] = (OWNERSHIP_OWN, OWNERSHIP_SHARED)
+
+
+def ownership_of(device: Any) -> str | None:
+    """Tell whether the asking account owns a ``DeviceMetadata``, else ``None``.
+
+    Reads ``information.accessInformation``, one entry per account that can see
+    the device. The answer needs exactly one entry with ``thisAccount`` and
+    exactly one with ``isOwner``, both with ``hasAccess``; anything else yields
+    ``None`` instead of a guess. Measured with one and two entries; further
+    entries without either flag do not change the answer. ``isShared`` of the
+    registration is no substitute: it is set for the owner as well.
+
+    The entries also hold e-mail addresses and sharing keys. This is the only
+    place that evaluates their values (generic walks over a whole message pass
+    them too); it returns one of ``OWNERSHIP_STATES`` and logs nothing.
+    """
+    try:
+        entries = list(device.information.accessInformation)
+        accounts = [entry for entry in entries if entry.thisAccount]
+        owners = [entry for entry in entries if entry.isOwner]
+    except (AttributeError, TypeError):
+        # A test double or a message without these fields: no statement.
+        return None
+    if len(accounts) != 1 or len(owners) != 1:
+        return None
+    if not (accounts[0].hasAccess and owners[0].hasAccess):
+        return None
+    return OWNERSHIP_OWN if accounts[0].isOwner else OWNERSHIP_SHARED
+
+
 def get_canonic_ids(
     device_list: DeviceUpdate_pb2.DevicesList,
 ) -> list[tuple[str, str]]:
@@ -1170,6 +1205,7 @@ _DEVICE_STUB_KEYS: tuple[str, ...] = (
     "model",
     "trackable_components",
     "image_url",
+    "ownership",
     "latitude",
     "longitude",
     "altitude",
@@ -1204,6 +1240,7 @@ def _build_device_stub(device_name: str, canonic_id: str) -> dict[str, Any]:
         "model": None,
         "trackable_components": None,
         "image_url": None,
+        "ownership": None,
         "latitude": None,
         "longitude": None,
         "altitude": None,
@@ -2134,6 +2171,7 @@ def get_devices_with_location(
             row["name_from_model"] = name_from_model
             row["trackable_components"] = trackable_components
             row["image_url"] = image_url
+            row["ownership"] = ownership_of(device)
             row["pair_date"] = pair_date
             row["secrets_creation_date"] = secrets_creation_date
             row["encrypted_account_key"] = encrypted_account_key
