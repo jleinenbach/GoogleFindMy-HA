@@ -94,7 +94,7 @@
       },
       "found_local_bundle": {
         "title": "Credenciais existentes encontradas",
-        "description": "Já existe um ficheiro de credenciais para {email} neste sistema:\n\n`{bundle_path}` (escrito pela última vez há {bundle_age})\n\nImporte-o agora para concluir a configuração sem iniciar sessão na Google novamente.\n\n**Segurança:** Estas credenciais podem dar acesso a toda a sua conta Google, não apenas ao Find Hub. O Home Assistant guarda-as sem encriptação e inclui-as nas cópias de segurança; por isso, mantenha a encriptação das cópias de segurança ativada. Uma conta Google separada para os seus localizadores limita os danos em caso de fuga de dados.",
+        "description": "Já existe um ficheiro de credenciais para {email} neste sistema:\n\n`{bundle_path}` (escrito pela última vez há {bundle_age})\n\nImporte-o agora para concluir a configuração sem iniciar sessão no Google novamente.\n\n**Segurança:** Estas credenciais podem dar acesso a toda a sua conta Google, não apenas ao Find Hub. O Home Assistant guarda-as sem encriptação e inclui-as nas cópias de segurança; por isso, mantenha a encriptação das cópias de segurança ativada. Uma conta Google separada para os seus localizadores limita os danos em caso de fuga de dados.",
         "data": {
           "use_found_bundle": "Importar as credenciais encontradas"
         },
@@ -190,7 +190,7 @@
       "migration_successful": "Migração concluída.",
       "migration_failed": "A migração falhou. Remova a integração e adicione-a novamente.",
       "reconfigure_successful": "Reconfiguração bem-sucedida.",
-      "no_hubs_configured": "Nenhum hub Google Find My está configurado ainda."
+      "no_hubs_configured": "Ainda não está configurado nenhum hub Google Find My."
     },
     "progress": {
       "discovery_secrets_new": "Auth/secrets.json detetado para {email}",
@@ -929,7 +929,7 @@
         "name": "Atualizações em segundo plano"
       },
       "stat_polled_updates": {
-        "name": "Atualizações por consulta"
+        "name": "Atualizações obtidas por consulta"
       },
       "stat_crowd_sourced_updates": {
         "name": "Atualizações coletivas"
