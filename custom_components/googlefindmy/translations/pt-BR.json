@@ -125,7 +125,7 @@
       },
       "device_selection": {
         "title": "Configurações de consulta",
-        "description": "Os dispositivos recém-descobertos aparecem desativados e podem ser ativados nas configurações do dispositivo. O intervalo de pesquisa padrão vale para cada rastreador sem intervalo próprio (5–1440 minutos).",
+        "description": "Os dispositivos recém-descobertos aparecem desativados e podem ser ativados nas configurações do dispositivo. Configure os parâmetros gerais de consulta:\n• Intervalo de pesquisa padrão: usado por cada rastreador sem intervalo próprio (5–1440 minutos)\n• Intervalo entre pesquisas do dispositivo: intervalo entre as pesquisas individuais a cada dispositivo dentro de um ciclo (1–60 segundos)\n\nFiltro do Google Home: ativado por padrão com as palavras-chave nest/google/home/mini/hub/display/chromecast/speaker. As correspondências substituem as detecções de Google/Nest/Chromecast pelas coordenadas da zona Casa e ignoram atualizações \"home\" repetidas por 15 minutos. Ajuste aqui as palavras-chave se os seus dispositivos usarem nomes diferentes.",
         "data": {
           "location_poll_interval": "Intervalo de pesquisa padrão para rastreadores (min)",
           "device_poll_delay": "Intervalo entre pesquisas do dispositivo",
@@ -147,7 +147,7 @@
       },
       "reconfigure": {
         "title": "Reconfigurar o Google Encontre Meu Dispositivo",
-        "description": "Revise a configuração atual para **{email}**. "
+        "description": "Revise a configuração atual para **{email}**. Continue para atualizar as credenciais ou ajustar as opções de consulta."
       },
       "reauth_confirm": {
         "title": "Reautenticar",
@@ -159,23 +159,23 @@
       },
       "migrate_complete": {
         "title": "Migração concluída",
-        "description": "O Encontre Meu Dispositivo do Google para **{email}** foi migrado para a nova estrutura de grupo de recursos. "
+        "description": "O Encontre Meu Dispositivo do Google para **{email}** foi migrado para a nova estrutura de grupos de recursos. Revise seus dispositivos e recarregue a integração se alguma entidade continuar offline."
       }
     },
     "error": {
       "auth_failed": "Falha na autenticação. Tente novamente.",
-      "invalid_auth": "Autenticação inválida. ",
+      "invalid_auth": "Autenticação inválida. Forneça um token novo e/ou faça login novamente.",
       "invalid_token": "Token/e-mail inválido fornecido ou campos obrigatórios ausentes.",
       "invalid_json": "Formato JSON inválido no conteúdo do secrets.json.",
       "keys_missing": "secrets.json não contém a chave de criptografia (shared_key); não é possível descriptografar localizações. Gere-o novamente com a obtenção completa das chaves: a CLI incluída (main.py) obtém ambas as chaves automaticamente, ou no GoogleFindMyTools selecione um dispositivo para localizar antes de exportar.",
-      "no_devices": "Nenhum dispositivo encontrado. ",
-      "cannot_connect": "Falha ao conectar-se à API do Google. ",
-      "dependency_not_ready": "As dependências de integração necessárias estão faltando. ",
-      "import_failed": "Falha ao importar o auxiliar de autenticação. ",
+      "no_devices": "Nenhum dispositivo encontrado. Verifique se o Encontre Meu Dispositivo está ativado na sua conta do Google.",
+      "cannot_connect": "Falha ao conectar-se à API do Google. Isso pode ser temporário; tente novamente mais tarde.",
+      "dependency_not_ready": "As dependências de integração necessárias estão faltando. Instale os requisitos do Google Find My Device e reinicie o Home Assistant.",
+      "import_failed": "Falha ao importar o auxiliar de autenticação. Instale os requisitos do Google Find My Device (Selenium + driver do Chrome) e tente novamente.",
       "choose_one": "Forneça exatamente um método de credencial.",
       "required": "Este campo é obrigatório.",
       "unknown": "Ocorreu um erro inesperado.",
-      "email_mismatch": "As credenciais fornecidas pertencem a uma conta Google diferente. "
+      "email_mismatch": "As credenciais fornecidas pertencem a uma conta Google diferente. Para adicionar essa conta, crie uma nova integração; a reautenticação não pode alterar a conta desta entrada."
     },
     "abort": {
       "already_configured": "O Google Encontrar Meu Dispositivo já está configurado.",
@@ -183,12 +183,12 @@
       "credentials_kept": "As credenciais salvas foram mantidas. Nada foi alterado.",
       "bundle_older_than_imported": "Estes dados de login não são mais recentes do que os já importados. Nada foi alterado.",
       "cannot_connect": "Falha ao conectar-se ao Encontre Meu Dispositivo do Google.",
-      "dependency_not_ready": "As dependências do Encontre Meu Dispositivo do Google não estão instaladas. ",
-      "invalid_discovery_info": "A carga de descoberta era inválida. ",
+      "dependency_not_ready": "As dependências do Encontre Meu Dispositivo do Google não estão instaladas. Instale os requisitos e tente novamente.",
+      "invalid_discovery_info": "Os dados de descoberta eram inválidos. Verifique as credenciais e tente novamente.",
       "keys_missing": "secrets.json não contém a chave de criptografia (shared_key); não é possível descriptografar localizações. Gere-o novamente com a obtenção completa das chaves: a CLI incluída (main.py) obtém ambas as chaves automaticamente, ou no GoogleFindMyTools selecione um dispositivo para localizar antes de exportar.",
       "reauth_successful": "Reautenticação bem-sucedida.",
       "migration_successful": "Migração concluída.",
-      "migration_failed": "A migração falhou. ",
+      "migration_failed": "A migração falhou. Remova a integração e adicione-a novamente.",
       "reconfigure_successful": "Reconfiguração bem-sucedida.",
       "no_hubs_configured": "Nenhum hub Find My do Google está configurado ainda."
     },
@@ -316,7 +316,7 @@
       },
       "settings": {
         "title": "Opções",
-        "description": "Ajuste as configurações de localização:\n• Intervalo de pesquisa padrão: Vale para cada rastreador sem intervalo próprio (5–1440 minutos)\n• Atraso entre verificações de dispositivos: Intervalo entre consultas por dispositivo (1–60 segundos)\n• Limite de obsolescência: Após esse tempo sem atualizações, o status do rastreador muda para desconhecido\n\nFiltro do Google Home:\n• Ative para associar detecções de dispositivos Google Home à zona Casa\n• Palavras-chave aceitam correspondências parciais (separadas por vírgulas)\n• Exemplo: \"nest\" corresponde a \"Kitchen Nest Mini\"",
+        "description": "Ajuste as configurações de localização:\n• Intervalo de pesquisa padrão: Vale para cada rastreador sem intervalo próprio (5–1440 minutos)\n• Intervalo entre pesquisas do dispositivo: Intervalo entre consultas por dispositivo (1–60 segundos)\n• Limite de obsolescência: Após esse tempo sem atualizações, o status do rastreador muda para desconhecido\n\nFiltro do Google Home:\n• Ative para associar detecções de dispositivos Google Home à zona Casa\n• Palavras-chave aceitam correspondências parciais (separadas por vírgulas)\n• Exemplo: \"nest\" corresponde a \"Kitchen Nest Mini\"",
         "data": {
           "location_poll_interval": "Intervalo de pesquisa padrão para rastreadores (min)",
           "device_poll_delay": "Intervalo entre pesquisas do dispositivo",
@@ -377,7 +377,7 @@
       },
       "repairs_move": {
         "title": "Mover dispositivos entre subentradas",
-        "description": "Mova dispositivos para um grupo de recursos selecionado. ",
+        "description": "Mova dispositivos para um grupo de recursos selecionado. Os dispositivos removidos de outros grupos continuarão aparecendo no grupo escolhido.",
         "data": {
           "target_subentry": "Grupo de recursos de destino",
           "device_ids": "Dispositivos para atribuir"
@@ -395,10 +395,10 @@
     "error": {
       "invalid_json": "Formato JSON inválido no conteúdo do secrets.json.",
       "keys_missing": "secrets.json não contém a chave de criptografia (shared_key); não é possível descriptografar localizações. Gere-o novamente com a obtenção completa das chaves: a CLI incluída (main.py) obtém ambas as chaves automaticamente, ou no GoogleFindMyTools selecione um dispositivo para localizar antes de exportar.",
-      "invalid": "A validação falhou. ",
-      "invalid_auth": "Autenticação inválida. ",
+      "invalid": "A validação falhou. Verifique os dados inseridos.",
+      "invalid_auth": "Autenticação inválida. Forneça um token novo e/ou faça login novamente.",
       "cannot_connect": "Falha ao conectar-se à API do Google.",
-      "dependency_not_ready": "As dependências de integração necessárias estão faltando. ",
+      "dependency_not_ready": "As dependências de integração necessárias estão faltando. Instale os requisitos do Google Find My Device e reinicie o Home Assistant.",
       "choose_one": "Forneça exatamente um método de credencial.",
       "required": "Este campo é obrigatório.",
       "invalid_token": "Credenciais inválidas (token/e-mail). Verifique o formato e o conteúdo.",
@@ -417,7 +417,7 @@
       "subentry_move_success": "Dispositivos atribuídos a **{subentry}** ({count} atualizado).",
       "subentry_delete_success": "Excluiu **{subentry}** e moveu {count} dispositivos para **{fallback}**.",
       "subentry_delete_invalid": "Um segundo grupo de recursos é necessário antes de excluir um.",
-      "subentry_remove_failed": "A exclusão do grupo de recursos selecionado falhou. "
+      "subentry_remove_failed": "A exclusão do grupo de recursos selecionado falhou. Tente novamente."
     }
   },
   "services": {
@@ -485,11 +485,11 @@
       "fields": {
         "mode": {
           "name": "Modo",
-          "description": "Escolha 'Reconstruir' para remover entidades/dispositivos e recarregar; "
+          "description": "Escolha 'Rebuild' para remover entidades/dispositivos e recarregar; 'Migrate' apenas reaplica a migração suave de dados→opções."
         },
         "device_ids": {
           "name": "Dispositivos (opcional)",
-          "description": "Limite a operação a dispositivos específicos. "
+          "description": "Limite a operação a dispositivos específicos. Deixe em branco para abranger todos os dispositivos Google Find My."
         }
       }
     },
@@ -979,7 +979,7 @@
     },
     "fcm_connection_stuck": {
       "title": "Falha na conexão push do FCM",
-      "description": "A conexão em segundo plano com o Google está bloqueada.\n\n1. A saída pelo **porta TCP 5228** está liberada no firewall?\n2. Se a rede estiver ok, tente gerar novamente o seu `secrets.json` (as credenciais podem estar fragmentadas/revocadas)."
+      "description": "A conexão em segundo plano com o Google está bloqueada.\n\n1. A saída pela **porta TCP 5228** está liberada no firewall?\n2. Se a rede estiver ok, tente gerar novamente o seu `secrets.json` (as credenciais podem estar divididas/revogadas)."
     },
     "fcm_reauth_required": {
       "title": "O push do Google Find My Device precisa de reautenticação",
@@ -1176,10 +1176,10 @@
       "message": "A ação Parar som para {device_id} terminou com um resultado interno inesperado. Verifique o log do Home Assistant para ver os detalhes."
     },
     "missing_token_cache": {
-      "message": "Cache de token ausente. "
+      "message": "Cache de tokens ausente. Forneça o TokenCache específico da entrada (por exemplo, entry.runtime_data.token_cache)."
     },
     "missing_namespace": {
-      "message": "Espaço para nome ausente. "
+      "message": "Namespace ausente. Informe o namespace específico da entrada ou o ID da ConfigEntry para manter isolados os metadados em cache."
     },
     "device_list_rate_limited": {
       "message": "O Google está limitando temporariamente as solicitações da lista de dispositivos. A integração tentará novamente de forma automática."
