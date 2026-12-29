@@ -27,10 +27,16 @@ from unittest.mock import MagicMock, Mock
 
 import pytest
 
-from custom_components.googlefindmy.const import DATA_EID_RESOLVER, DOMAIN
+from custom_components.googlefindmy import ha_ble
+from custom_components.googlefindmy.const import (
+    DATA_EID_RESOLVER,
+    DATA_HA_BLE_SIGHTINGS,
+    DOMAIN,
+)
 from custom_components.googlefindmy.eid_resolver import (
     FMDN_FRAME_TYPE,
     MODERN_FRAME_TYPE,
+    best_match,
 )
 from custom_components.googlefindmy.fmdn_finder import ble_scanner
 from custom_components.googlefindmy.fmdn_finder.ble_scanner import (
@@ -147,7 +153,12 @@ def fake_bluetooth(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     module.BluetoothScanningMode = SimpleNamespace(PASSIVE="passive")  # type: ignore[attr-defined]
     module.async_register_callback = register_mock  # type: ignore[attr-defined]
 
+    module.async_last_service_info = lambda *_args: None  # type: ignore[attr-defined]
+
     monkeypatch.setitem(sys.modules, _BT_MODULE, module)
+    # The fake ``hass`` has no registries and no dispatcher.
+    monkeypatch.setattr(ha_ble, "_scanner_area", lambda _hass, _source: None)
+    monkeypatch.setattr(ha_ble, "async_dispatcher_send", lambda *_args: None)
     return SimpleNamespace(register=register_mock, captured=captured)
 
 
@@ -162,7 +173,7 @@ def _service_info(
     # the fixture always carries it too: the callback must read it directly,
     # a ``getattr`` fallback there would hide a drift of this fixture.
     return SimpleNamespace(
-        service_data=service_data, address=address, rssi=rssi, time=time
+        service_data=service_data, address=address, rssi=rssi, time=time, source="S1"
     )
 
 
@@ -242,7 +253,7 @@ async def test_callback_ignores_non_fmdn_advertisement(
     resolver = Mock()
     _bucket, callback = await _setup_and_capture(fake_bluetooth, resolver)
     callback(_service_info({}), None)  # empty service_data -> payload None
-    resolver.resolve_eid.assert_not_called()
+    resolver.resolve_eid_all.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -259,7 +270,7 @@ async def test_callback_returns_when_resolver_absent(
 async def test_callback_resolves_match_with_ble_address(
     fake_bluetooth: SimpleNamespace,
 ) -> None:
-    """A resolvable advertisement calls resolve_eid with address and time.
+    """A resolvable advertisement calls resolve_eid_all with address and time.
 
     ``observed_at`` must be the advertisement's own timestamp
     (``service_info.time``): HA replays its advertisement history on
@@ -267,10 +278,13 @@ async def test_callback_resolves_match_with_ble_address(
     the resolver date a replayed sighting correctly.
     """
     match = SimpleNamespace(
-        device_id="device12345678", canonical_id="canon12345678", static_eid=False
+        device_id="device12345678",
+        canonical_id="canon12345678",
+        static_eid=False,
+        time_offset=0,
     )
     resolver = Mock()
-    resolver.resolve_eid.return_value = match
+    resolver.resolve_eid_all.return_value = [match]
     _bucket, callback = await _setup_and_capture(fake_bluetooth, resolver)
 
     payload = _payload(frame=MODERN_FRAME_TYPE, length=21)
@@ -282,8 +296,8 @@ async def test_callback_resolves_match_with_ble_address(
     )
     callback(info, None)
 
-    resolver.resolve_eid.assert_called_once()
-    args, kwargs = resolver.resolve_eid.call_args
+    resolver.resolve_eid_all.assert_called_once()
+    args, kwargs = resolver.resolve_eid_all.call_args
     assert args[0] == payload
     assert kwargs["ble_address"] == "11:22:33:44:55:66"
     assert kwargs["observed_at"] == info.time
@@ -301,15 +315,15 @@ async def test_callback_handles_unknown_frame_type(
     set): resolution proceeds, the log falls back to frame 0.
     """
     match = SimpleNamespace(
-        device_id="device12345678", canonical_id=None, static_eid=False
+        device_id="device12345678", canonical_id=None, static_eid=False, time_offset=0
     )
     resolver = Mock()
-    resolver.resolve_eid.return_value = match
+    resolver.resolve_eid_all.return_value = [match]
     _bucket, callback = await _setup_and_capture(fake_bluetooth, resolver)
 
     payload = _payload(frame=0x99, length=21)  # 0x99 is neither 0x40 nor 0x41
     callback(_service_info({FEAA_SERVICE_UUID: payload}), None)
-    resolver.resolve_eid.assert_called_once()
+    resolver.resolve_eid_all.assert_called_once()
 
 
 @pytest.mark.asyncio
@@ -318,7 +332,7 @@ async def test_callback_rate_limits_unresolved_logs(
 ) -> None:
     """Unresolved advertisements are logged at most once per interval prefix."""
     resolver = Mock()
-    resolver.resolve_eid.return_value = None  # never resolves
+    resolver.resolve_eid_all.return_value = []  # never resolves
     _bucket, callback = await _setup_and_capture(fake_bluetooth, resolver)
 
     debug = Mock()
@@ -336,7 +350,7 @@ async def test_callback_rate_limits_unresolved_logs(
     clock["t"] += ble_scanner._UNRESOLVED_LOG_INTERVAL + 1.0
     callback(info, None)  # interval elapsed -> logs again
     assert debug.call_count == first + 1
-    assert resolver.resolve_eid.call_count == 3  # resolver hit every time
+    assert resolver.resolve_eid_all.call_count == 3  # resolver hit every time
 
 
 @pytest.mark.asyncio
@@ -355,7 +369,7 @@ async def test_callback_masks_unresolved_advertisement_mac(
     default silently suppressed the first sighting there).
     """
     resolver = Mock()
-    resolver.resolve_eid.return_value = None
+    resolver.resolve_eid_all.return_value = []
     _bucket, callback = await _setup_and_capture(fake_bluetooth, resolver)
     monkeypatch.setattr(ble_scanner.time, "monotonic", lambda: 10.0)
     caplog.set_level(logging.DEBUG, logger=ble_scanner._LOGGER.name)
@@ -364,7 +378,9 @@ async def test_callback_masks_unresolved_advertisement_mac(
 
     assert "mac=...E:FF" in caplog.text
     assert "AA:BB:CC:DD:EE:FF" not in caplog.text
-    assert resolver.resolve_eid.call_args.kwargs["ble_address"] == "AA:BB:CC:DD:EE:FF"
+    assert (
+        resolver.resolve_eid_all.call_args.kwargs["ble_address"] == "AA:BB:CC:DD:EE:FF"
+    )
 
 
 def _real_resolver_callback_lines(
@@ -465,10 +481,11 @@ async def test_unload_returns_true_when_bucket_missing() -> None:
 async def test_unload_invokes_callable_unsub() -> None:
     """A callable unsub is popped and invoked exactly once."""
     unsub = Mock()
-    bucket = {DATA_BLE_SCANNER_UNSUB: unsub}
+    bucket = {DATA_BLE_SCANNER_UNSUB: unsub, DATA_HA_BLE_SIGHTINGS: object()}
     hass = SimpleNamespace(data={DOMAIN: bucket})
     assert await async_unload_ble_scanner(hass) is True
     unsub.assert_called_once()
+    assert DATA_HA_BLE_SIGHTINGS not in bucket  # nobody renews them any more
     assert DATA_BLE_SCANNER_UNSUB not in bucket  # popped
 
 
@@ -478,3 +495,23 @@ async def test_unload_tolerates_missing_unsub() -> None:
     bucket: dict[str, object] = {}
     hass = SimpleNamespace(data={DOMAIN: bucket})
     assert await async_unload_ble_scanner(hass) is True
+
+
+@pytest.mark.asyncio
+async def test_shared_tracker_counts_in_both_accounts(
+    fake_bluetooth: SimpleNamespace,
+) -> None:
+    """One signal of a shared tracker is a sighting for every account."""
+    resolver = Mock()
+    resolver.resolve_eid_all.return_value = [
+        SimpleNamespace(
+            device_id=name, canonical_id=name, static_eid=False, time_offset=offset
+        )
+        for name, offset in (("one-12345678", 5), ("two-12345678", 0))
+    ]
+    bucket, callback = await _setup_and_capture(fake_bluetooth, resolver)
+    callback(_service_info({FEAA_SERVICE_UUID: _payload()}, time=1.0), None)
+    sightings = bucket[DATA_HA_BLE_SIGHTINGS]
+    assert sightings.async_current("one-12345678") is not None
+    assert sightings.async_current("two-12345678") is not None
+    assert best_match(resolver.resolve_eid_all.return_value).device_id == "two-12345678"

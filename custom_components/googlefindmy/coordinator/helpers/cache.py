@@ -39,6 +39,7 @@ from typing import Any
 from ...location_row_markers import (
     POSITION_REUSED_KEY,
     POSITION_SEEN_KEY,
+    REPORTED_FIX_KEY,
     geometry_seen,
     strip_transient_keys,
     substitute_zone_accuracy,
@@ -124,6 +125,8 @@ LOCATION_FIELDS = frozenset(
         # The geometry's own stamp stays with the geometry it dates: a row the
         # merge keeps keeps it too (FUSION-INV-21).
         POSITION_SEEN_KEY,
+        # So does the circle it was reported as.
+        REPORTED_FIX_KEY,
     }
 )
 

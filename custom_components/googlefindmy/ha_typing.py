@@ -189,10 +189,21 @@ if TYPE_CHECKING:
     class TrackerEntity(_EntityBase):
         """Structural type for device_tracker entities."""
 
+        def async_on_remove(self, func: Callable[[], None]) -> None: ...
+
+    class RestoredExtraData:
+        """Structural type for extra restore data."""
+
+        def __init__(self, json_dict: dict[str, Any]) -> None: ...
+
+        def as_dict(self) -> dict[str, Any]: ...
+
     class RestoreEntity(_EntityBase):
         """Structural type for restore-capable generic entities."""
 
         async def async_get_last_state(self) -> Any: ...
+
+        async def async_get_last_extra_data(self) -> Any: ...
 
 else:
     import sys
@@ -236,7 +247,10 @@ else:
         SensorEntity,
         SensorExtraStoredData,
     )
-    from homeassistant.helpers.restore_state import RestoreEntity  # noqa: F401
+    from homeassistant.helpers.restore_state import (  # noqa: F401
+        RestoredExtraData,
+        RestoreEntity,
+    )
     from homeassistant.helpers.update_coordinator import (
         CoordinatorEntity,  # noqa: F401
         DataUpdateCoordinator,  # noqa: F401

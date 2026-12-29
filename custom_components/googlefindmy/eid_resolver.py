@@ -541,6 +541,11 @@ class ObservationClock(NamedTuple):
     wall: float
 
 
+def best_match(matches: list[EIDMatch]) -> EIDMatch | None:
+    """Return the match with the smallest absolute time offset."""
+    return min(matches, key=lambda m: abs(m.time_offset), default=None)
+
+
 def _observation_clock(observed_at: float | None) -> ObservationClock:
     """Derive the observation time from an optional monotonic timestamp.
 
@@ -6125,7 +6130,7 @@ class GoogleFindMyEIDResolver:
         if ble_address is not None:
             self._record_ble_scan_info(matches, ble_address, clock=clock)
         # Return the match with the smallest absolute time_offset (best match)
-        return min(matches, key=lambda m: abs(m.time_offset))
+        return best_match(matches)
 
     def resolve_eid_all(
         self,

@@ -47,6 +47,7 @@ from .const import (
     DEFAULT_ENABLE_STATS_ENTITIES,
     DEFAULT_GOOGLE_HOME_FILTER_ENABLED,
     DEFAULT_GOOGLE_HOME_FILTER_KEYWORDS,
+    DEFAULT_HA_BLE_LOCATION_ENABLED,
     DEFAULT_LOCATION_POLL_INTERVAL,
     DEFAULT_MAP_VIEW_TOKEN_EXPIRATION,
     DEFAULT_MIN_POLL_INTERVAL,
@@ -58,6 +59,7 @@ from .const import (
     OPT_ENABLE_STATS_ENTITIES,
     OPT_GOOGLE_HOME_FILTER_ENABLED,
     OPT_GOOGLE_HOME_FILTER_KEYWORDS,
+    OPT_HA_BLE_LOCATION_ENABLED,
     OPT_IGNORED_DEVICES,
     # user-facing options (non-secret)
     OPT_LOCATION_POLL_INTERVAL,
@@ -678,6 +680,11 @@ def _local_eid_resolution_block(
             entry
         ),
         "local_eid_resolution_active": _local_eid_resolution_active(hass),
+        "ha_ble_location_enabled": bool(
+            entry.options.get(
+                OPT_HA_BLE_LOCATION_ENABLED, DEFAULT_HA_BLE_LOCATION_ENABLED
+            )
+        ),
         "local_eid_resolver_present": DATA_EID_RESOLVER in hass.data.get(DOMAIN, {}),
         "bluetooth_scanner_count": scanners,
     }

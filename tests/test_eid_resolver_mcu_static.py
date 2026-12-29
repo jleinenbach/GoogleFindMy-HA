@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
@@ -136,6 +137,16 @@ def test_mcu_tracker_static_eid_resolves_and_decodes_battery() -> None:
     assert state.battery_pct == resolver_module.FMDN_BATTERY_PCT[BATTERY_LOW]
     assert state.uwt_mode is True
     assert state.decoded_flags == DECODED_FLAGS
+
+
+@pytest.mark.parametrize("since_pairing", [600, 1700, 6000])
+def test_known_diy_tracker_is_always_static(since_pairing: int) -> None:
+    """Right after pairing the rotating search could claim the static EID first."""
+    resolver = _new_resolver()
+    identity = _identity(fast_pair_model_id=mcu_fast_pair_model_id)
+    _build(resolver, replace(identity, pair_date=NOW - since_pairing), now=NOW)
+    matches = _resolve(resolver, _advertisement(), at=NOW)
+    assert [match.static_eid for match in matches] == [True]
 
 
 def test_mcu_tracker_still_resolves_after_lock_moves_on() -> None:

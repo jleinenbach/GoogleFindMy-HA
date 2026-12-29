@@ -12,7 +12,7 @@ from homeassistant.const import ATTR_LATITUDE, ATTR_LONGITUDE
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
-from .coordinator.helpers.geo import recorded_position
+from .coordinator.helpers.geo import recorded_accuracy_pair, recorded_position
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -73,9 +73,7 @@ class LocationRecorder:
                                     "timestamp": timestamp,
                                     "latitude": latitude,
                                     "longitude": longitude,
-                                    "accuracy": attrs.get(
-                                        "gps_accuracy", attrs.get("accuracy")
-                                    ),
+                                    "accuracy": recorded_accuracy_pair(attrs)[0],
                                     "is_own_report": attrs.get("is_own_report", False),
                                     "altitude": attrs.get("altitude"),
                                     "state": state.state,

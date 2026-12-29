@@ -327,6 +327,7 @@
           "accuracy_gate_enabled": "Groben Fix verwerfen, der einen besseren verdrängen würde",
           "outlier_hold_enabled": "Einzelnen ungenauen Bericht beim Verlassen einer Zone zurückhalten",
           "zone_snap_enabled": "Angezeigte Position in der Zone halten, in der sich der Tracker befindet",
+          "ha_ble_location_enabled": "Tracker, die Home Assistant über Bluetooth empfängt, zuhause anzeigen",
           "google_home_filter_enabled": "Google-Home-Geräte filtern",
           "google_home_filter_keywords": "Filter-Schlüsselwörter (kommagetrennt)",
           "enable_stats_entities": "Statistik-Entitäten erstellen",
@@ -346,6 +347,7 @@
           "accuracy_gate_enabled": "Wenn aktiviert (Standard), wird ein eingehender Standort-Fix verworfen, sofern er deutlich außerhalb des Unsicherheitskreises der zwischengespeicherten Position liegt, mindestens viermal ungenauer ist als sie, mindestens 200 m grob ist und diese zwischengespeicherte Position zugleich zuverlässig und noch frisch ist. Ohne bessere Alternative wird nie etwas verworfen: bei einem Kaltstart oder wenn die zwischengespeicherte Position unzuverlässig oder veraltet ist, wird ein grober Fix immer akzeptiert. Das verhindert, dass eine weiträumige Crowd-Meldung den Tracker verschiebt und ihn - weil Home Assistant den Genauigkeitsradius als Zonentoleranz verwendet - fälschlich als zu Hause meldet. Nur deaktivieren, wenn der Verdacht besteht, dass dieses Gate selbst ein Problem verursacht. Ein verworfener Fix wird vom Sensor 'Verworfene Grobortung' des Geräts angezeigt, bis ein gleich alter oder neuerer Fix übernommen wird, der verworfene Fix älter als der Standort-Timeout ist oder die Integration neu geladen wird (wie bei einem Neustart von Home Assistant); die übrige Zeit zeigt dieser Sensor unbekannt, und das ist normal.",
           "outlier_hold_enabled": "Wenn aktiviert (Standard), wird ein einzelner Bericht aus dem Netzwerk zurückgehalten statt angezeigt, wenn er ungenauer als 75 m ist, mindestens viermal ungenauer als die aktuelle Position, höchstens zehnmal so weit entfernt wie seine eigene Genauigkeit und den Tracker aus seiner Zone führen würde. Der nächste Bericht entscheidet: Liegt er ebenfalls außerhalb der Zone, wird er angezeigt und der zurückgehaltene verworfen; liegt er wieder in der Zone, wird der zurückgehaltene verworfen. Kommt binnen 30 Minuten kein Bericht, wird der zurückgehaltene angezeigt, und der Sensor 'Haltezustand' des Geräts zeigt ihn bis zum nächsten Bericht als unbestätigt. Eigene Berichte des Geräts werden nie zurückgehalten, und die Option 'Groben Fix verwerfen, der einen besseren verdrängen würde' bleibt davon unberührt. Änderst du eine Einstellung, auch beim Ausschalten dieser Option, wird ein zurückgehaltener Bericht verworfen.",
           "zone_snap_enabled": "Wenn aktiviert (Standard), bleibt die angezeigte Position innerhalb der Zone, der Home Assistant den Tracker zuordnet. Das gilt nur, wenn der gemessene Punkt außerhalb des Kreises dieser Zone und auch in keiner anderen Zone liegt (passive Zonen zählen nicht), und nur für gemessene Positionen mit gemessener Genauigkeit, nicht für geschätzte Genauigkeiten oder von dir hinterlegte Orte. Der Punkt wird höchstens um seine Genauigkeit verschoben, und zwar an die Stelle in der Zone, die dem zuletzt angezeigten Punkt am nächsten liegt. Zustand und Genauigkeit bleiben unverändert, und die Messung steht weiterhin in den Attributen measured_latitude und measured_longitude. Verlässt der Tracker die Zone, wird die gemessene Position angezeigt.",
+          "ha_ble_location_enabled": "Standardmäßig aktiviert. Solange ein Bluetooth-Adapter oder Proxy von Home Assistant einen Tracker empfängt, wird er in der Heimzone angezeigt, mit dem Status HA_BLE und dem Bereich des Empfängers als semantischer Bezeichnung. Jeder Empfänger gilt als zuhause; schalte die Option aus, wenn einer davon woanders steht. Die spätere Erkennung gewinnt: Erkennt Google den Tracker nach dem letzten Signal außerhalb der Heimzone, wird Googles Position angezeigt. Endet das Signal, bleibt der Tracker zuhause, bis Google ihn woanders erkennt oder das Standort-Timeout abgelaufen ist; der Tracker „Letzter Standort“ behält ihn länger. Solange er empfangen wird, gilt eine Person, der er zugeordnet ist, als zuhause, auch wenn ihr Telefon woanders ist. Mache Schlösser oder Alarmanlagen nicht allein davon abhängig, denn ein Bluetooth-Signal lässt sich weiterleiten. Setzt die lokale Bluetooth-Auflösung voraus. Eigenbau-Tracker mit fester Kennung sind ausgenommen.",
           "delete_caches_on_remove": "Löscht zwischengespeicherte Tokens und Gerätemetadaten, wenn dieser Eintrag entfernt wird. Das Token bei Google wird dadurch nicht beendet; es kann dort gültig bleiben.",
           "automatic_clock_search": "Wenn aktiviert (Vorgabe: aus), sucht die Integration die Beacon-Uhr eines Trackers kurz (etwa 60 Sekunden), nachdem Google ein neues Kopplungsdatum für ihn meldet und er nicht per Bluetooth zugeordnet wird. Findet sie nichts, während ein aktueller Standortbericht den Tracker zu Hause zeigt (dafür muss sein Schalter *Automatische Standortabfragen* eingeschaltet sein), bittet ein Reparatureintrag, den Tracker neben einen Bluetooth-Scanner zu legen; erst deine Bestätigung startet die vollständige Suche, die einen CPU-Kern je nach System und Gerät mehrere Stunden belasten kann; der Reparatureintrag nennt die Schätzung. Keine Suche sendet etwas oder wiederholt sich von selbst. Wenn deaktiviert, sucht nur die Aktion googlefindmy.recover_beacon_clock. Das Ausschalten schließt auch ihre offenen Reparatureinträge. Die Suche braucht die lokale Bluetooth-Auflösung bei mindestens einem Konto; solange diese bei allen Konten ausgeschaltet ist, läuft keine Suche, und ihre Reparatureinträge werden entfernt, bis die Auflösung wieder eingeschaltet ist.",
           "map_view_token_expiration": "Gilt nur für öffentliche Links, die aus einer früheren Version kopiert wurden. Wenn aktiviert, laufen sie ein bis zwei Wochen nach dem Kopieren ab. Wenn deaktiviert, gelten sie, bis du sie sperrst. Neue Links haben einen eigenen Ablauf, der im Teilen-Dialog der Karte gewählt wird.",
@@ -742,6 +744,9 @@
           "measured_longitude": {
             "name": "Gemessener Längengrad"
           },
+          "ha_ble_last_seen": {
+            "name": "Zuletzt über Bluetooth empfangen"
+          },
           "plus_code": {
             "name": "Plus Code"
           }
@@ -806,6 +811,9 @@
           },
           "measured_longitude": {
             "name": "Gemessener Längengrad"
+          },
+          "ha_ble_last_seen": {
+            "name": "Zuletzt über Bluetooth empfangen"
           },
           "plus_code": {
             "name": "Plus Code"

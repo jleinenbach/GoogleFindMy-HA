@@ -327,6 +327,7 @@
           "accuracy_gate_enabled": "Scarta una posizione imprecisa che sostituirebbe una migliore",
           "outlier_hold_enabled": "Trattieni una singola segnalazione imprecisa che farebbe uscire da una zona",
           "zone_snap_enabled": "Mantieni la posizione mostrata all'interno della zona in cui si trova il tracker",
+          "ha_ble_location_enabled": "Mostra a casa i tracker che Home Assistant riceve via Bluetooth",
           "google_home_filter_enabled": "Filtra dispositivi Google Home",
           "google_home_filter_keywords": "Parole chiave del filtro (separate da virgole)",
           "enable_stats_entities": "Crea entità statistiche",
@@ -346,6 +347,7 @@
           "accuracy_gate_enabled": "Quando è attivo (impostazione predefinita), una posizione in arrivo viene scartata se si trova chiaramente al di fuori del cerchio di incertezza della posizione in cache, se è almeno quattro volte meno precisa di essa, ha un'imprecisione di almeno 200 m e quella posizione in cache è al tempo stesso affidabile e recente. Non viene mai scartato nulla senza un'alternativa migliore: una posizione imprecisa viene sempre accettata all'avvio a freddo, oppure quando la posizione in cache non è affidabile o è obsoleta. In questo modo una segnalazione ampia della rete non sposta il tracker e, poiché Home Assistant usa il raggio di precisione come tolleranza della zona, non lo segnala erroneamente come a casa. Disattivalo solo se sospetti che sia questo controllo a causare un problema. Il sensore 'Posizione imprecisa scartata' del dispositivo mostra la posizione scartata finché non viene accettata una posizione altrettanto recente o più recente, la posizione scartata supera la soglia di obsolescenza o l'integrazione viene ricaricata (come al riavvio di Home Assistant); per il resto del tempo il sensore mostra sconosciuto, ed è normale.",
           "outlier_hold_enabled": "Quando è attivo (impostazione predefinita), una singola segnalazione proveniente dalla rete viene trattenuta invece di essere mostrata se è più imprecisa di 75 m, almeno quattro volte meno precisa della posizione attuale, non più lontana di dieci volte la propria imprecisione e farebbe uscire il tracker dalla zona in cui si trova. La segnalazione successiva decide: se si trova anch'essa fuori da quella zona, viene mostrata e quella trattenuta viene scartata; se è di nuovo nella zona, quella trattenuta viene scartata. Se entro 30 minuti non arriva nessuna segnalazione, quella trattenuta viene mostrata e il sensore 'Stato di trattenimento' del dispositivo la segnala come non confermata fino alla segnalazione successiva. Le segnalazioni del dispositivo stesso non vengono mai trattenute e l'opzione 'Scarta una posizione imprecisa che sostituirebbe una migliore' non è interessata. Se modifichi un'impostazione, anche disattivando questa opzione, una segnalazione trattenuta viene scartata.",
           "zone_snap_enabled": "Quando è attivo (impostazione predefinita), la posizione mostrata resta all'interno della zona a cui Home Assistant assegna il tracker. Vale solo se il punto misurato si trova fuori dal cerchio di quella zona e in nessun'altra zona (le zone passive non contano), e solo per posizioni misurate con una precisione misurata, non per precisioni stimate o luoghi impostati da te. Il punto viene spostato al massimo della sua precisione, verso il punto della zona più vicino all'ultimo mostrato. Stato e precisione restano invariati e la misura rimane disponibile negli attributi measured_latitude e measured_longitude. Quando il tracker lascia la zona, viene mostrata la posizione misurata.",
+          "ha_ble_location_enabled": "Attivo per impostazione predefinita. Finché un adattatore o proxy Bluetooth di Home Assistant riceve un tracker, questo viene mostrato nella zona casa, con lo stato HA_BLE e l'area del ricevitore come etichetta semantica. Ogni ricevitore vale come casa; disattiva l'opzione se uno di essi si trova altrove. Vince il rilevamento più recente: se Google rileva il tracker fuori dalla zona casa dopo l'ultimo segnale, viene mostrata la posizione di Google. Quando il segnale termina, il tracker resta a casa finché Google non lo rileva altrove o finché non è trascorsa la soglia di obsolescenza; il tracker «Ultima posizione» lo mantiene più a lungo. Finché è a portata, una persona a cui è assegnato risulta a casa anche se il suo telefono è altrove. Non far dipendere serrature o allarmi solo da questo, perché un segnale Bluetooth può essere ritrasmesso. Richiede la risoluzione Bluetooth locale. I tracker fai da te con identificatore fisso sono esclusi.",
           "delete_caches_on_remove": "Elimina i token memorizzati in cache e i metadati dei dispositivi quando questa voce viene rimossa. Questo non revoca il token presso Google; lì può restare valido.",
           "automatic_clock_search": "Se attivata (disattivata per impostazione predefinita), l'integrazione esegue una breve ricerca (circa 60 secondi) dell'orologio beacon di un tracker dopo che Google ha segnalato una nuova data di accoppiamento per esso e non viene attribuito tramite Bluetooth. Se non trova nulla mentre un rapporto di posizione recente colloca il tracker a casa (serve che il suo interruttore *Polling automatico della posizione* sia attivo), una riparazione chiede di metterlo accanto a uno scanner Bluetooth; solo la tua conferma avvia la ricerca completa, che può caricare un core della CPU per diverse ore, a seconda del sistema e del dispositivo; la riparazione indica la stima. Nessuna ricerca invia qualcosa o si ripete da sola. Se disattivata, cerca solo l'azione googlefindmy.recover_beacon_clock. Disattivarla chiude anche le sue riparazioni aperte. La ricerca richiede la risoluzione Bluetooth locale attiva per almeno un account; finché è disattivata per tutti gli account, non viene eseguita alcuna ricerca e le sue riparazioni vengono rimosse fino a quando la risoluzione non viene riattivata.",
           "map_view_token_expiration": "Vale solo per i link pubblici copiati da una versione precedente. Se abilitata, scadono da una a due settimane dopo essere stati copiati. Se disabilitata, funzionano finché non vengono revocati. I nuovi link hanno una propria scadenza, scelta nella finestra Condividi della mappa.",
@@ -742,6 +744,9 @@
           "measured_longitude": {
             "name": "Longitudine misurata"
           },
+          "ha_ble_last_seen": {
+            "name": "Ultima ricezione via Bluetooth"
+          },
           "plus_code": {
             "name": "Plus Code"
           }
@@ -806,6 +811,9 @@
           },
           "measured_longitude": {
             "name": "Longitudine misurata"
+          },
+          "ha_ble_last_seen": {
+            "name": "Ultima ricezione via Bluetooth"
           },
           "plus_code": {
             "name": "Plus Code"

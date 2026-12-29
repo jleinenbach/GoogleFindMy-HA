@@ -353,7 +353,8 @@ def recorded_accuracy_pair(
         core ``gps_accuracy`` value on stale states, so it always reflects the
         producer's measurement (real or fallback).
         ``gps_accuracy`` -- the Home Assistant core integer; the only accuracy
-        key present on legacy recorder rows predating ``accuracy_m``.
+        key present on legacy recorder rows predating ``accuracy_m``. Not read
+        next to ``measured_*``: there it belongs to the published point.
 
     Args:
         attributes: A recorded state's attribute mapping.
@@ -366,7 +367,7 @@ def recorded_accuracy_pair(
         fallback on ``raw_accuracy`` themselves.
     """
     raw = attributes.get("accuracy_m")
-    if raw is None:
+    if raw is None and "measured_latitude" not in attributes:
         raw = attributes.get("gps_accuracy")
     flag = attributes.get("accuracy_estimated")
     return raw, (bool(flag) if flag is not None else None)

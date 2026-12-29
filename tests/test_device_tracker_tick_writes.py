@@ -441,6 +441,7 @@ async def test_restore_while_hidden_publishes_the_restored_fix_once_visible() ->
     async def _last_state() -> Any:
         return restored
 
+    entity.hass.data = {}
     entity.async_get_last_state = _last_state
     entity.async_write_ha_state = lambda: None
     await entity.async_added_to_hass()
@@ -875,15 +876,25 @@ def _core_state(
 
     in_zones_fn = None if legacy_zone_api else getattr(zone, "async_in_zones", None)
     lat, lon = entity._attr_latitude, entity._attr_longitude
-    if lat is None or lon is None:
-        return "unknown", ([] if in_zones_fn is not None else None)
-    radius = entity._attr_location_accuracy or 0
     in_zones: list[str] | None
-    if in_zones_fn is None:
-        active = zone.async_active_zone(hass, lat, lon, radius)
-        in_zones = None
+    active: Any
+    if in_zones_fn is not None and (named := entity._attr_in_zones) is not None:
+        # Named zones win over the coordinates; the smallest active one counts.
+        states = sorted(
+            filter(None, map(hass.states.get, named)),
+            key=lambda state: state.attributes["radius"],
+        )
+        active = next((s for s in states if not s.attributes.get("passive")), None)
+        in_zones = [state.entity_id for state in states]
+    elif lat is None or lon is None:
+        return "unknown", ([] if in_zones_fn is not None else None)
     else:
-        active, in_zones = in_zones_fn(hass, lat, lon, radius)
+        radius = entity._attr_location_accuracy or 0
+        if in_zones_fn is None:
+            active = zone.async_active_zone(hass, lat, lon, radius)
+            in_zones = None
+        else:
+            active, in_zones = in_zones_fn(hass, lat, lon, radius)
     if active is None:
         return STATE_NOT_HOME, in_zones
     if active.entity_id == zone.ENTITY_ID_HOME:

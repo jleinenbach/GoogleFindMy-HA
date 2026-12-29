@@ -625,3 +625,47 @@ async def test_map_view_history_uses_last_seen_utc_fallback(
     # The point carries the recorded report time, not the recorder write time.
     assert captured[0]["last_seen"] == pytest.approx(report_time.timestamp())
     assert captured[0]["last_seen"] != pytest.approx(write_time.timestamp())
+
+
+@pytest.mark.asyncio
+async def test_map_shows_the_google_fix_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An ``HA_BLE`` state is plotted at Google's measurement, without the room."""
+    map_view = _load_map_view_module(monkeypatch)
+    device_id = "device-ble"
+    coordinator = _StubCoordinator(devices=[{"id": device_id, "name": "Device"}])
+    registry = _registry_for("entry-acc", device_id, coordinator)
+    entry, captured = _wire_view(
+        monkeypatch, map_view, device_id=device_id, registry=registry
+    )
+
+    def state(day: int, **attributes: Any) -> SimpleNamespace:
+        return SimpleNamespace(
+            attributes={
+                "latitude": 10.0,
+                "longitude": 20.0,
+                "semantic_name": "Kitchen",
+                "last_seen": f"2024-01-0{day}T00:00:00Z",
+                **attributes,
+            },
+            last_updated=datetime(2024, 7, day, tzinfo=UTC),
+            state="home",
+        )
+
+    measured = {"measured_latitude": 11.0, "measured_longitude": 21.0}
+    _install_history(
+        monkeypatch,
+        [
+            state(1, status="HA_BLE", accuracy_m=9.0, **measured),
+            state(2, status="HA_BLE", measured_latitude=None, measured_longitude=None),
+            # A point moved into its zone is still plotted as published.
+            state(3, status="Aggregated", accuracy_m=9.0, **measured),
+        ],
+    )
+
+    response = await _run_get(map_view, entry, device_id)
+
+    assert response.status == 200
+    assert [(p["lat"], p["lon"], p["semantic_location"]) for p in captured] == [
+        (11.0, 21.0, None),
+        (10.0, 20.0, "Kitchen"),
+    ]

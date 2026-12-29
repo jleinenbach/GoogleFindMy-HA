@@ -134,6 +134,7 @@ from .const import (
     DEFAULT_DELETE_CACHES_ON_REMOVE,
     DEFAULT_DEVICE_POLL_DELAY,
     DEFAULT_ENABLE_STATS_ENTITIES,
+    DEFAULT_HA_BLE_LOCATION_ENABLED,
     # Defaults
     DEFAULT_LOCAL_EID_RESOLUTION_ENABLED,
     DEFAULT_LOCATION_POLL_INTERVAL,
@@ -159,6 +160,7 @@ from .const import (
     OPT_DELETE_CACHES_ON_REMOVE,
     OPT_DEVICE_POLL_DELAY,
     OPT_ENABLE_STATS_ENTITIES,
+    OPT_HA_BLE_LOCATION_ENABLED,
     OPT_IGNORED_DEVICES,
     # Options (non-secret runtime settings)
     OPT_LOCAL_EID_RESOLUTION_ENABLED,
@@ -9306,6 +9308,9 @@ class OptionsFlowHandler(OptionsFlowBase, _OptionsFlowMixin, _ContainerLoginMixi
             OPT_ZONE_SNAP_ENABLED: _get(
                 OPT_ZONE_SNAP_ENABLED, DEFAULT_ZONE_SNAP_ENABLED
             ),
+            OPT_HA_BLE_LOCATION_ENABLED: _get(
+                OPT_HA_BLE_LOCATION_ENABLED, DEFAULT_HA_BLE_LOCATION_ENABLED
+            ),
             # Advanced override (F3): additional secrets.json watch paths, one per
             # line. Empty by default; the zero-config container-data path is
             # watched automatically without this option. Rendered as a text block
@@ -9440,6 +9445,7 @@ class OptionsFlowHandler(OptionsFlowBase, _OptionsFlowMixin, _ContainerLoginMixi
         _register(vol.Optional(OPT_ACCURACY_GATE_ENABLED), bool)
         _register(vol.Optional(OPT_OUTLIER_HOLD_ENABLED), bool)
         _register(vol.Optional(OPT_ZONE_SNAP_ENABLED), bool)
+        _register(vol.Optional(OPT_HA_BLE_LOCATION_ENABLED), bool)
         # Advanced override (F3): extra secrets.json watch paths (one per line).
         if selector is not None:
             _register(

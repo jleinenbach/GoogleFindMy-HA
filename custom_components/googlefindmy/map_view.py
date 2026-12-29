@@ -26,7 +26,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from . import map_access
-from .const import DOMAIN
+from .const import DOMAIN, HA_BLE_STATUS
 from .ha_typing import HomeAssistantView
 from .location_row_markers import POSITION_SEEN_KEY
 from .map_i18n import format_showing, is_rtl, resolve_map_labels
@@ -479,7 +479,7 @@ def _fallback_recorded_accuracy_pair(
     """
 
     raw = attributes.get("accuracy_m")
-    if raw is None:
+    if raw is None and "measured_latitude" not in attributes:
         raw = attributes.get("gps_accuracy")
     flag = attributes.get("accuracy_estimated")
     return raw, (bool(flag) if flag is not None else None)
@@ -1023,14 +1023,26 @@ class GoogleFindMyMapView(HomeAssistantView):
                             # Fall back to those so the history still plots the
                             # point (a TypeError from a fully missing pair is
                             # caught below and skips the sample).
+                            #
+                            # A tracker heard by Home Assistant's own Bluetooth is
+                            # published at the home zone's centre (``HA_BLE``). That
+                            # is no detection on a track: plot Google's measurement
+                            # next to it, without the name of the receiver's room,
+                            # or nothing if there is none.
+                            heard = state.attributes.get("status") == HA_BLE_STATUS
+                            lat_key, lon_key = (
+                                ("measured_latitude", "measured_longitude")
+                                if heard
+                                else ("latitude", "longitude")
+                            )
                             lat = float(
                                 state.attributes.get(
-                                    "latitude", state.attributes.get("last_latitude")
+                                    lat_key, state.attributes.get("last_latitude")
                                 )
                             )
                             lon = float(
                                 state.attributes.get(
-                                    "longitude", state.attributes.get("last_longitude")
+                                    lon_key, state.attributes.get("last_longitude")
                                 )
                             )
                             # float() accepts "nan"/"inf" without raising, so a
@@ -1144,8 +1156,10 @@ class GoogleFindMyMapView(HomeAssistantView):
                                     ).isoformat(),
                                     last_seen=ts,
                                     is_own_report=state.attributes.get("is_own_report"),
-                                    semantic_location=state.attributes.get(
-                                        "semantic_name"
+                                    semantic_location=(
+                                        None
+                                        if heard
+                                        else state.attributes.get("semantic_name")
                                     ),
                                 )
                             )

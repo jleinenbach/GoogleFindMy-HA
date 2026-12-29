@@ -648,6 +648,11 @@ OPT_ROUNDTRIP_CONFIRM: str = "roundtrip_confirm_enabled"
 OPT_ACCURACY_GATE_ENABLED: str = "accuracy_gate_enabled"
 OPT_OUTLIER_HOLD_ENABLED: str = "outlier_hold_enabled"
 OPT_ZONE_SNAP_ENABLED: str = "zone_snap_enabled"
+OPT_HA_BLE_LOCATION_ENABLED: str = "ha_ble_location_enabled"
+# Published ``status`` of a tracker shown at home because Home Assistant's own
+# Bluetooth hears it, and the domain bucket key of the sightings behind it.
+HA_BLE_STATUS: str = "HA_BLE"
+DATA_HA_BLE_SIGHTINGS: str = "ha_ble_sightings"
 # Canonical device ids whose automatic location requests are switched off (#242).
 # Manual locate requests stay allowed; the device list is still fetched per account.
 OPT_AUTOMATIC_POLLING_DISABLED: str = "automatic_polling_disabled"
@@ -699,6 +704,7 @@ OPTION_KEYS: tuple[str, ...] = (
     OPT_ACCURACY_GATE_ENABLED,
     OPT_OUTLIER_HOLD_ENABLED,
     OPT_ZONE_SNAP_ENABLED,
+    OPT_HA_BLE_LOCATION_ENABLED,
     OPT_AUTOMATIC_POLLING_DISABLED,
     OPT_AUTOMATIC_POLLING_ENABLED,
     OPT_AUTOMATIC_POLLING_CHANGED_AT,
@@ -897,6 +903,9 @@ DEFAULT_OUTLIER_HOLD_ENABLED: bool = True
 # published point, within the accuracy of the measurement; cache, fusion and the
 # checks above keep the measured position.
 DEFAULT_ZONE_SNAP_ENABLED: bool = True
+# Show a tracker at home while Home Assistant's own Bluetooth hears it. Display
+# only as well; without a Bluetooth receiver it has no effect.
+DEFAULT_HA_BLE_LOCATION_ENABLED: bool = True
 # Margin kept from the rim when a shown point is moved into its zone, in metres
 # and relative to the zone radius; the larger one applies. A calculation
 # tolerance, not a design value: the point is computed in a plane around the
@@ -938,6 +947,7 @@ DEFAULT_OPTIONS: dict[str, object] = {
     OPT_ACCURACY_GATE_ENABLED: DEFAULT_ACCURACY_GATE_ENABLED,
     OPT_OUTLIER_HOLD_ENABLED: DEFAULT_OUTLIER_HOLD_ENABLED,
     OPT_ZONE_SNAP_ENABLED: DEFAULT_ZONE_SNAP_ENABLED,
+    OPT_HA_BLE_LOCATION_ENABLED: DEFAULT_HA_BLE_LOCATION_ENABLED,
     # Writers build a new list/mapping (copy-on-write); never mutate these.
     OPT_AUTOMATIC_POLLING_DISABLED: [],
     OPT_AUTOMATIC_POLLING_CHANGED_AT: {},
@@ -1242,6 +1252,9 @@ CONFIG_FIELDS: dict[str, dict[str, object]] = {
         "type": "bool",
     },
     OPT_ZONE_SNAP_ENABLED: {
+        "type": "bool",
+    },
+    OPT_HA_BLE_LOCATION_ENABLED: {
         "type": "bool",
     },
     # OPT_IGNORED_DEVICES is intentionally omitted: it is managed by a dedicated
@@ -1674,6 +1687,7 @@ __all__ = [
     "OPT_ACCURACY_GATE_ENABLED",
     "OPT_OUTLIER_HOLD_ENABLED",
     "OPT_ZONE_SNAP_ENABLED",
+    "OPT_HA_BLE_LOCATION_ENABLED",
     "OPT_AUTOMATIC_POLLING_DISABLED",
     "OPT_AUTOMATIC_POLLING_ENABLED",
     "OPT_AUTOMATIC_POLLING_CHANGED_AT",
@@ -1688,6 +1702,7 @@ __all__ = [
     "DEFAULT_ACCURACY_GATE_ENABLED",
     "DEFAULT_OUTLIER_HOLD_ENABLED",
     "DEFAULT_ZONE_SNAP_ENABLED",
+    "DEFAULT_HA_BLE_LOCATION_ENABLED",
     "ZONE_SNAP_EDGE_TOLERANCE_M",
     "ZONE_SNAP_EDGE_TOLERANCE_REL",
     "ROUND_TRIP_TTL_S",
