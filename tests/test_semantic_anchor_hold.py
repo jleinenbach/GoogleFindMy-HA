@@ -230,6 +230,17 @@ async def test_unusable_name_is_no_place(monkeypatch, name):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("path", PATHS)
+async def test_reports_without_a_time_are_no_repeat(monkeypatch, path):
+    c, _now = setup(monkeypatch, {"Home": place(0)})
+    await feed(c, path, {**named("Home", 0), "last_seen": None})
+    fix = {**_report(0), "latitude": BASE, "accuracy": 5.0, "last_seen": None}
+    row = await feed(c, path, fix)
+    assert row["latitude"] == BASE
+    assert row["status"] == "Stationary (at Anchor)"
+
+
+@pytest.mark.asyncio
 async def test_hold_does_not_chain(monkeypatch):
     c, now = setup(monkeypatch, {"A": place(0), "B": place(15), "C": place(30)})
     for i in range(6):

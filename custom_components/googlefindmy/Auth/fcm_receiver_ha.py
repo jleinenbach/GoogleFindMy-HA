@@ -3002,7 +3002,12 @@ class FcmReceiverHA:
 
         semantic_name = coordinator_payload.get("semantic_name")
         ghf = _coordinator_google_home_filter(coordinator)
-        if semantic_name and ghf is not None:
+        mapped_place = getattr(coordinator, "mapped_place", None)
+        if (
+            semantic_name
+            and ghf is not None
+            and not (callable(mapped_place) and mapped_place(semantic_name))
+        ):
             try:
                 should_filter, replacement_attrs = ghf.should_filter_detection(
                     key[1], semantic_name

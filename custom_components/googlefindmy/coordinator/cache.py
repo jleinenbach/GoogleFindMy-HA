@@ -1462,6 +1462,27 @@ def _book_fused_report(coord: Any, device_id: str, identity: str | None) -> None
     fused[device_id] = ring[-_FUSED_REPORT_MEMORY:]
 
 
+def _same_place_for_ha(
+    hass: Any, held: tuple[float, float, float], new: tuple[float, float, float]
+) -> bool:
+    """Return True if Home Assistant finds no contradiction between two places.
+
+    Both have the same active zone, or the centre of the held one lies in the
+    zone of the new one: a room inside the home agrees with "Home", even if it has
+    a smaller zone of its own, which Home Assistant prefers since 2026.5 (before,
+    the zone with the nearest centre). Touching that zone is not enough, because
+    the radius of a place counts as tolerance and two neighbouring places touch
+    each other's zones. There the newer report wins.
+    """
+    zone = ha_zone.async_active_zone(hass, *new)
+    held_zone = ha_zone.async_active_zone(hass, *held)
+    if zone is None or held_zone is None:
+        return zone is held_zone
+    return zone.entity_id == held_zone.entity_id or bool(
+        ha_zone.in_zone(zone, held[0], held[1], 0.0)
+    )
+
+
 class CacheOperations(_MixinBase):
     """Cache operations mixin for GoogleFindMyCoordinator.
 
@@ -2218,7 +2239,7 @@ class CacheOperations(_MixinBase):
 
         # Apply semantic location mapping
         apply_mapping = getattr(self, "_apply_semantic_mapping", None)
-        if callable(apply_mapping):
+        if callable(apply_mapping) and not slot.get("_fusion_preapplied"):
             apply_mapping(slot)
 
         slot.pop("is_replayed", None)
@@ -2845,7 +2866,8 @@ class CacheOperations(_MixinBase):
         The fusion pipeline keeps semantic locations authoritative and blends
         overlapping sensor fixes to minimize jitter:
         1. Cold starts accept any payload because there is no baseline.
-        2. Trusted (semantic) updates always win immediately.
+        2. Trusted (semantic) updates win immediately, unless the held trusted
+           place is the smaller of two that overlap (``_same_place_for_ha``).
         3. When the cached location is trusted, overlapping sensor fixes snap
            back to the anchor instead of drifting.
         4. Standard sensor fixes are fused with inverse-square weighting when
@@ -2992,12 +3014,27 @@ class CacheOperations(_MixinBase):
         guard_acc = _safe_accuracy(_coerce_float_impl(guard.get("accuracy")))
         radius_sum = guard_acc + new_acc
 
-        # Incoming trusted update always wins
-        if new_data.get("location_type") == "trusted":
+        incoming_trusted = new_data.get("location_type") == "trusted"
+        existing_trusted = existing.get("location_type") == "trusted"
+        # A trusted report wins unless the centre of the held place lies inside the
+        # reported one, the held place is no larger and still one of the user's
+        # places, and Home Assistant finds no contradiction between them. It stays
+        # then: the larger name does not say that the tracker left the smaller one.
+        if incoming_trusted and not (
+            existing_trusted
+            and self.is_mapped_circle(existing_lat, existing_lon, existing_acc)
+            and existing_acc <= new_acc
+            and dist <= new_acc
+            and _same_place_for_ha(
+                self.hass,
+                (existing_lat, existing_lon, existing_acc),
+                (new_lat, new_lon, new_acc),
+            )
+        ):
             return True
 
         # Existing trusted anchor: snap back if overlapping
-        if existing.get("location_type") == "trusted":
+        if existing_trusted:
             if dist <= radius_sum:
                 new_data["latitude"] = existing_lat
                 new_data["longitude"] = existing_lon
@@ -3006,7 +3043,14 @@ class CacheOperations(_MixinBase):
                 if existing.get("altitude") is not None:
                     new_data["altitude"] = existing["altitude"]
                 new_data["location_type"] = "trusted"
-                new_data["status"] = "Stationary (at Anchor)"
+                # A repeat brings no new fix, so it keeps the row's status too.
+                seen = _normalize_epoch_seconds(new_data.get("last_seen"))
+                repeated = seen is not None and seen == _normalize_epoch_seconds(
+                    existing.get("last_seen")
+                )
+                new_data["status"] = (
+                    existing.get("status") if repeated else "Stationary (at Anchor)"
+                )
                 return True
             # Non-overlapping against a trusted anchor: the accuracy gate applies
             # here too (#216). The placement rationale F3 below, which keeps the

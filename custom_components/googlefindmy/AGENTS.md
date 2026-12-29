@@ -377,12 +377,12 @@ that has not been fetched yet.
 
 The release condition is the age of the *row*, not of the *measurement*, and two existing paths refresh that age while reusing the
 previous coordinates: the semantic-only preserve above, and the trusted-anchor snap-back (`status = "Stationary (at Anchor)"`,
-which only happens on an overlap). While either keeps firing, the gate keeps rejecting. That is intended rather than the
+which only happens on an overlap, or when a trusted report around the held place leaves it standing, see "Overlapping places" below). While either keeps firing, the gate keeps rejecting. That is intended rather than the
 predecessor's failure mode: in both cases the cached position is a trusted or genuinely measured one that the integration has
 decided to hold, so a fix an order of magnitude coarser must not displace it. The predecessor (`min_accuracy_threshold`, removed
 upstream in September 2025) froze trackers for the opposite reason - it discarded on the incoming radius alone, with no cached
-reference at all. Both refresh paths stop as soon as the device really leaves, because neither fires without an overlap; the
-anchor then ages out and the coarse fix wins.
+reference at all. Both refresh paths stop as soon as a fix or a place clear of the anchor arrives, because neither fires without an overlap; the
+anchor then ages out and the coarse fix wins. Reports of a larger place around the anchor alone keep it.
 That sentence describes a row without a reference fix. After an overlap fusion the gate reads the reference fix instead (FUSION-INV-15): its radius is unaged, and it stops applying
 once the measurement itself is older than `stale_threshold` or the row lies more than `FUSION_REFERENCE_RELEASE_K` of its radii plus `FUSION_MAX_SHIFT_M` away (FUSION-INV-17);
 it applies again once the row returns within that distance, and a chain of fusions no longer keeps an old fix alive past `stale_threshold`.
@@ -541,6 +541,18 @@ owner as well. The poll clears `_device_caps[device_id]["ownership"]` of every d
 says, so an old owner cannot stay behind, not even for a device the list no longer names (`test_an_accepted_empty_list_clears_it`,
 `test_a_device_missing_from_the_list_has_none`); a deferred empty list counts as the previous list. Keep it out of `_METADATA_KEYS`
 and `_PERSISTED_METADATA_KEYS`: both restore an old value when a new one is missing (`test_ownership_is_not_preserved_metadata`).
+
+**Overlapping places.** Google may report two mapped names for one spot in turn. In `_fuse_and_gate` a trusted report replaces the
+row, except where the held trusted place is no larger, its centre lies in the reported circle and Home Assistant finds no
+contradiction: both have the same active zone (or none), or the held centre lies in the zone of the reported place
+(`_same_place_for_ha`). The held place then stays, because the larger name does not say that the tracker left the smaller place,
+while name and time follow the report. This holds even if the room has a zone of its own: Home Assistant prefers the smallest zone
+since 2026.5, before that the one with the nearest centre. Only a measured fix clear of the place or another place ends the hold. A contradiction, such as a garage outside the home zone or a barn with a zone of its own next door, lets the newer report
+win (`tests/test_semantic_anchor_hold.py::test_smallest_place_stays_unless_the_zones_disagree`,
+`test_places_with_a_zone_each_follow_the_report`). A place the user has changed since is not held (`is_mapped_circle`).
+A report is mapped once: a second pass would undo the hold (`test_place_is_mapped_once_per_report`). The Google Home filter leaves
+a mapped name alone on every path; the push path asks `mapped_place` because it runs before the mapping
+(`test_push_filter_leaves_a_mapped_place_alone`).
 
 **Zone snapping.** `zone_snap.py` moves the *published* point of a tracker into its active zone when Home Assistant assigns it to a
 zone by tolerance while the point lies in no circle of a zone that is not passive. It is display only: `_zone_snapped_position` in
