@@ -23,12 +23,16 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any, cast
 
 from aiohttp import ClientConnectionError, ClientError
-from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
+from homeassistant.exceptions import (
+    ConfigEntryAuthFailed,
+    HomeAssistantError,
+    ServiceValidationError,
+)
 
 from .._reauth_reason import ReauthReasonCode
 from ..Auth.log_safety import describe_exception, exception_origin
 from ..const import (
-    LOCATE_BUTTON_MIN_AFTER_SEND_S,
+    DOMAIN,
     STOP_SOUND_DELAY_AFTER_RING_START_S,
     STOP_SOUND_RING_START_WAIT_MAX_S,
     TRACKER_POLL_INTERVAL_MIN_S,
@@ -324,6 +328,15 @@ class LocateOperations(_MixinBase):
         """Return the least time between two requests for one tracker, seconds."""
         return max(TRACKER_POLL_INTERVAL_MIN_S, int(self.min_poll_interval))
 
+    def _floor_ends_at(self, device_id: str) -> float | None:
+        """Return when the floor after the last POST of ``device_id`` ends."""
+        stamp = finite_or_none(
+            (getattr(self, "_locate_requested_mono", None) or {}).get(device_id)
+        )
+        # Same sum as the due time (``eligible_at``), so a tracker the
+        # schedule calls due is never refused here by a rounding difference.
+        return None if stamp is None else stamp + self.tracker_request_floor_s()
+
     def _floor_blocks(self, device_id: str) -> bool:
         """Return True while the last request of ``device_id`` is within the floor.
 
@@ -331,72 +344,22 @@ class LocateOperations(_MixinBase):
         brought a location; an attempt that stopped before its POST left no
         stamp and blocks nothing.
         """
-        stamp = finite_or_none(
-            (getattr(self, "_locate_requested_mono", None) or {}).get(device_id)
-        )
-        if stamp is None:
-            return False
-        # Same sum as the due time (``eligible_at``), so a tracker the
-        # schedule calls due is never refused here by a rounding difference.
-        return time.monotonic() < stamp + self.tracker_request_floor_s()
-
-    def _last_seen_mono(self, device_id: str) -> float | None:
-        """Return ``last_seen`` of the current location on the monotonic clock.
-
-        Never later than now; ``None`` without a usable ``last_seen``.
-        """
-        row = (getattr(self, "_device_location_data", None) or {}).get(device_id)
-        seen = finite_or_none(row.get("last_seen")) if isinstance(row, dict) else None
-        if seen is None:
-            return None
-        now_mono = time.monotonic()
-        return min(now_mono, now_mono - (time.time() - seen))
-
-    def _locate_release_at(self, device_id: str) -> float | None:
-        """Return when the locate button of ``device_id`` is free again, or ``None``.
-
-        On the phone route and without a usable ``last_seen`` that is the
-        floor after the last POST. On the tracker route the button is free
-        once the floor has passed since that report, at the earliest
-        ``LOCATE_BUTTON_MIN_AFTER_SEND_S`` after the POST and never later
-        than the floor after it: a request whose report was old may be
-        repeated sooner by hand.
-        """
-        stamp = finite_or_none(
-            (getattr(self, "_locate_requested_mono", None) or {}).get(device_id)
-        )
-        if stamp is None:
-            return None
-        floor = float(self.tracker_request_floor_s())
-        if self.is_on_phone_route(device_id):
-            return stamp + floor
-        seen = self._last_seen_mono(device_id)
-        if seen is None:
-            return stamp + floor
-        return min(
-            stamp + floor, max(stamp + LOCATE_BUTTON_MIN_AFTER_SEND_S, seen + floor)
-        )
-
-    def _press_blocks(self, device_id: str) -> bool:
-        """Return True while a press of the locate button must not send."""
-        release_at = self._locate_release_at(device_id)
-        return release_at is not None and time.monotonic() < release_at
+        ends_at = self._floor_ends_at(device_id)
+        return ends_at is not None and time.monotonic() < ends_at
 
     def _can_send_locate(self, device_id: str, *, press: bool = False) -> bool:
         """Return True if a manual locate of ``device_id`` may send now.
 
-        Checks the ignore list, a locate in flight and the floor (for a press
-        of the button: the release time of ``_locate_release_at``). The device
-        lock is not checked here: ``async_locate_device`` holds it while it
-        asks.
+        Checks the ignore list, a locate in flight and, unless a user pressed
+        the button, the floor. The device lock is not checked here:
+        ``async_locate_device`` holds it while it asks.
         """
         if self.is_ignored(device_id):
             return False
         if device_id in self._locate_inflight:
             return False
-        if press:
-            return not self._press_blocks(device_id)
-        return not self._floor_blocks(device_id)
+        # A press by a user always sends; requests without a user keep the floor.
+        return press or not self._floor_blocks(device_id)
 
     def can_request_location(self, device_id: str) -> bool:
         """Return True if a manual 'Locate now' request is currently allowed.
@@ -411,17 +374,6 @@ class LocateOperations(_MixinBase):
         """
         return not self._get_device_lock(device_id).locked() and self._can_send_locate(
             device_id
-        )
-
-    def can_press_locate(self, device_id: str) -> bool:
-        """Return True if the locate button of ``device_id`` may be pressed now.
-
-        Like ``can_request_location``, but on the tracker route the floor is
-        replaced by the release time of ``_locate_release_at``. A press is
-        only treated as such when it carries a user (``services.py``).
-        """
-        return not self._get_device_lock(device_id).locked() and self._can_send_locate(
-            device_id, press=True
         )
 
     def _reanchor_on_manual_locate(self, device_id: str) -> None:
@@ -441,6 +393,36 @@ class LocateOperations(_MixinBase):
         self._persist_poll_anchors()
         self._async_rearm_poll_wake()
 
+    def raise_if_locate_refused(self, device_id: str, *, press: bool) -> None:
+        """Raise a translated error when a manual locate would be refused now.
+
+        Mirrors the checks ``async_locate_device`` makes under the device
+        lock, so a caller that cannot await the result (the locate button) can
+        show the reason. The check under the lock stays authoritative.
+        """
+        if self.is_ignored(device_id):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="locate_device_ignored"
+            )
+        if (
+            self._get_device_lock(device_id).locked()
+            or device_id in self._locate_inflight
+        ):
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="locate_in_progress"
+            )
+        ends_at = None if press else self._floor_ends_at(device_id)
+        if ends_at is not None and (remaining := ends_at - time.monotonic()) > 0:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="locate_within_floor",
+                translation_placeholders={"seconds": str(math.ceil(remaining))},
+            )
+        if not self._api_push_ready() and time.monotonic() < self._push_cooldown_until:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="locate_push_recovering"
+            )
+
     # ---------------------------- Passthrough API ---------------------------
     async def async_locate_device(
         self, device_id: str, *, button_press: bool = False
@@ -451,7 +433,7 @@ class LocateOperations(_MixinBase):
           - Reject at once, without waiting, while a request for this tracker
             runs (its device lock is held); no path waits for the lock.
           - Under the lock reject if `_can_send_locate()` is False (floor after
-            the last POST, for a button press the release time).
+            the last POST; a press by a user skips the floor).
           - Mark the request as in-flight and notify listeners via
             `async_update_listeners()`, which does not move the refresh tick.
           - After releasing the lock notify listeners again and arm the
@@ -460,7 +442,7 @@ class LocateOperations(_MixinBase):
         Args:
             device_id: The canonical ID of the device.
             button_press: The locate button was pressed by a user
-                (`services.py`); the release time replaces the floor.
+                (`services.py`); the press skips the floor.
 
         Returns:
             A dictionary containing the location data. It is empty on gating,
@@ -522,7 +504,7 @@ class LocateOperations(_MixinBase):
                         name,
                     )
 
-                # Enter in-flight; the button greys out without moving the tick.
+                # Enter in-flight; notify listeners without moving the tick.
                 self._locate_inflight.add(device_id)
                 self.async_update_listeners()
 
@@ -1118,8 +1100,8 @@ class LocateOperations(_MixinBase):
                     self._locate_inflight.discard(device_id)
         finally:
             self.async_update_listeners()
-            # After releasing the device lock: the button reads a free lock,
-            # and the wake-up time counts this tracker again.
+            # After releasing the device lock: the wake-up time counts this
+            # tracker again.
             self._async_rearm_poll_wake()
 
     def _warn_locate_refused(self, device_id: str, name: str) -> None:

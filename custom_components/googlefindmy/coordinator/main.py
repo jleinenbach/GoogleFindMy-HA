@@ -983,8 +983,6 @@ class GoogleFindMyCoordinator(
         # the last tick found pollable and the remover of the pending timer.
         self._poll_candidates: list[dict[str, Any]] = []
         self._poll_wake_cancel: Callable[[], None] | None = None
-        # Release timer of the locate button per tracker (``polling.py``).
-        self._button_release_cancel: dict[str, Callable[[], None]] = {}
         # Per-device interval history for predictive polling
         self._device_interval_history: dict[str, list[float]] = {}
 
@@ -1402,16 +1400,6 @@ class GoogleFindMyCoordinator(
                 await poll_task
             except (asyncio.CancelledError, Exception):
                 pass
-        release_handles = getattr(self, "_button_release_cancel", None) or {}
-        for remove_release in list(release_handles.values()):
-            try:
-                remove_release()
-            except Exception as err:  # noqa: BLE001 - a stale remover must not raise here
-                _LOGGER.debug(
-                    "Ignoring a failed button release remover at shutdown: %s",
-                    describe_exception(err),
-                )
-        release_handles.clear()
         for attr in (
             "_short_retry_cancel",
             "_poll_wake_cancel",
