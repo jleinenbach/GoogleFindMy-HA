@@ -53,13 +53,16 @@ from .._reauth_reason import ReauthReasonCode
 from ..Auth.fcm_receiver_ha import CRASH_LOOP_FATAL_PREFIX
 from ..Auth.log_safety import describe_exception
 from ..const import (
+    DATA_PHONE_ONLY_ACCOUNT,
     DEVICE_LIST_POLL_INTERVAL,
     DOMAIN,
     ISSUE_OWNER_KEY_VERSION_LOGIN_KEY,
     ISSUE_OWNER_KEY_VERSION_REPORT_KEY,
     ISSUE_OWNER_KEY_VERSION_VAULT_KEY,
+    ISSUE_SHARED_KEY_MISSING_TRACKER,
     POLL_DEVICE_OUTER_TIMEOUT_S,
     owner_key_version_issue_id,
+    shared_key_missing_issue_id,
     sound_buttons_removed_signal,
 )
 from ..ha_typing import callback
@@ -243,6 +246,106 @@ class _LatestPollVerdicts(NamedTuple):
     rejected: int
     not_accepted: int
     decrypted: bool
+
+
+def _entry_is_phone_only_confirmed(config_entry: Any) -> bool:
+    """Return True when ``config_entry`` was set up as phones-only."""
+
+    data = getattr(config_entry, "data", None) if config_entry is not None else None
+    return bool(isinstance(data, Mapping) and data.get(DATA_PHONE_ONLY_ACCOUNT) is True)
+
+
+def _phone_only_issue_scope(coordinator: Any) -> str | None:
+    """Return the entry id that scopes the shared-key-missing issue, if any."""
+
+    entry = getattr(coordinator, "config_entry", None)
+    entry_id = getattr(entry, "entry_id", None) if entry is not None else None
+    return entry_id if isinstance(entry_id, str) and entry_id else None
+
+
+def _create_shared_key_missing_issue(coordinator: Any) -> None:
+    """Raise the Repairs issue for a tracker on a phones-only account.
+
+    A tracker needs the ``shared_key`` the confirmed phone-only entry does not
+    have. The issue tells the user to run the login tool again and import the
+    new ``secrets.json``. One issue per entry; best effort. Module-level so the
+    shared ``note_decrypt_failure`` entry point works on coordinators that only
+    mix in the locate operations (manual locate).
+    """
+
+    scope = _phone_only_issue_scope(coordinator)
+    hass = getattr(coordinator, "hass", None)
+    if scope is None or hass is None:
+        return
+    try:
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            shared_key_missing_issue_id(scope),
+            is_fixable=False,
+            is_persistent=False,
+            severity=ir.IssueSeverity.ERROR,
+            translation_key=ISSUE_SHARED_KEY_MISSING_TRACKER,
+        )
+    except Exception as err:  # noqa: BLE001 - Repairs is best effort
+        _LOGGER.debug(
+            "Failed to create shared-key-missing Repairs issue: %s",
+            type(err).__name__,
+        )
+
+
+def _delete_shared_key_missing_issue(coordinator: Any) -> None:
+    """Delete the shared-key-missing Repairs issue, if one is scoped."""
+
+    scope = _phone_only_issue_scope(coordinator)
+    hass = getattr(coordinator, "hass", None)
+    if scope is None or hass is None:
+        return
+    try:
+        ir.async_delete_issue(hass, DOMAIN, shared_key_missing_issue_id(scope))
+    except Exception as err:  # noqa: BLE001 - Repairs is best effort
+        _LOGGER.debug(
+            "Failed to delete shared-key-missing Repairs issue: %s",
+            type(err).__name__,
+        )
+
+
+def _missing_tracker_ids(coordinator: Any) -> set[str]:
+    """Return the live set of tracker ids known to need the shared_key."""
+
+    ids = getattr(coordinator, "_shared_key_missing_tracker_ids", None)
+    if not isinstance(ids, set):
+        ids = set()
+        setattr(coordinator, "_shared_key_missing_tracker_ids", ids)
+    return ids
+
+
+def _clear_shared_key_missing_state(coordinator: Any) -> None:
+    """Delete the issue and reset its per-tracker bookkeeping and warning."""
+
+    _delete_shared_key_missing_issue(coordinator)
+    _missing_tracker_ids(coordinator).clear()
+    setattr(coordinator, "_shared_key_missing_warned", False)
+
+
+def _forget_shared_key_missing_tracker(coordinator: Any, device_id: str) -> None:
+    """Drop a removed tracker; delete the issue when no tracker still needs it."""
+
+    ids = _missing_tracker_ids(coordinator)
+    ids.discard(device_id)
+    if not ids:
+        _clear_shared_key_missing_state(coordinator)
+
+
+def _retain_shared_key_missing_trackers(
+    coordinator: Any, fresh_list_ids: set[str]
+) -> None:
+    """Keep only trackers still listed; delete the issue when none remain."""
+
+    ids = _missing_tracker_ids(coordinator)
+    ids.intersection_update(fresh_list_ids)
+    if not ids:
+        _clear_shared_key_missing_state(coordinator)
 
 
 class PollingOperations(_MixinBase):
@@ -486,8 +589,23 @@ class PollingOperations(_MixinBase):
         """Return the last recorded poll result ("success"/"failed")."""
         return self._last_poll_result
 
+    def _is_phone_only_confirmed(self) -> bool:
+        """Return True when the bound entry was set up as phones-only."""
+
+        return _entry_is_phone_only_confirmed(getattr(self, "config_entry", None))
+
+    def _delete_shared_key_missing_issue(self) -> None:
+        """Delete the shared-key-missing issue and reset its tracker state."""
+
+        _clear_shared_key_missing_state(self)
+
     def note_decrypt_failure(
-        self, *, stale: bool, error: Exception, device: str | None = None
+        self,
+        *,
+        stale: bool,
+        error: Exception,
+        device: str | None = None,
+        device_id: str | None = None,
     ) -> bool:
         """Record a location-decryption failure and decide whether to escalate.
 
@@ -557,6 +675,31 @@ class PollingOperations(_MixinBase):
             )
             return False
 
+        if _entry_is_phone_only_confirmed(
+            getattr(self, "config_entry", None)
+        ) and isinstance(error, SharedKeyMissingError):
+            # Confirmed phone-only account: a tracker without a shared_key is a
+            # per-tracker condition. Do not touch the account-wide counter or
+            # diagnostic status and never escalate to account-wide reauth; raise
+            # the Repairs issue that tells the user how to add the key later.
+            tracker_key = device_id or device
+            if isinstance(tracker_key, str) and tracker_key:
+                _missing_tracker_ids(self).add(tracker_key)
+            _create_shared_key_missing_issue(self)
+            if not getattr(self, "_shared_key_missing_warned", False):
+                _LOGGER.warning(
+                    "A tracker on this phones-only account needs a shared_key; "
+                    "run the login tool again and import the new secrets.json. "
+                    "Other devices are unaffected."
+                )
+                setattr(self, "_shared_key_missing_warned", True)
+            else:
+                _LOGGER.debug(
+                    "A tracker is still missing a shared_key on this phones-only "
+                    "account."
+                )
+            return False
+
         # Account-wide shared-key failure: map the concrete error to the
         # diagnostic state from the SAME signal that drives the escalation below
         # (D6, single source -- no second, divergent state for the sensor).
@@ -613,51 +756,75 @@ class PollingOperations(_MixinBase):
         return True
 
     @staticmethod
-    def _is_device_local_decrypt_failure(error: DecryptionError | None) -> bool:
-        """True ONLY for the one provably device-local class: own reports all rejected.
+    def _is_device_local_decrypt_failure(
+        error: DecryptionError | None, *, phone_only_account: bool = False
+    ) -> bool:
+        """True for a failure that is local to one device, not the account.
 
-        Fail-SAFE discriminator: a sibling decrypting proves the account keys are
-        healthy, so a device whose OWN server reports all fail authentication
-        (``OwnReportIdentityMismatchError`` -- cause not measured; unconfirmed
-        examples are a phone powered off for days or a re-paired device) is
-        device-local.
+        Device-local classes:
+
+        * ``OwnReportIdentityMismatchError`` -- own reports all rejected; a
+          sibling decrypting proves the account keys are healthy (cause not
+          measured; unconfirmed examples are a phone powered off for days or a
+          re-paired device).
+        * ``SharedKeyMissingError`` on a confirmed phone-only entry. Such an
+          entry intentionally has no ``shared_key``: phones decrypt without it,
+          and only a tracker needs one. That tracker must not fail the whole poll
+          cycle or trigger account-wide reauth; it raises a Repairs issue instead
+          (:meth:`note_decrypt_failure`).
 
         EVERY other ``DecryptionError`` defaults to the account-wide reauth path:
-        the explicit shared-key subclasses (``SharedKeyMissingError`` /
-        ``SharedKeyMismatchError``) AND a plain ``DecryptionError`` from the
-        identity-key derivation path ("Identity key decryption failed.") -- the
-        owner/shared key feeding that derivation is account-wide, and a sibling
-        decrypting from cached owner/EIK material cannot refute it. Defaulting an
-        unrecognised failure to "account-wide / escalate" rather than "device-local
-        / suppress" means a NEW raise-site fails safe instead of stranding a broken
-        device without a reauth prompt (the Codex finding class). Single
-        discriminator for both the cycle-error capture priority and the escalation
-        gate so the two cannot drift apart.
+        the other shared-key subclasses (``SharedKeyMismatchError`` -- a wrong
+        key is an account credential defect) AND a plain ``DecryptionError`` from
+        the identity-key derivation path ("Identity key decryption failed.") --
+        the owner/shared key feeding that derivation is account-wide, and a
+        sibling decrypting from cached owner/EIK material cannot refute it.
+        Defaulting an unrecognised failure to "account-wide / escalate" rather
+        than "device-local / suppress" means a NEW raise-site fails safe instead
+        of stranding a broken device without a reauth prompt (the Codex finding
+        class). Single discriminator for both the cycle-error capture priority
+        and the escalation gate so the two cannot drift apart.
         """
-        return isinstance(error, OwnReportIdentityMismatchError)
+        if isinstance(error, OwnReportIdentityMismatchError):
+            return True
+        return bool(phone_only_account and isinstance(error, SharedKeyMissingError))
+
+    def _is_phone_only_tracker_key_missing(self, error: DecryptionError | None) -> bool:
+        """Return True for a tracker lacking the key on a phones-only entry."""
+
+        return bool(
+            error is not None
+            and self._is_phone_only_confirmed()
+            and isinstance(error, SharedKeyMissingError)
+        )
 
     @classmethod
     def _prefer_account_wide_decrypt_error(
         cls,
         current: DecryptionError | None,
         candidate: DecryptionError,
+        *,
+        phone_only_account: bool = False,
     ) -> DecryptionError:
         """Pick the cycle's representative decrypt error, account-wide first.
 
-        A single cycle can mix a device-local own-report failure (a phone powered
-        off for days) with an account-wide failure on another device (a shared-key
-        subclass, or a plain identity-key derivation failure). The verdict
-        downgrades only the device-local case on sibling success, so the
-        representative error must be the account-wide one whenever present.
-        Otherwise an earlier-polled offline device would mask a genuine account-wide
-        failure and suppress the reauth the user actually needs. Keeps the first
-        error of equal severity (stable, order-independent for same-class errors).
+        A single cycle can mix a device-local failure (a phone powered off for
+        days, or a tracker without the key on a phones-only entry) with an
+        account-wide failure on another device (a shared-key mismatch, or a plain
+        identity-key derivation failure). The verdict downgrades only the
+        device-local case on sibling success, so the representative error must be
+        the account-wide one whenever present. Otherwise an earlier-polled offline
+        device would mask a genuine account-wide failure and suppress the reauth
+        the user actually needs. Keeps the first error of equal severity (stable,
+        order-independent for same-class errors).
         """
         if current is None:
             return candidate
         if cls._is_device_local_decrypt_failure(
-            current
-        ) and not cls._is_device_local_decrypt_failure(candidate):
+            current, phone_only_account=phone_only_account
+        ) and not cls._is_device_local_decrypt_failure(
+            candidate, phone_only_account=phone_only_account
+        ):
             return candidate
         return current
 
@@ -704,11 +871,18 @@ class PollingOperations(_MixinBase):
             # An owner-key version gap (issue #246) is per tracker and may be
             # permanent; a reauth cannot be proven to fix it. Never account-wide.
             return False
+        phone_only_account = self._is_phone_only_confirmed()
+        if self._is_phone_only_tracker_key_missing(cycle_decrypt_error):
+            # On a confirmed phones-only entry a tracker lacking the shared_key
+            # is per-tracker even when no sibling decrypted this cycle.
+            return False
         if not (cycle_had_successful_decrypt or sibling_decrypted):
             return True
-        return not self._is_device_local_decrypt_failure(cycle_decrypt_error)
+        return not self._is_device_local_decrypt_failure(
+            cycle_decrypt_error, phone_only_account=phone_only_account
+        )
 
-    def _resolve_cycle_decrypt_outcome(
+    def _resolve_cycle_decrypt_outcome(  # noqa: PLR0913 - keyword-only cycle flags
         self,
         *,
         cycle_decrypt_error: DecryptionError | None,
@@ -716,6 +890,7 @@ class PollingOperations(_MixinBase):
         cycle_had_stale_key: bool,
         cycle_had_owner_key_version_gap: bool = False,
         sibling_decrypted: bool = False,
+        cycle_decrypt_device_id: str | None = None,
     ) -> bool:
         """Resolve a poll cycle's decrypt verdict and return whether to escalate.
 
@@ -768,16 +943,28 @@ class PollingOperations(_MixinBase):
         # Either a clean cycle, or a per-device decrypt failure that a sibling
         # success refutes as account-wide. Never escalate to reauth from here.
         if cycle_decrypt_error is not None:
-            # A sibling proved the shared key works (guard above), in this cycle
-            # or at its latest request, so this failure is device-local. Log it
-            # as a warning -- the account-wide escalation ERROR is reserved for the
-            # genuinely account-wide path -- and leave the reauth budget untouched.
-            _LOGGER.warning(
-                "Location decryption failed for a device while another device "
-                "decrypted successfully; the account shared key is "
-                "healthy, so no re-authentication is required. Details: %s",
-                cycle_decrypt_error,
-            )
+            if self._is_phone_only_tracker_key_missing(cycle_decrypt_error):
+                # Per-tracker missing key on a confirmed phones-only entry: route
+                # through the shared entry point so the Repairs issue is raised
+                # and logged, without touching the account-wide budget.
+                self.note_decrypt_failure(
+                    stale=False,
+                    error=cycle_decrypt_error,
+                    device=None,
+                    device_id=cycle_decrypt_device_id,
+                )
+            else:
+                # A sibling proved the shared key works (guard above), in this
+                # cycle or at its latest request, so this failure is device-local.
+                # Log it as a warning -- the account-wide escalation ERROR is
+                # reserved for the genuinely account-wide path -- and leave the
+                # reauth budget untouched.
+                _LOGGER.warning(
+                    "Location decryption failed for a device while another device "
+                    "decrypted successfully; the account shared key is "
+                    "healthy, so no re-authentication is required. Details: %s",
+                    cycle_decrypt_error,
+                )
         # The status names an open gap that this cycle may not have asked about: a
         # poll often skips the tracker behind it. Any other status is refuted by
         # the success as before, even while a gap is open.
@@ -805,6 +992,13 @@ class PollingOperations(_MixinBase):
             # account-wide shared key works, via the shared success entry point so
             # the poll path and the FCM background-push decode cannot drift apart.
             self.note_decrypt_success()
+            if not self._is_phone_only_tracker_key_missing(cycle_decrypt_error):
+                # A key imported later (or a working decrypt) resolves the
+                # missing-key issue. Keep it while a phone-only entry still has a
+                # tracker complaining about the missing key (phone successes do
+                # not prove the tracker is fixed).
+                if not self._is_phone_only_confirmed():
+                    self._delete_shared_key_missing_issue()
         return False
 
     def _finalize_cycle_decrypt_state(  # noqa: PLR0913 - keyword-only cycle flags
@@ -817,6 +1011,7 @@ class PollingOperations(_MixinBase):
         last_exception: Exception | None,
         cycle_had_owner_key_version_gap: bool = False,
         sibling_decrypted: bool = False,
+        cycle_decrypt_device_id: str | None = None,
     ) -> tuple[bool, Exception | None, ConfigEntryAuthFailed | None]:
         """Apply the cycle's decrypt verdict and reconcile the cycle-failure state.
 
@@ -844,6 +1039,7 @@ class PollingOperations(_MixinBase):
             cycle_had_stale_key=cycle_had_stale_key,
             cycle_had_owner_key_version_gap=cycle_had_owner_key_version_gap,
             sibling_decrypted=sibling_decrypted,
+            cycle_decrypt_device_id=cycle_decrypt_device_id,
         ):
             reauth_exc = ConfigEntryAuthFailed(
                 "Location decryption keeps failing: the shared key "
@@ -940,6 +1136,8 @@ class PollingOperations(_MixinBase):
             # Move status and error class together: they are one sensor surface.
             self._set_crypto_status(CryptoStatus.OK)
             self._last_decrypt_error = None
+        if not self._is_phone_only_confirmed():
+            self._delete_shared_key_missing_issue()
         self._delete_resolved_owner_key_version_issues()
         scope = self._owner_key_version_scope()
         if (
@@ -1035,6 +1233,7 @@ class PollingOperations(_MixinBase):
         if scope is not None:
             forget_owner_key_version_gaps(scope, device_id)
             self._delete_resolved_owner_key_version_issues()
+        _forget_shared_key_missing_tracker(self, device_id)
 
     def _retain_owner_key_version_gaps(self, fresh_list_ids: set[str]) -> None:
         """Drop the version gaps of trackers a complete, fresh list no longer has."""
@@ -1042,6 +1241,7 @@ class PollingOperations(_MixinBase):
         if scope is not None:
             retain_owner_key_version_gaps(scope, fresh_list_ids)
             self._delete_resolved_owner_key_version_issues()
+        _retain_shared_key_missing_trackers(self, fresh_list_ids)
 
     def _is_on_hass_loop(self) -> bool:
         """Return True if currently executing on the HA event loop thread."""
@@ -2103,8 +2303,9 @@ class PollingOperations(_MixinBase):
         # All six poll-cycle reauth sites (including the 2074 pre-converted
         # ConfigEntryAuthFailed catch) funnel through here, so record exactly
         # once. The reason code rides on the exception attribute when present.
+        reauth_code = getattr(reauth_exc, "reauth_code", ReauthReasonCode.UNKNOWN)
         self.record_reauth_reason(
-            getattr(reauth_exc, "reauth_code", ReauthReasonCode.UNKNOWN),
+            reauth_code,
             origin="polling.py:_request_poll_reauth",
         )
         entry = getattr(self, "config_entry", None)
@@ -2115,8 +2316,18 @@ class PollingOperations(_MixinBase):
             # ``ConfigEntry.async_start_reauth`` is a synchronous @callback that
             # returns None and schedules the flow itself; awaiting it would raise
             # TypeError. Call it without await (mirrors locate.py and
-            # fcm_receiver_ha.py).
-            entry.async_start_reauth(self.hass)
+            # fcm_receiver_ha.py). The reason rides in the flow context only for
+            # a shared-key decrypt failure, so reauth then requires a bundle with
+            # a usable shared_key (no reauth loop).
+            if str(reauth_code) == str(ReauthReasonCode.DECRYPT_STALE_KEY):
+                entry.async_start_reauth(
+                    self.hass,
+                    context={
+                        "reauth_code": str(ReauthReasonCode.DECRYPT_STALE_KEY),
+                    },
+                )
+            else:
+                entry.async_start_reauth(self.hass)
             _LOGGER.warning("Poll cycle triggered re-authentication: %s", reauth_exc)
         except Exception as reauth_err:  # pragma: no cover - defensive
             _LOGGER.debug("Failed to start reauth flow from poll cycle: %s", reauth_err)
@@ -2753,6 +2964,9 @@ class PollingOperations(_MixinBase):
                 if _cycle_entry is not None:
                     begin_owner_key_poll_cycle(_cycle_entry.entry_id)
                 cycle_decrypt_error: DecryptionError | None = None
+                # Device id of the representative decrypt error, used to track
+                # which tracker needs a shared_key on a phones-only account.
+                cycle_decrypt_device_id: str | None = None
                 # True if any device hit a per-tracker StaleOwnerKeyError this
                 # cycle. Such cycles must NOT be reported as crypto OK even when
                 # the account-wide key is healthy, so the diagnostic sensor does
@@ -3811,11 +4025,29 @@ class PollingOperations(_MixinBase):
                                 # consecutive-cycle budget that gives the in-decrypt self-heal
                                 # time to recover.
                                 self._consecutive_timeouts = 0
-                                cycle_decrypt_error = (
+                                if (
+                                    self._is_phone_only_confirmed()
+                                    and isinstance(dec_err, SharedKeyMissingError)
+                                    and isinstance(dev_id, str)
+                                    and dev_id
+                                ):
+                                    # Track every tracker that lacks the key, not
+                                    # only the cycle's representative error, so
+                                    # removing one keep the issue while another
+                                    # still needs the key.
+                                    _missing_tracker_ids(self).add(dev_id)
+                                preferred_decrypt_error = (
                                     self._prefer_account_wide_decrypt_error(
-                                        cycle_decrypt_error, dec_err
+                                        cycle_decrypt_error,
+                                        dec_err,
+                                        phone_only_account=(
+                                            self._is_phone_only_confirmed()
+                                        ),
                                     )
                                 )
+                                if preferred_decrypt_error is dec_err:
+                                    cycle_decrypt_device_id = dev_id
+                                cycle_decrypt_error = preferred_decrypt_error
                                 continue
                             except LocationRequestNotAcceptedError as not_accepted_err:
                                 # The request never got past this integration's accept point, so
@@ -4244,6 +4476,7 @@ class PollingOperations(_MixinBase):
                         cycle_had_owner_key_version_gap=(
                             cycle_had_owner_key_version_gap
                         ),
+                        cycle_decrypt_device_id=cycle_decrypt_device_id,
                     )
                 )
                 if reauth_exc is not None:

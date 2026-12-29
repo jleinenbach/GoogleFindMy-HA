@@ -432,7 +432,8 @@ async def test_poll_cycle_escalates_persistent_decrypt_failure_to_reauth() -> No
     coordinator.config_entry.async_start_reauth = MagicMock()
     await coordinator._async_start_poll_cycle([{"id": "dev-1", "name": "Hub"}])
     coordinator.config_entry.async_start_reauth.assert_called_once_with(
-        coordinator.hass
+        coordinator.hass,
+        context={"reauth_code": str(ReauthReasonCode.DECRYPT_STALE_KEY)},
     )
     assert any(kw.get("failed") for kw in auth_calls)
 
@@ -755,7 +756,8 @@ async def test_poll_cycle_partial_decrypt_failure_still_escalates() -> None:
     coordinator.config_entry.async_start_reauth = MagicMock()
     await coordinator._async_start_poll_cycle(devices)
     coordinator.config_entry.async_start_reauth.assert_called_once_with(
-        coordinator.hass
+        coordinator.hass,
+        context={"reauth_code": str(ReauthReasonCode.DECRYPT_STALE_KEY)},
     )
     assert any(kw.get("failed") for kw in auth_calls)
 
@@ -797,7 +799,8 @@ async def test_poll_cycle_counts_multi_device_decrypt_failure_once() -> None:
     coordinator.config_entry.async_start_reauth = MagicMock()
     await coordinator._async_start_poll_cycle(devices)
     coordinator.config_entry.async_start_reauth.assert_called_once_with(
-        coordinator.hass
+        coordinator.hass,
+        context={"reauth_code": str(ReauthReasonCode.DECRYPT_STALE_KEY)},
     )
     assert any(kw.get("failed") for kw in auth_calls)
 
@@ -1508,7 +1511,8 @@ async def test_manual_locate_stale_shared_key_tags_reauth_code() -> None:
         await coordinator.async_locate_device("device-1")
 
     coordinator.config_entry.async_start_reauth.assert_called_once_with(
-        coordinator.hass
+        coordinator.hass,
+        context={"reauth_code": str(ReauthReasonCode.DECRYPT_STALE_KEY)},
     )
     assert coordinator._reauth_reason is not None
     assert coordinator._reauth_reason.code is ReauthReasonCode.DECRYPT_STALE_KEY

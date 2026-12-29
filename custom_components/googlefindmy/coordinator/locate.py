@@ -946,7 +946,7 @@ class LocateOperations(_MixinBase):
                     # poll cycle reconciles the counter. Locate is an additional upward
                     # evidence source, not a reset surface.
                     should_reauth = self.note_decrypt_failure(
-                        stale=False, error=dec_err, device=name
+                        stale=False, error=dec_err, device=name, device_id=device_id
                     )
                     self.note_error(dec_err, where="async_locate_device", device=name)
                     if not should_reauth:
@@ -976,7 +976,14 @@ class LocateOperations(_MixinBase):
                             # None (it schedules the flow); awaiting it would raise on
                             # the None result. Call it without await, mirroring the
                             # SpotAuthPermanentError handler above.
-                            entry.async_start_reauth(self.hass)
+                            entry.async_start_reauth(
+                                self.hass,
+                                context={
+                                    "reauth_code": str(
+                                        ReauthReasonCode.DECRYPT_STALE_KEY
+                                    ),
+                                },
+                            )
                             reauth_started = True
                         except Exception as reauth_err:  # pragma: no cover - defensive
                             _LOGGER.debug(

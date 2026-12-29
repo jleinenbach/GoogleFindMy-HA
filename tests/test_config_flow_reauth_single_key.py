@@ -1,11 +1,13 @@
 # tests/test_config_flow_reauth_single_key.py
-"""Single-key (shared_key) enforcement for the reauth confirm flow.
+"""Single-key (shared_key) gate for the reauth confirm flow.
 
 The reauth flow (``async_step_reauth_confirm``) accepts a pasted ``secrets.json``
-bundle just like the initial, options, and discovery import surfaces. Those
-surfaces all gate on the single-key rule (a bundle is importable only if it
-carries a usable ``shared_key``), but the reauth persist paths historically only
-logged a warning and persisted anyway, bypassing the gate.
+bundle like the initial, options, and discovery import surfaces. A bundle
+without a usable ``shared_key`` is rejected unless the user ticks the explicit
+phone-only opt-in, and reauth caused by a missing or wrong shared key (the
+``reauth_code`` in the flow context is ``decrypt_stale_key``) requires a bundle
+with a key even when the checkbox is ticked -- otherwise the entry would reload
+and fail identically (reauth loop).
 
 These tests pin the gate at *both* reauth persist sub-paths:
 
@@ -13,9 +15,6 @@ These tests pin the gate at *both* reauth persist sub-paths:
   validation), and
 * the multi-entry-guard *deferral* path (persist after an entry-scope guard
   error short-circuits validation).
-
-A shared_key-less bundle must set ``errors["base"] == "keys_missing"`` and must
-not persist, while a bundle that carries a ``shared_key`` must still persist.
 """
 
 from __future__ import annotations
@@ -31,6 +30,7 @@ from custom_components.googlefindmy import config_flow
 from custom_components.googlefindmy.const import (
     CONF_GOOGLE_EMAIL,
     CONF_OAUTH_TOKEN,
+    DATA_PHONE_ONLY_ACCOUNT,
     DATA_SECRET_BUNDLE,
 )
 from tests.helpers.config_flow import (
@@ -132,11 +132,14 @@ def _build_reauth_flow(
     return flow, entry, captured
 
 
-async def _run_reauth(flow: Any, payload: dict[str, Any]) -> dict[str, Any]:
+async def _run_reauth(
+    flow: Any, payload: dict[str, Any], *, confirm: bool = False
+) -> dict[str, Any]:
     """Drive ``async_step_reauth_confirm`` with a pasted secrets bundle."""
-    result = await flow.async_step_reauth_confirm(
-        {config_flow._REAUTH_FIELD_SECRETS: json.dumps(payload)}
-    )
+    user_input = {config_flow._REAUTH_FIELD_SECRETS: json.dumps(payload)}
+    if confirm:
+        user_input[config_flow._FIELD_CONFIRM_PHONE_ONLY] = True
+    result = await flow.async_step_reauth_confirm(user_input)
     if inspect.isawaitable(result):
         result = await result
     assert isinstance(result, dict)
@@ -165,7 +168,7 @@ def _shared_present_bundle() -> dict[str, Any]:
 async def test_reauth_happy_path_blocks_when_shared_missing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Reauth happy path rejects a shared_key-less bundle and does not persist."""
+    """Default: reauth rejects a shared_key-less bundle without the opt-in."""
     flow, _entry, captured = _build_reauth_flow(monkeypatch)
 
     result = await _run_reauth(flow, _shared_missing_bundle())
@@ -217,6 +220,68 @@ async def test_reauth_happy_path_persists_when_shared_present(
 
 
 @pytest.mark.asyncio
+async def test_reauth_happy_path_persists_phone_only_when_confirmed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Non-key reauth: a confirmed phone-only opt-in persists a key-less bundle."""
+    flow, _entry, captured = _build_reauth_flow(monkeypatch)
+
+    result = await _run_reauth(flow, _shared_missing_bundle(), confirm=True)
+
+    assert result.get("errors") is None
+    assert "persist" in captured
+    persisted = captured["persist"]["data"]
+    assert "shared_key" not in persisted[DATA_SECRET_BUNDLE]
+    assert persisted[DATA_PHONE_ONLY_ACCOUNT] is True
+    assert persisted[CONF_OAUTH_TOKEN] == "aas_et/FROM_SECRETS"
+
+
+@pytest.mark.asyncio
+async def test_reauth_decrypt_stale_key_requires_shared_key_even_when_confirmed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Key-caused reauth cannot loop: a key-less bundle is rejected."""
+    flow, _entry, captured = _build_reauth_flow(monkeypatch, pick_returns_none=True)
+    flow.context["reauth_code"] = "decrypt_stale_key"
+
+    result = await _run_reauth(flow, _shared_missing_bundle(), confirm=True)
+
+    assert result.get("errors") == {"base": "keys_missing_required"}
+    assert "persist" not in captured
+    assert captured["pick_calls"] == 0
+
+
+@pytest.mark.asyncio
+async def test_reauth_token_cause_allows_confirmed_keyless_bundle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Expired-token reauth lets a confirmed phone-only account stay key-less."""
+    flow, _entry, captured = _build_reauth_flow(monkeypatch)
+    flow.context["reauth_code"] = "http_401_after_refresh"
+
+    result = await _run_reauth(flow, _shared_missing_bundle(), confirm=True)
+
+    assert result.get("errors") is None
+    assert "persist" in captured
+    assert captured["persist"]["data"][DATA_PHONE_ONLY_ACCOUNT] is True
+
+
+@pytest.mark.asyncio
+async def test_reauth_with_shared_key_clears_phone_only_flag(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Importing a bundle that carries a key clears the stored phone-only flag."""
+    flow, entry, captured = _build_reauth_flow(monkeypatch)
+    entry.data[DATA_PHONE_ONLY_ACCOUNT] = True
+
+    await _run_reauth(flow, _shared_present_bundle(), confirm=True)
+
+    persisted = captured["persist"]["data"]
+    assert DATA_PHONE_ONLY_ACCOUNT not in persisted
+    assert persisted[DATA_SECRET_BUNDLE]["shared_key"] == _SHARED_HEX
+
+
+@pytest.mark.asyncio
 async def test_reauth_deferral_path_blocks_when_shared_missing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -224,7 +289,7 @@ async def test_reauth_deferral_path_blocks_when_shared_missing(
 
     Token validation raises an entry-scope guard error, which routes the flow
     into the deferral persist branch. That branch must still reject a
-    shared_key-less bundle instead of persisting it.
+    shared_key-less bundle instead of persisting it (default mode).
     """
     flow, _entry, captured = _build_reauth_flow(
         monkeypatch, pick_raises=RuntimeError(_GUARD_MESSAGE)
@@ -251,6 +316,40 @@ async def test_reauth_deferral_path_persists_when_shared_present(
     assert "persist" in captured
     persisted = captured["persist"]["data"]
     assert persisted[DATA_SECRET_BUNDLE]["shared_key"] == _SHARED_HEX
+
+
+@pytest.mark.asyncio
+async def test_reauth_deferral_path_persists_phone_only_when_confirmed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The deferral path persists a confirmed key-less bundle with the flag."""
+    flow, _entry, captured = _build_reauth_flow(
+        monkeypatch, pick_raises=RuntimeError(_GUARD_MESSAGE)
+    )
+
+    result = await _run_reauth(flow, _shared_missing_bundle(), confirm=True)
+
+    assert result.get("errors") is None
+    assert "persist" in captured
+    data = captured["persist"]["data"]
+    assert "shared_key" not in data[DATA_SECRET_BUNDLE]
+    assert data[DATA_PHONE_ONLY_ACCOUNT] is True
+
+
+@pytest.mark.asyncio
+async def test_reauth_deferral_path_blocks_key_caused_keyless_bundle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The deferral path also refuses a key-less bundle after key-caused reauth."""
+    flow, _entry, captured = _build_reauth_flow(
+        monkeypatch, pick_raises=RuntimeError(_GUARD_MESSAGE)
+    )
+    flow.context["reauth_code"] = "decrypt_stale_key"
+
+    result = await _run_reauth(flow, _shared_missing_bundle(), confirm=True)
+
+    assert result.get("errors") == {"base": "keys_missing_required"}
+    assert "persist" not in captured
 
 
 # ---------------------------------------------------------------------------
@@ -486,6 +585,39 @@ async def test_an_old_core_without_schedule_reload_does_not_burn_the_latch(
     )
 
     assert claims == []
+
+
+@pytest.mark.asyncio
+async def test_reauth_form_hides_phone_only_checkbox_for_key_caused_reauth(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Key-caused reauth cannot use the phone-only tick, so it is not offered."""
+    flow, _entry, _captured = _build_reauth_flow(monkeypatch)
+    flow.context["reauth_code"] = "decrypt_stale_key"
+
+    form = await flow.async_step_reauth_confirm()
+    if inspect.isawaitable(form):
+        form = await form
+
+    keys = {getattr(marker, "schema", marker) for marker in form["data_schema"].schema}
+    assert "secrets_json" in keys
+    assert config_flow._FIELD_CONFIRM_PHONE_ONLY not in keys
+
+
+@pytest.mark.asyncio
+async def test_reauth_form_shows_phone_only_checkbox_for_other_causes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A token-caused reauth still offers the phone-only confirmation."""
+    flow, _entry, _captured = _build_reauth_flow(monkeypatch)
+    flow.context["reauth_code"] = "http_401_after_refresh"
+
+    form = await flow.async_step_reauth_confirm()
+    if inspect.isawaitable(form):
+        form = await form
+
+    keys = {getattr(marker, "schema", marker) for marker in form["data_schema"].schema}
+    assert config_flow._FIELD_CONFIRM_PHONE_ONLY in keys
 
 
 @pytest.mark.asyncio

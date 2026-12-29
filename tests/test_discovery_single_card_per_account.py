@@ -82,6 +82,13 @@ async def configured_accounts(
 
     from custom_components.googlefindmy import config_flow  # noqa: PLC0415
 
+    monkeypatch.setattr(
+        config_flow,
+        "_real_ingest_for_test",
+        config_flow._ingest_discovery_credentials,
+        raising=False,
+    )
+
     manager_globals = type(hass.config_entries.flow).async_create_flow.__globals__
 
     async def _flow_handler(_hass: Any, domain: str, _config: Any) -> Any:
@@ -108,6 +115,7 @@ async def configured_accounts(
         normalized: Any,
         *,
         existing_entry: Any | None = None,
+        phone_only_confirmed: bool | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any] | None]:
         updates = {"oauth_token": _TOKEN} if normalized.email in configured else None
         return {"data": {"oauth_token": _TOKEN}}, updates
@@ -173,10 +181,83 @@ async def test_three_bundles_of_one_account_leave_exactly_one_card(
 
 
 @pytest.mark.asyncio
+async def test_rejected_keyless_card_is_superseded_by_complete_bundle(
+    hass: HomeAssistant, configured_accounts: set[str]
+) -> None:
+    """A card re-shown with keys_missing is not protected from a complete file."""
+
+    keyless = await _discover(hass, _payload(_ACCOUNT_A))
+    flow = hass.config_entries.flow._progress[keyless["flow_id"]]
+    rejected = await flow.async_step_discovery_confirm({})
+    assert rejected["errors"] == {"base": "keys_missing"}
+    assert flow.context["dismiss_protected"] is False
+
+    complete = await _discover(hass, _payload(_ACCOUNT_A, shared_key="A1A1"))
+
+    cards = _cards(hass, _ACCOUNT_A)
+    assert len(cards) == 1
+    assert cards[0]["flow_id"] == complete["flow_id"]
+
+
+@pytest.mark.asyncio
+async def test_discovery_overwrite_with_key_clears_phone_only_flag(
+    hass: HomeAssistant,
+    configured_accounts: set[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A real overwrite with a key-bearing bundle removes phone_only_account."""
+    from custom_components.googlefindmy import config_flow  # noqa: PLC0415
+    from custom_components.googlefindmy.const import (  # noqa: PLC0415
+        DATA_PHONE_ONLY_ACCOUNT,
+        DATA_SECRET_BUNDLE,
+    )
+
+    configured_accounts.add(_ACCOUNT_A)
+    entry = _add_configured_entry(hass, _ACCOUNT_A)
+    hass.config_entries.async_update_entry(
+        entry, data={**entry.data, DATA_PHONE_ONLY_ACCOUNT: True}
+    )
+
+    async def _pick(
+        _hass: Any,
+        _email: str,
+        candidates: list[tuple[str, str]],
+        *,
+        secrets_bundle: dict[str, Any] | None = None,
+    ) -> str | None:
+        return candidates[0][1] if candidates else None
+
+    monkeypatch.setattr(config_flow, "async_pick_working_token", _pick)
+    monkeypatch.setattr(
+        config_flow,
+        "_ingest_discovery_credentials",
+        getattr(config_flow, "_real_ingest_for_test"),
+    )
+
+    first = await _discover(hass, _payload(_ACCOUNT_A, shared_key="NEW1"))
+    assert first["step_id"] == "discovery_confirm"
+    overwrite = await hass.config_entries.flow.async_configure(first["flow_id"], {})
+    assert overwrite["step_id"] == "discovery_overwrite"
+
+    result = await hass.config_entries.flow.async_configure(
+        first["flow_id"], {"overwrite_credentials": True}
+    )
+
+    assert result["reason"] == "credentials_updated"
+    assert DATA_PHONE_ONLY_ACCOUNT not in entry.data
+    assert entry.data[DATA_SECRET_BUNDLE]["shared_key"] == "NEW1"
+
+
+@pytest.mark.asyncio
 async def test_intermediate_rewrites_of_one_login_run_leave_one_card(
     hass: HomeAssistant, configured_accounts: set[str]
 ) -> None:
-    """The rewrites of one login run end as one card carrying the last content."""
+    """The rewrites of one login run end as one card carrying the last content.
+
+    The first two rewrites carry no shared_key. They still produce cards (the
+    card asks for the phone-only opt-in before anything is imported), and each
+    later rewrite supersedes the previous card of the same account.
+    """
 
     rewrites: list[dict[str, Any]] = [
         {"oauth_token": _TOKEN},
@@ -197,8 +278,9 @@ async def test_intermediate_rewrites_of_one_login_run_leave_one_card(
     ]
     results = [await _discover(hass, _payload(_ACCOUNT_A, **r)) for r in rewrites]
 
-    # The first two lack a shared key: the payload gate rejects them without a card.
-    assert [r.get("reason") for r in results[:2]] == ["keys_missing", "keys_missing"]
+    # Every rewrite ends as a card, never as an abort.
+    assert [r.get("type") for r in results] == ["form"] * len(rewrites)
+    assert [r.get("step_id") for r in results] == ["discovery_confirm"] * len(rewrites)
     cards = _cards(hass, _ACCOUNT_A)
     assert len(cards) == 1
     assert cards[0]["flow_id"] == results[-1]["flow_id"]
@@ -275,6 +357,7 @@ async def test_a_card_still_validating_its_bundle_is_superseded_too(
         normalized: Any,
         *,
         existing_entry: Any | None = None,
+        phone_only_confirmed: bool | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any] | None]:
         nonlocal calls
         calls += 1
@@ -766,6 +849,7 @@ async def two_watched_files(
         normalized: Any,
         *,
         existing_entry: Any | None = None,
+        phone_only_confirmed: bool | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any] | None]:
         token = normalized.secrets_bundle["aas_token"]
         if token in failing:
@@ -1466,7 +1550,13 @@ async def test_the_bundle_swap_runs_without_a_config_entries_manager(
 
     seen: list[Any] = []
 
-    async def _ingest(_flow: Any, _payload: Any, *, existing_entry: Any) -> Any:
+    async def _ingest(
+        _flow: Any,
+        _payload: Any,
+        *,
+        existing_entry: Any,
+        phone_only_confirmed: bool | None = None,
+    ) -> Any:
         seen.append(existing_entry)
         raise config_flow.DiscoveryFlowError("invalid_auth")
 

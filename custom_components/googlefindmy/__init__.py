@@ -171,6 +171,7 @@ from .const import (
     DATA_AUTH_METHOD,
     DATA_CLOCK_AUTO_SEARCH,
     DATA_EID_RESOLVER,
+    DATA_PHONE_ONLY_ACCOUNT,
     DATA_SECRET_BUNDLE,
     DEFAULT_CONTRIBUTOR_MODE,
     DEFAULT_DELETE_CACHES_ON_REMOVE,
@@ -231,6 +232,7 @@ from .const import (
     frozen_attributes_issue_id,
     is_owner_key_version_issue_for,
     service_device_identifier,
+    shared_key_missing_issue_id,
 )
 from .const import (
     CONFIG_ENTRY_VERSION as CONFIG_ENTRY_VERSION,
@@ -9308,8 +9310,29 @@ async def async_setup_entry(hass: HomeAssistant, entry: MyConfigEntry) -> bool:
                 secrets_data, recovered_from
             )
         await _async_save_secrets_data(
-            cache, seed_bundle, account_label=_label_entry_for_log(entry)
+            cache,
+            seed_bundle,
+            account_label=_label_entry_for_log(entry),
+            phone_only=bool(entry.data.get(DATA_PHONE_ONLY_ACCOUNT) is True),
         )
+        # A bundle with a usable shared_key resolves the phone-only missing-key
+        # repair issue; the entry is no longer phones-only and trackers decrypt.
+        bundle_for_key_check = seed_bundle if isinstance(seed_bundle, Mapping) else {}
+        shared_key_value = bundle_for_key_check.get("shared_key")
+        if (
+            entry.data.get(DATA_PHONE_ONLY_ACCOUNT) is not True
+            and isinstance(shared_key_value, str)
+            and shared_key_value.strip()
+        ):
+            try:
+                ir.async_delete_issue(
+                    hass, DOMAIN, shared_key_missing_issue_id(entry.entry_id)
+                )
+            except Exception as err:  # noqa: BLE001 - Repairs is best effort
+                _LOGGER.debug(
+                    "Failed to delete shared-key-missing Repairs issue: %s",
+                    type(err).__name__,
+                )
         _LOGGER.debug("Persisted secrets.json bundle to token cache (entry-scoped)")
         if isinstance(aas_token_entry, str) and aas_token_entry:
             await cache.async_set_cached_value(DATA_AAS_TOKEN, aas_token_entry)
@@ -9837,6 +9860,7 @@ async def _async_save_secrets_data(
     secrets_data: Mapping[str, Any],
     *,
     account_label: str | None = None,
+    phone_only: bool = False,
 ) -> None:
     """Persist a legacy secrets.json bundle into the entry-scoped token cache.
 
@@ -9864,17 +9888,25 @@ async def _async_save_secrets_data(
     # already-clean bundle is a no-op.
     secrets_data = normalize_secrets_bundle(dict(secrets_data))
     enhanced_data = dict(secrets_data)
+    # An empty string is treated as absent: a blank shared_key/owner_key must
+    # neither be written to the cache (it would overwrite a usable cached key)
+    # nor count as a present key.
+    for blank_key in ("shared_key", "owner_key"):
+        blank_value = enhanced_data.get(blank_key)
+        if isinstance(blank_value, str) and not blank_value.strip():
+            enhanced_data.pop(blank_key, None)
 
     # Normalize username key across old/new secrets variants
-    google_email = secrets_data.get("username", secrets_data.get("Email"))
+    google_email = enhanced_data.get("username", enhanced_data.get("Email"))
     if google_email:
         enhanced_data[username_string] = google_email
 
-    owner_key = secrets_data.get("owner_key")
-    shared_key = secrets_data.get("shared_key")
-    if not shared_key:
+    owner_key = enhanced_data.get("owner_key")
+    shared_key = enhanced_data.get("shared_key")
+    if not shared_key and not phone_only:
         # The trigger is solely the missing shared_key; the locally present
-        # owner_key only selects how wide the outage is described.
+        # owner_key only selects how wide the outage is described. A confirmed
+        # phone-only entry is expected to lack the key, so it gets no warning.
         if owner_key:
             _LOGGER.warning(
                 "Account %s: the imported bundle has no 'shared_key'. "
@@ -9891,12 +9923,17 @@ async def _async_save_secrets_data(
                 "Re-import a complete secrets.json.",
                 log_label,
             )
+    elif not shared_key and phone_only:
+        _LOGGER.debug(
+            "Account %s: phone-only account, the bundle carries no 'shared_key'",
+            log_label,
+        )
     if google_email:
         email_key = str(google_email)
         try:
-            if owner_key is not None:
+            if owner_key:
                 await cache.async_set_cached_value(f"owner_key_{email_key}", owner_key)
-            if shared_key is not None:
+            if shared_key:
                 await cache.async_set_cached_value(
                     f"shared_key_{email_key}", shared_key
                 )
@@ -9934,7 +9971,7 @@ async def _async_save_secrets_data(
     # unusable); versions of another shared_key would only produce wrong
     # diagnoses. A bundle without a shared_key leaves them alone: it says nothing
     # about which shared_key they belong to.
-    if secrets_data.get("shared_key") and OWNER_KEY_VERSIONS_FIELD not in secrets_data:
+    if enhanced_data.get("shared_key") and OWNER_KEY_VERSIONS_FIELD not in secrets_data:
         try:
             if await async_stored_owner_key_versions_are_stale(cache=cache):
                 await cache.async_set_cached_value(OWNER_KEY_VERSIONS_FIELD, None)
@@ -11086,6 +11123,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: MyConfigEntry) -> bool:
             # and raise the issue again behind the cleanup.
             forget_owner_key_refresh_state(entry.entry_id)
             _async_delete_owner_key_version_issues(hass, entry.entry_id, "unload")
+            _async_delete_shared_key_missing_issue(hass, entry.entry_id, "unload")
         return unloaded
     finally:
         # The claimed reload has arrived at its unload half; release the latch so a
@@ -11138,6 +11176,43 @@ async def _async_refresh_discovery_watch_paths(
             "Discovery watch-path refresh failed (exclude_entry_id=%s)",
             exclude_entry_id,
             exc_info=True,
+        )
+
+
+def _async_delete_shared_key_missing_issue(
+    hass: HomeAssistant, entry_id: str, context: str
+) -> None:
+    """Delete the phones-only tracker-without-key issue of one entry.
+
+    Called on unload and removal next to the owner-key issue cleanup: no poll or
+    push may run again to retire it. A reloaded entry re-raises it on the first
+    failed decrypt if the tracker still needs the key. Best effort.
+    """
+    issue_id = shared_key_missing_issue_id(entry_id)
+    try:
+        registry = ir.async_get(hass)
+        issues_attr = getattr(registry, "issues", None)
+        if not isinstance(issues_attr, Mapping):
+            issues_attr = getattr(registry, "_issues", None)
+        if isinstance(issues_attr, Mapping):
+            present = any(
+                str(key) == issue_id
+                or (
+                    isinstance(key, tuple)
+                    and len(key) == 2
+                    and str(key[0]) == DOMAIN
+                    and str(key[1]) == issue_id
+                )
+                for key in issues_attr
+            )
+            if not present:
+                return
+        ir.async_delete_issue(hass, DOMAIN, issue_id)
+    except Exception as err:  # noqa: BLE001 - best-effort cleanup
+        _LOGGER.debug(
+            "Deleting shared-key-missing issue during %s raised: %s",
+            context,
+            type(err).__name__,
         )
 
 
@@ -11410,6 +11485,7 @@ async def _async_clean_up_removed_entry(
     # Owner-key version issues (issue #246) carry entry and version in their id;
     # no poll or push will run again to retire them.
     _async_delete_owner_key_version_issues(hass, entry.entry_id, "removal")
+    _async_delete_shared_key_missing_issue(hass, entry.entry_id, "removal")
 
     forget_owner_key_refresh_state(entry.entry_id)
 

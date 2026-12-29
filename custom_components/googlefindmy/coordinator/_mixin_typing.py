@@ -301,7 +301,12 @@ class _MixinBase:
         raise NotImplementedError
 
     def note_decrypt_failure(
-        self, *, stale: bool, error: Exception, device: str | None = None
+        self,
+        *,
+        stale: bool,
+        error: Exception,
+        device: str | None = None,
+        device_id: str | None = None,
     ) -> bool:
         raise NotImplementedError
 

@@ -94,33 +94,47 @@
       },
       "found_local_bundle": {
         "title": "Vorhandene Zugangsdaten gefunden",
-        "description": "Auf diesem System liegt bereits eine Zugangsdaten-Datei für {email}:\n\n`{bundle_path}` (zuletzt geschrieben vor {bundle_age})\n\nImportiere sie jetzt, um die Einrichtung ohne erneute Google-Anmeldung abzuschließen.\n\n**Sicherheit:** Diese Zugangsdaten können Zugriff auf dein ganzes Google-Konto geben, nicht nur auf Find Hub. Home Assistant speichert sie unverschlüsselt und nimmt sie in Backups auf. Lass deshalb die Backup-Verschlüsselung eingeschaltet. Ein eigenes Google-Konto nur für die Tracker begrenzt den Schaden bei einem Leak.",
+        "description": "Auf diesem System liegt bereits eine Zugangsdaten-Datei für {email}:\n\n`{bundle_path}` (zuletzt geschrieben vor {bundle_age})\n\nImportiere sie jetzt, um die Einrichtung ohne erneute Google-Anmeldung abzuschließen.\n\nWenn diese Datei keinen Verschlüsselungsschlüssel (shared_key) enthält und das Konto nur Telefone hat, aktiviere die Bestätigung unten. Tracker in diesem Konto werden nicht geortet, bis du eine Zugangsdatei mit shared_key importierst.\n\n**Sicherheit:** Diese Zugangsdaten können Zugriff auf dein ganzes Google-Konto geben, nicht nur auf Find Hub. Home Assistant speichert sie unverschlüsselt und nimmt sie in Backups auf. Lass deshalb die Backup-Verschlüsselung eingeschaltet. Ein eigenes Google-Konto nur für die Tracker begrenzt den Schaden bei einem Leak.",
         "data": {
-          "use_found_bundle": "Gefundene Zugangsdaten importieren"
+          "use_found_bundle": "Gefundene Zugangsdaten importieren",
+          "confirm_phone_only": "Ich habe nur Telefone; Tracker werden nicht geortet"
         },
         "data_description": {
-          "use_found_bundle": "Lass die Option aktiviert, um die oben angezeigte Datei zu importieren. Schalte sie aus, um stattdessen selbst eine Anmeldemethode zu wählen."
+          "use_found_bundle": "Lass die Option aktiviert, um die oben angezeigte Datei zu importieren. Schalte sie aus, um stattdessen selbst eine Anmeldemethode zu wählen.",
+          "confirm_phone_only": "Aktiviere dies nur, wenn das Konto Telefone und keine Find Hub-Tracker hat. Später hinzugefügte Tracker werden nicht geortet, bis du das Anmeldetool erneut ausführst und eine secrets.json mit shared_key importierst."
         }
       },
       "discovery_confirm": {
         "title": "Zugangsdaten für Google Find My Device gefunden",
-        "description": "Für {email} wurden Zugangsdaten gefunden.\n\nFahre fort, um sie in Home Assistant zu verwenden. Ist das Konto bereits eingerichtet, wirst du vorher gefragt, bevor etwas ersetzt wird.\n\n**Sicherheit:** Diese Zugangsdaten können Zugriff auf dein ganzes Google-Konto geben, nicht nur auf Find Hub. Home Assistant speichert sie unverschlüsselt und nimmt sie in Backups auf. Lass deshalb die Backup-Verschlüsselung eingeschaltet. Ein eigenes Google-Konto nur für die Tracker begrenzt den Schaden bei einem Leak."
+        "description": "Für {email} wurden Zugangsdaten gefunden.\n\nWenn diese Zugangsdaten keinen Verschlüsselungsschlüssel (shared_key) enthalten: Google stellt diesen Schlüssel erst aus, wenn ein Find Hub-Tracker mit dem Konto gekoppelt ist. Telefone funktionieren auch ohne ihn, aber Tracker in diesem Konto werden nicht geortet. Wenn das Konto nur Telefone hat, aktiviere die Bestätigung unten. Um Tracker später zu orten, führe das Anmeldetool erneut aus und importiere die neue secrets.json.\n\nFahre fort, um sie in Home Assistant zu verwenden. Ist das Konto bereits eingerichtet, wirst du vorher gefragt, bevor etwas ersetzt wird.\n\n**Sicherheit:** Diese Zugangsdaten können Zugriff auf dein ganzes Google-Konto geben, nicht nur auf Find Hub. Home Assistant speichert sie unverschlüsselt und nimmt sie in Backups auf. Lass deshalb die Backup-Verschlüsselung eingeschaltet. Ein eigenes Google-Konto nur für die Tracker begrenzt den Schaden bei einem Leak.",
+        "data": {
+          "confirm_phone_only": "Ich habe nur Telefone; Tracker werden nicht geortet"
+        },
+        "data_description": {
+          "confirm_phone_only": "Aktiviere dies nur, wenn das Konto Telefone und keine Find Hub-Tracker hat. Später hinzugefügte Tracker werden nicht geortet, bis du das Anmeldetool erneut ausführst und eine secrets.json mit shared_key importierst."
+        }
       },
       "discovery_overwrite": {
         "title": "Gespeicherte Zugangsdaten ersetzen?",
-        "description": "{email} ist in Home Assistant bereits eingerichtet, und soeben wurde eine neue Zugangsdaten-Datei gefunden.\n\nBeim Ersetzen werden die neuen Zugangsdaten in den vorhandenen Eintrag geschrieben und der Eintrag wird neu geladen. Lehnst du ab, bleibt der Eintrag unverändert.\n\n**Sicherheit:** Diese Zugangsdaten können Zugriff auf dein ganzes Google-Konto geben, nicht nur auf Find Hub. Home Assistant speichert sie unverschlüsselt und nimmt sie in Backups auf. Lass deshalb die Backup-Verschlüsselung eingeschaltet. Ein eigenes Google-Konto nur für die Tracker begrenzt den Schaden bei einem Leak.",
+        "description": "{email} ist in Home Assistant bereits eingerichtet, und soeben wurde eine neue Zugangsdaten-Datei gefunden.\n\nWenn diese Zugangsdaten keinen Verschlüsselungsschlüssel (shared_key) enthalten: Google stellt diesen Schlüssel erst aus, wenn ein Find Hub-Tracker mit dem Konto gekoppelt ist. Telefone funktionieren auch ohne ihn, aber Tracker in diesem Konto werden nicht geortet. Wenn das Konto nur Telefone hat, aktiviere die Bestätigung unten. Um Tracker später zu orten, führe das Anmeldetool erneut aus und importiere die neue secrets.json.\n\nBeim Ersetzen werden die neuen Zugangsdaten in den vorhandenen Eintrag geschrieben und der Eintrag wird neu geladen. Lehnst du ab, bleibt der Eintrag unverändert.\n\n**Sicherheit:** Diese Zugangsdaten können Zugriff auf dein ganzes Google-Konto geben, nicht nur auf Find Hub. Home Assistant speichert sie unverschlüsselt und nimmt sie in Backups auf. Lass deshalb die Backup-Verschlüsselung eingeschaltet. Ein eigenes Google-Konto nur für die Tracker begrenzt den Schaden bei einem Leak.",
         "data": {
-          "overwrite_credentials": "Gespeicherte Zugangsdaten ersetzen"
+          "overwrite_credentials": "Gespeicherte Zugangsdaten ersetzen",
+          "confirm_phone_only": "Ich habe nur Telefone; Tracker werden nicht geortet"
         },
         "data_description": {
-          "overwrite_credentials": "Lass die Option aktiviert, wenn du dich gerade neu angemeldet hast. Schalte sie aus, um die Zugangsdaten zu behalten, die Home Assistant derzeit verwendet."
+          "overwrite_credentials": "Lass die Option aktiviert, wenn du dich gerade neu angemeldet hast. Schalte sie aus, um die Zugangsdaten zu behalten, die Home Assistant derzeit verwendet.",
+          "confirm_phone_only": "Aktiviere dies nur, wenn das Konto Telefone und keine Find Hub-Tracker hat. Später hinzugefügte Tracker werden nicht geortet, bis du das Anmeldetool erneut ausführst und eine secrets.json mit shared_key importierst."
         }
       },
       "secrets_json": {
         "title": "GoogleFindMyTools secrets.json",
-        "description": "Führe GoogleFindMyTools (Chrome) aus, um Authentifizierungs-Tokens zu erzeugen, und füge unten den vollständigen Inhalt der Datei Auth/secrets.json ein.\n\nUnter Home Assistant OS oder Supervised erstellt die App **Google Find My Device sign-in** secrets.json für dich. Füge dafür ihr Repository hinzu: {app_repository}\n\n**Sicherheit:** Diese Zugangsdaten können Zugriff auf dein ganzes Google-Konto geben, nicht nur auf Find Hub. Home Assistant speichert sie unverschlüsselt und nimmt sie in Backups auf. Lass deshalb die Backup-Verschlüsselung eingeschaltet. Ein eigenes Google-Konto nur für die Tracker begrenzt den Schaden bei einem Leak.",
+        "description": "Führe GoogleFindMyTools (Chrome) aus, um Authentifizierungs-Tokens zu erzeugen, und füge unten den vollständigen Inhalt der Datei Auth/secrets.json ein.\n\nUnter Home Assistant OS oder Supervised erstellt die App **Google Find My Device sign-in** secrets.json für dich. Füge dafür ihr Repository hinzu: {app_repository}\n\nWenn diese Datei keinen Verschlüsselungsschlüssel (shared_key) enthält und das Konto nur Telefone hat, aktiviere die Bestätigung unten. Tracker in diesem Konto werden nicht geortet, bis du eine Zugangsdatei mit shared_key importierst.\n\n**Sicherheit:** Diese Zugangsdaten können Zugriff auf dein ganzes Google-Konto geben, nicht nur auf Find Hub. Home Assistant speichert sie unverschlüsselt und nimmt sie in Backups auf. Lass deshalb die Backup-Verschlüsselung eingeschaltet. Ein eigenes Google-Konto nur für die Tracker begrenzt den Schaden bei einem Leak.",
         "data": {
-          "secrets_json": "Inhalt der secrets.json"
+          "secrets_json": "Inhalt der secrets.json",
+          "confirm_phone_only": "Ich habe nur Telefone; Tracker werden nicht geortet"
+        },
+        "data_description": {
+          "confirm_phone_only": "Aktiviere dies nur, wenn das Konto Telefone und keine Find Hub-Tracker hat. Später hinzugefügte Tracker werden nicht geortet, bis du das Anmeldetool erneut ausführst und eine secrets.json mit shared_key importierst."
         }
       },
       "device_selection": {
@@ -151,11 +165,14 @@
       },
       "reauth_confirm": {
         "title": "Erneute Authentifizierung",
-        "description": "Die Anmeldedaten für **{email}** sind ungültig oder abgelaufen. Bitte gib unten neue Anmeldedaten ein.\n\nFüge den vollständigen Inhalt einer neuen **secrets.json** ein (mit GoogleFindMyTools erzeugt).\n\nHinweis: Die Konto-E-Mail-Adresse ist für diese erneute Authentifizierung fest vorgegeben; um ein anderes Konto zu nutzen, entferne die Integration und füge sie neu hinzu.\n\nUnter Home Assistant OS oder Supervised erstellt die App **Google Find My Device sign-in** secrets.json für dich. Füge dafür ihr Repository hinzu: {app_repository}\n\n**Sicherheit:** Diese Zugangsdaten können Zugriff auf dein ganzes Google-Konto geben, nicht nur auf Find Hub. Home Assistant speichert sie unverschlüsselt und nimmt sie in Backups auf. Lass deshalb die Backup-Verschlüsselung eingeschaltet. Ein eigenes Google-Konto nur für die Tracker begrenzt den Schaden bei einem Leak.",
+        "description": "Die Anmeldedaten für **{email}** sind ungültig oder abgelaufen. Bitte gib unten neue Anmeldedaten ein.\n\nFüge den vollständigen Inhalt einer neuen **secrets.json** ein (mit GoogleFindMyTools erzeugt).\n\nHinweis: Die Konto-E-Mail-Adresse ist für diese erneute Authentifizierung fest vorgegeben; um ein anderes Konto zu nutzen, entferne die Integration und füge sie neu hinzu.\n\nUnter Home Assistant OS oder Supervised erstellt die App **Google Find My Device sign-in** secrets.json für dich. Füge dafür ihr Repository hinzu: {app_repository}\n\nWenn diese erneute Anmeldung durch einen fehlenden oder falschen shared_key ausgelöst wurde, muss die neue secrets.json diesen Schlüssel enthalten. Nur wenn sie durch etwas anderes (zum Beispiel ein abgelaufenes Token) bei einem Konto ausgelöst wurde, das nur Telefone hat, kann eine Datei ohne shared_key akzeptiert werden, indem du die Nur-Telefone-Bestätigung aktivierst, sofern sie angezeigt wird.\n\n**Sicherheit:** Diese Zugangsdaten können Zugriff auf dein ganzes Google-Konto geben, nicht nur auf Find Hub. Home Assistant speichert sie unverschlüsselt und nimmt sie in Backups auf. Lass deshalb die Backup-Verschlüsselung eingeschaltet. Ein eigenes Google-Konto nur für die Tracker begrenzt den Schaden bei einem Leak.",
         "data": {
-          "secrets_json": "Neue secrets.json (vollständiger Inhalt)"
+          "secrets_json": "Neue secrets.json (vollständiger Inhalt)",
+          "confirm_phone_only": "Ich habe nur Telefone; Tracker werden nicht geortet"
         },
-        "data_description": {}
+        "data_description": {
+          "confirm_phone_only": "Aktiviere dies nur, wenn das Konto Telefone und keine Find Hub-Tracker hat. Später hinzugefügte Tracker werden nicht geortet, bis du das Anmeldetool erneut ausführst und eine secrets.json mit shared_key importierst."
+        }
       },
       "migrate_complete": {
         "title": "Migration abgeschlossen",
@@ -167,7 +184,7 @@
       "invalid_auth": "Ungültige Authentifizierung. Bitte gib einen frischen Token ein und/oder melde dich erneut an.",
       "invalid_token": "Ungültige E-Mail/Token oder erforderliche Felder fehlen.",
       "invalid_json": "Ungültiges JSON-Format im Inhalt der secrets.json.",
-      "keys_missing": "secrets.json enthält keinen Verschlüsselungsschlüssel (shared_key); Standorte können nicht entschlüsselt werden. Erzeuge die Datei mit vollständigem Schlüsselabruf neu: Die mitgelieferte CLI (main.py) holt beide Schlüssel automatisch, oder wähle in GoogleFindMyTools vor dem Export ein Gerät zur Ortung aus.",
+      "keys_missing": "secrets.json enthält keinen Verschlüsselungsschlüssel (shared_key), daher können Tracker nicht geortet werden. Wenn dieses Konto nur Telefone hat, aktiviere die Bestätigung unten. Andernfalls führe das Anmeldetool erneut aus, damit es den Schlüssel abruft, und importiere die neue secrets.json.",
       "no_devices": "Keine Geräte gefunden. Bitte stelle sicher, dass „Mein Gerät finden“ in deinem Google-Konto aktiviert ist.",
       "cannot_connect": "Verbindung zur Google-API fehlgeschlagen. Dies ist möglicherweise ein vorübergehendes Problem – bitte versuche es später erneut.",
       "dependency_not_ready": "Erforderliche Integrationsabhängigkeiten fehlen. Installiere die Anforderungen von Google Find My Device und starte Home Assistant neu.",
@@ -175,7 +192,8 @@
       "choose_one": "Bitte gib genau eine Anmeldemethode an.",
       "required": "Dieses Feld ist erforderlich.",
       "unknown": "Unerwarteter Fehler.",
-      "email_mismatch": "Die bereitgestellten Anmeldedaten gehören zu einem anderen Google-Konto. Um dieses Konto hinzuzufügen, erstelle eine neue Integration; eine erneute Authentifizierung kann das Konto für diesen Eintrag nicht ändern."
+      "email_mismatch": "Die bereitgestellten Anmeldedaten gehören zu einem anderen Google-Konto. Um dieses Konto hinzuzufügen, erstelle eine neue Integration; eine erneute Authentifizierung kann das Konto für diesen Eintrag nicht ändern.",
+      "keys_missing_required": "Die neue secrets.json enthält keinen Verschlüsselungsschlüssel (shared_key). Diese erneute Anmeldung wurde gestartet, weil der shared_key fehlt oder falsch ist; die neue Datei muss daher einen nutzbaren shared_key enthalten. Führe das Anmeldetool erneut aus, damit es den Schlüssel abruft, und importiere danach die neue secrets.json."
     },
     "abort": {
       "already_configured": "Google Find My Device ist bereits konfiguriert.",
@@ -310,9 +328,13 @@
       },
       "credentials": {
         "title": "Anmeldedaten aktualisieren (optional)",
-        "description": "Aktualisiere deine Anmeldedaten. Bestehende Werte werden aus Sicherheitsgründen nicht angezeigt.\n\nFüge den vollständigen Inhalt einer neuen **secrets.json** ein (mit GoogleFindMyTools erzeugt).\n\nNach dem Absenden werden die Anmeldedaten validiert und gespeichert; die Integration wird neu geladen, ohne deine Entitätsnamen zu ändern.\n\nUnter Home Assistant OS oder Supervised erstellt die App **Google Find My Device sign-in** secrets.json für dich. Füge dafür ihr Repository hinzu: {app_repository}\n\n**Sicherheit:** Diese Zugangsdaten können Zugriff auf dein ganzes Google-Konto geben, nicht nur auf Find Hub. Home Assistant speichert sie unverschlüsselt und nimmt sie in Backups auf. Lass deshalb die Backup-Verschlüsselung eingeschaltet. Ein eigenes Google-Konto nur für die Tracker begrenzt den Schaden bei einem Leak.",
+        "description": "Aktualisiere deine Anmeldedaten. Bestehende Werte werden aus Sicherheitsgründen nicht angezeigt.\n\nFüge den vollständigen Inhalt einer neuen **secrets.json** ein (mit GoogleFindMyTools erzeugt).\n\nNach dem Absenden werden die Anmeldedaten validiert und gespeichert; die Integration wird neu geladen, ohne deine Entitätsnamen zu ändern.\n\nUnter Home Assistant OS oder Supervised erstellt die App **Google Find My Device sign-in** secrets.json für dich. Füge dafür ihr Repository hinzu: {app_repository}\n\nWenn diese Datei keinen Verschlüsselungsschlüssel (shared_key) enthält und das Konto nur Telefone hat, aktiviere die Bestätigung unten. Tracker in diesem Konto werden nicht geortet, bis du eine Zugangsdatei mit shared_key importierst.\n\n**Sicherheit:** Diese Zugangsdaten können Zugriff auf dein ganzes Google-Konto geben, nicht nur auf Find Hub. Home Assistant speichert sie unverschlüsselt und nimmt sie in Backups auf. Lass deshalb die Backup-Verschlüsselung eingeschaltet. Ein eigenes Google-Konto nur für die Tracker begrenzt den Schaden bei einem Leak.",
         "data": {
-          "new_secrets_json": "Neue secrets.json (vollständiger Inhalt)"
+          "new_secrets_json": "Neue secrets.json (vollständiger Inhalt)",
+          "confirm_phone_only": "Ich habe nur Telefone; Tracker werden nicht geortet"
+        },
+        "data_description": {
+          "confirm_phone_only": "Aktiviere dies nur, wenn das Konto Telefone und keine Find Hub-Tracker hat. Später hinzugefügte Tracker werden nicht geortet, bis du das Anmeldetool erneut ausführst und eine secrets.json mit shared_key importierst."
         }
       },
       "settings": {
@@ -397,7 +419,7 @@
     },
     "error": {
       "invalid_json": "Ungültiges JSON-Format im Inhalt der secrets.json.",
-      "keys_missing": "secrets.json enthält keinen Verschlüsselungsschlüssel (shared_key); Standorte können nicht entschlüsselt werden. Erzeuge die Datei mit vollständigem Schlüsselabruf neu: Die mitgelieferte CLI (main.py) holt beide Schlüssel automatisch, oder wähle in GoogleFindMyTools vor dem Export ein Gerät zur Ortung aus.",
+      "keys_missing": "secrets.json enthält keinen Verschlüsselungsschlüssel (shared_key), daher können Tracker nicht geortet werden. Wenn dieses Konto nur Telefone hat, aktiviere die Bestätigung unten. Andernfalls führe das Anmeldetool erneut aus, damit es den Schlüssel abruft, und importiere die neue secrets.json.",
       "invalid": "Validierung fehlgeschlagen. Bitte überprüfe deine Eingabe.",
       "invalid_auth": "Ungültige Authentifizierung. Bitte gib einen frischen Token ein und/oder melde dich erneut an.",
       "cannot_connect": "Verbindung zur Google-API fehlgeschlagen.",
@@ -1152,6 +1174,10 @@
           "storage_not_readable": "Der Ordner `.storage` konnte nicht gelesen werden, deshalb wurde nichts gelöscht. Versuche es später erneut."
         }
       }
+    },
+    "shared_key_missing_tracker": {
+      "title": "Ein Tracker benötigt einen Verschlüsselungsschlüssel (shared_key)",
+      "description": "Dieses Konto wurde als reines Telefon-Konto eingerichtet, daher enthält seine secrets.json keinen shared_key. Nun befindet sich ein Find Hub-Tracker im Konto, der diesen Schlüssel zum Verschlüsseln und Entschlüsseln seiner Standorte benötigt; die Standorte des Trackers bleiben ohne den Schlüssel nicht verfügbar. Deine Telefone sind nicht betroffen.\n\nFühre das Anmeldetool erneut aus (Docker-Anmeldehelfer oder `main.py`), damit es den Schlüssel abruft, und importiere dann die neue `secrets.json` in der Integration: Einstellungen > Geräte & Dienste > Google Find My Device > Konfigurieren > Zugangsdaten aktualisieren. Auf Home Assistant OS oder Supervised erstellt auch die App \"Google Find My Device sign-in\" die neue secrets.json. Wenn das Tool eine ältere secrets.json behält, lösche diese Datei zuerst oder starte das Tool mit `--reauth` (Docker-Anmeldehelfer: `GFMY_ARGS=--reauth`)."
     }
   },
   "exceptions": {

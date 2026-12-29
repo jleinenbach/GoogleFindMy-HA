@@ -116,6 +116,7 @@ except ImportError:  # pragma: no cover - pre-2025.5 builds are below our floor
     OperationNotAllowed = type("OperationNotAllowed", (HomeAssistantError,), {})
 
 from . import map_access
+from ._reauth_reason import ReauthReasonCode
 from .const import (
     CONF_GOOGLE_EMAIL,
     CONF_OAUTH_TOKEN,
@@ -126,6 +127,7 @@ from .const import (
     DATA_AUTH_METHOD,
     DATA_DISCOVERY_IMPORTED_DIGEST,
     DATA_DISCOVERY_IMPORTED_MTIME,
+    DATA_PHONE_ONLY_ACCOUNT,
     DATA_SECRET_BUNDLE,
     DATA_SUBENTRY_KEY,
     DEFAULT_ACCURACY_GATE_ENABLED,
@@ -1689,6 +1691,21 @@ _FIELD_USE_FOUND_BUNDLE = "use_found_bundle"
 # follows a login the user just performed on purpose.
 _FIELD_OVERWRITE_CREDENTIALS = "overwrite_credentials"
 
+# Explicit opt-in for a secrets bundle without a ``shared_key`` (phone-only
+# account). A key-less bundle is accepted only when the user ticks this on the
+# surface that imports it; the wording is "I only have phones; trackers will not
+# be located".
+_FIELD_CONFIRM_PHONE_ONLY = "confirm_phone_only"
+
+
+def _confirmed_phone_only(user_input: Mapping[str, Any] | None) -> bool:
+    """Return whether the user ticked the phone-only confirmation checkbox."""
+
+    return bool(
+        isinstance(user_input, Mapping) and user_input.get(_FIELD_CONFIRM_PHONE_ONLY)
+    )
+
+
 _SUBENTRIES_DOCS_URL = (
     "https://github.com/BSkando/GoogleFindMy-HA/blob/main/README.md"
     "#subentries-and-feature-groups"
@@ -1986,7 +2003,8 @@ STEP_SECRETS_DATA_SCHEMA = vol.Schema(
         vol.Required(
             "secrets_json",
             description="Paste the complete contents of your secrets.json file",
-        ): str
+        ): str,
+        vol.Optional(_FIELD_CONFIRM_PHONE_ONLY): bool,
     }
 )
 
@@ -2079,6 +2097,7 @@ def _persist_secrets_bundle(
     token: str,
     *,
     email: str | None = None,
+    phone_only: bool = False,
 ) -> dict[str, Any]:
     """Build the shared secrets-bundle sub-dict for every persist surface.
 
@@ -2093,24 +2112,30 @@ def _persist_secrets_bundle(
     own the surface-specific concerns that legitimately differ between call
     sites:
 
-    - the ``{**entry.data}`` merge (reauth/options),
+    - the ``{**entry.data}`` merge (reauth/options), whose callers must drop a
+      stale ``DATA_PHONE_ONLY_ACCOUNT`` when the new bundle carries a key (see
+      :func:`_clear_stale_phone_only_flag`),
     - the ``_async_clear_cached_aas_token`` side effect (reauth/options),
     - the ``pop(DATA_AAS_TOKEN)`` else-branch (reauth/options have it, the
       initial setup does not) -- this asymmetry stays at the call site.
 
     ``DATA_AAS_TOKEN`` is only set here when ``token`` is an ``aas_et/`` token;
     call sites that need the removal of a stale AAS token keep their own
-    else-branch.
+    else-branch. ``DATA_PHONE_ONLY_ACCOUNT`` is included only when the user
+    confirmed the phone-only opt-in *and* the bundle actually lacks a usable
+    ``shared_key``; a bundle carrying a key never marks the entry as phone-only.
 
     Args:
         parsed: An already normalized secrets bundle (``normalize_secrets_bundle``).
         token: The validated OAuth/AAS token to persist.
         email: When provided, ``CONF_GOOGLE_EMAIL`` is included (initial-setup
             surface, which builds a fresh dict rather than merging ``entry.data``).
+        phone_only: Whether the user confirmed the phone-only opt-in.
 
     Returns:
         A new sub-dict with ``CONF_OAUTH_TOKEN``, ``DATA_SECRET_BUNDLE``,
-        optionally ``CONF_GOOGLE_EMAIL`` and optionally ``DATA_AAS_TOKEN``.
+        optionally ``CONF_GOOGLE_EMAIL``, ``DATA_AAS_TOKEN`` and
+        ``DATA_PHONE_ONLY_ACCOUNT``.
     """
 
     bundle: dict[str, Any] = {
@@ -2121,7 +2146,24 @@ def _persist_secrets_bundle(
         bundle[CONF_GOOGLE_EMAIL] = email
     if isinstance(token, str) and token.startswith("aas_et/"):
         bundle[DATA_AAS_TOKEN] = token
+    if phone_only and not _secrets_key_status(parsed)[0]:
+        bundle[DATA_PHONE_ONLY_ACCOUNT] = True
     return bundle
+
+
+def _clear_stale_phone_only_flag(
+    entry_data: dict[str, Any], persisted: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Drop ``DATA_PHONE_ONLY_ACCOUNT`` from a merged entry dict when absent/false.
+
+    Call sites merge ``{**entry.data, **persisted}``; a flat merge cannot remove
+    the old flag, so a bundle with a key (or one persisted without the opt-in)
+    must clear it explicitly. ``True`` is kept only when ``persisted`` set it.
+    """
+
+    if persisted.get(DATA_PHONE_ONLY_ACCOUNT) is not True:
+        entry_data.pop(DATA_PHONE_ONLY_ACCOUNT, None)
+    return entry_data
 
 
 def _count_supplied_credential_methods(
@@ -3035,20 +3077,38 @@ def async_discard_pending_container_cleanup(
     )
 
 
+# Accounts that own only Android phones never get a ``shared_key``: Google keeps
+# it in the ``finder_hw`` security domain, which is created when a Find Hub
+# tracker is paired. While that domain is empty the unlock page answers
+# ``closeView`` instead of ``setVaultSharedKeys`` and the key cannot be obtained,
+# so a legitimate secrets bundle carries no ``shared_key``. Phones listed without
+# a canonical ID are addressed by their Android ID and decrypt with a
+# per-request AES-128-CBC key, so they need no ``shared_key``.
+#
+# A key-less bundle is still rejected by default: it can never refresh the owner
+# key and trackers on the account need ``shared_key``. It is accepted only after
+# an explicit opt-in on the surface that imports it (the ``confirm_phone_only``
+# checkbox, "I only have phones; trackers will not be located"), and the entry
+# then records ``DATA_PHONE_ONLY_ACCOUNT``. Trackers added later are isolated at
+# runtime (repair issue, no account-wide reauth) until a bundle with a
+# ``shared_key`` is imported, which clears the flag.
+
+
 def _secrets_key_status(parsed: dict[str, Any]) -> tuple[bool, bool]:
     """Report which E2EE keys are present in a parsed secrets bundle.
 
-    The single-key rule: ``has_shared`` is the only gate that decides whether a
-    bundle is importable. A bundle without a ``shared_key`` is a non-renewable
-    dead end (the owner key can only be refreshed with the shared key), so it
-    must be blocked regardless of the owner key. ``has_owner`` does NOT gate the
+    ``has_shared`` is the gate that decides whether a bundle may be imported
+    without the user's phone-only confirmation. A bundle without a usable
+    ``shared_key`` can never refresh the owner key (the owner key is refreshed
+    through the shared key) and cannot locate trackers; it is accepted only when
+    the user explicitly confirms the account only has phones (see
+    :func:`_reject_if_shared_key_missing`). ``has_owner`` does NOT gate the
     validation; it only selects the wording of the D2 seeding warning (an
     owner-only bundle decrypts own-device locations until the owner key rotates,
     whereas a bundle with neither key decrypts nothing).
 
     A value counts as present only when it is a non-empty string after stripping
-    surrounding whitespace; no further structural assumptions are made about the
-    bundle.
+    surrounding whitespace; an empty ``"shared_key": ""`` counts as absent.
 
     Args:
         parsed: A parsed (and normally already whitespace-normalized) bundle.
@@ -3064,31 +3124,45 @@ def _secrets_key_status(parsed: dict[str, Any]) -> tuple[bool, bool]:
 
 
 def _reject_if_shared_key_missing(
-    parsed: dict[str, Any], errors: dict[str, str], *, slot: str = "base"
+    parsed: dict[str, Any],
+    errors: dict[str, str],
+    *,
+    slot: str = "base",
+    confirmed: bool = False,
+    require_shared_key: bool = False,
 ) -> bool:
-    """Apply the single-key import gate to ``parsed``; report blocked bundles.
+    """Apply the shared-key import gate to ``parsed``; report blocked bundles.
 
-    The single-key rule (see :func:`_secrets_key_status`) must hold at *every*
-    import surface. This is the one named guard the reauth confirm flow uses at
-    both of its persist sub-paths so the rule has a single call form rather than
-    being re-inlined per branch. When the bundle has no usable ``shared_key`` the
-    guard writes ``keys_missing`` into ``errors[slot]`` and returns ``True`` so
-    the caller can fall through to re-show the form without persisting.
+    The gate holds at *every* import surface. A bundle with a usable
+    ``shared_key`` always passes. A key-less bundle passes only when the user
+    confirmed the phone-only opt-in (``confirmed=True``) and the caller does not
+    require a key. Reauth requires a key when the flow was caused by a missing or
+    wrong ``shared_key`` (``require_shared_key=True``); for any other cause, such
+    as an expired token, a confirmed phone-only account may reauthenticate with
+    a key-less bundle. When blocked, the guard writes ``keys_missing`` into
+    ``errors[slot]`` and returns ``True`` so the caller can fall through to
+    re-show the form without persisting.
 
     Args:
         parsed: An already-normalized secrets bundle.
         errors: The flow's error mapping, mutated in place when blocked.
         slot: The error slot to populate (``"base"`` for surfaces without a
             dedicated field, like reauth).
+        confirmed: Whether the user ticked the phone-only confirmation.
+        require_shared_key: Whether a usable ``shared_key`` is mandatory even
+            with the phone-only confirmation (decrypt-stale-key reauth).
 
     Returns:
         ``True`` if the bundle was rejected (caller must not persist), else
         ``False``.
     """
     has_shared, _has_owner = _secrets_key_status(parsed)
-    if has_shared:
+    if has_shared or (confirmed and not require_shared_key):
         return False
-    errors[slot] = "keys_missing"
+    # A key-caused reauth has no phone-only confirmation to offer (it is hidden
+    # and the tick would not help), so it gets its own error text that only asks
+    # for a bundle with a usable shared_key.
+    errors[slot] = "keys_missing_required" if require_shared_key else "keys_missing"
     return True
 
 
@@ -3264,6 +3338,7 @@ def _interpret_credentials_choice(
     secrets_field: str,
     token_field: str,
     email_field: str,
+    confirm_phone_only: bool = False,
 ) -> tuple[str | None, str | None, list[tuple[str, str]] | None, str | None]:
     """Normalize flow input into a single authentication method.
 
@@ -3298,10 +3373,10 @@ def _interpret_credentials_choice(
             return "secrets", None, None, "invalid_json"
 
         has_shared, _has_owner = _secrets_key_status(parsed)
-        if not has_shared:
-            # Single-key rule: a bundle without a shared_key is a non-renewable
-            # dead end (the owner key can never be refreshed) and is blocked,
-            # regardless of whether an owner_key is present.
+        if not has_shared and not confirm_phone_only:
+            # A bundle without a shared_key is blocked unless the user explicitly
+            # confirmed the phone-only opt-in, regardless of whether an owner_key
+            # is present.
             return "secrets", None, None, "keys_missing"
 
         email = _extract_email_from_secrets(parsed) or ""
@@ -3485,6 +3560,15 @@ def _entry_carries_credentials(entry: ConfigEntry, updates: Mapping[str, Any]) -
     if not isinstance(data, Mapping):
         return False
     if not all(key in data and data[key] == value for key, value in updates.items()):
+        return False
+    if (
+        data.get(DATA_PHONE_ONLY_ACCOUNT) is True
+        and updates.get(DATA_PHONE_ONLY_ACCOUNT) is not True
+    ):
+        # The phone-only flag is deliberately not in the credential-key list
+        # (that list also drives the token cache), but a flat merge cannot drop
+        # it either: a bundle carrying a key must remove it through the
+        # wholesale write this check triggers.
         return False
     return all(
         key not in data for key in _OPTIONAL_CREDENTIAL_KEYS if key not in updates
@@ -3909,12 +3993,11 @@ def _normalize_and_validate_discovery_payload(
         # cleanup. A stray space in owner_key/shared_key breaks AES-GCM
         # decryption. normalize_secrets_bundle is idempotent and copies its input.
         secrets_dict = dict(normalize_secrets_bundle(secrets_raw))
-        # Single-key rule (parity with the paste/options import surfaces): a
-        # discovered bundle without a shared_key is a non-renewable dead end and
-        # is rejected here instead of being accepted as a valid discovery.
-        has_shared, _has_owner = _secrets_key_status(secrets_dict)
-        if not has_shared:
-            raise DiscoveryFlowError("keys_missing")
+        # A discovered bundle without a shared_key is not rejected here: it
+        # still produces a card, and the confirmation dialog explicitly says the
+        # key is missing and asks for the phone-only opt-in before anything is
+        # imported or replaced. ``_ingest_discovery_credentials`` enforces that
+        # confirmation.
         secrets_bundle = MappingProxyType(secrets_dict)
         email_from_secrets = _extract_email_from_secrets(secrets_dict)
         if email_from_secrets:
@@ -4001,7 +4084,21 @@ def _merge_credential_updates(
     for key in _OPTIONAL_CREDENTIAL_KEYS:
         if key not in auth_data:
             merged.pop(key, None)
+    # The phone-only flag is not part of ``OPTIONAL_CREDENTIAL_KEYS`` (it is not
+    # a secret), but follows the same rule: only a confirmed key-less bundle
+    # sets it; any other credential delta clears it.
+    merged.pop(DATA_PHONE_ONLY_ACCOUNT, None)
+    if auth_data.get(DATA_PHONE_ONLY_ACCOUNT) is True:
+        merged[DATA_PHONE_ONLY_ACCOUNT] = True
     return merged
+
+
+def _bundle_lacks_shared_key(payload: CloudDiscoveryData | None) -> bool:
+    """Return True when the discovered bundle exists and has no usable key."""
+
+    if payload is None or payload.secrets_bundle is None:
+        return False
+    return not _secrets_key_status(dict(payload.secrets_bundle))[0]
 
 
 async def _ingest_discovery_credentials(
@@ -4009,6 +4106,7 @@ async def _ingest_discovery_credentials(
     discovery: CloudDiscoveryData,
     *,
     existing_entry: ConfigEntry | None = None,
+    phone_only_confirmed: bool | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any] | None]:
     """Validate discovery credentials and prepare flow + entry payloads.
 
@@ -4062,6 +4160,17 @@ async def _ingest_discovery_credentials(
     if _disqualifies_for_persistence(to_persist) and alt_candidate:
         to_persist = alt_candidate
 
+    lacks_shared_key = bool(
+        secrets_bundle is not None and not _secrets_key_status(secrets_bundle)[0]
+    )
+    # ``phone_only_confirmed`` is tri-state:
+    #   None  -> pre-confirmation card preparation, a key-less bundle is allowed
+    #            to reach the dialog that asks for the opt-in; no flag is set.
+    #   True  -> the user ticked the phone-only opt-in on that dialog.
+    #   False -> a key-less bundle is rejected with keys_missing.
+    if lacks_shared_key and phone_only_confirmed is False:
+        raise DiscoveryFlowError("keys_missing")
+
     auth_method = _AUTH_METHOD_SECRETS if secrets_bundle else _AUTH_METHOD_INDIVIDUAL
     auth_data: dict[str, Any] = {
         DATA_AUTH_METHOD: auth_method,
@@ -4070,6 +4179,8 @@ async def _ingest_discovery_credentials(
     }
     if secrets_bundle:
         auth_data[DATA_SECRET_BUNDLE] = secrets_bundle
+        if lacks_shared_key and phone_only_confirmed is True:
+            auth_data[DATA_PHONE_ONLY_ACCOUNT] = True
     else:
         auth_data.pop(DATA_SECRET_BUNDLE, None)
 
@@ -4962,7 +5073,11 @@ class ConfigFlow(
         )
 
     async def _async_take_freshest_bundle(
-        self, payload: CloudDiscoveryData, auth_data: dict[str, Any]
+        self,
+        payload: CloudDiscoveryData,
+        auth_data: dict[str, Any],
+        *,
+        phone_only_confirmed: bool | None = None,
     ) -> tuple[CloudDiscoveryData, dict[str, Any]] | None:
         """Swap in the account's newest watched bundle before it is imported.
 
@@ -4972,6 +5087,11 @@ class ConfigFlow(
         So the newest bundle on disk is validated here and replaces the card's
         content; without a newer one, ``payload`` and ``auth_data`` come back
         unchanged.
+
+        ``phone_only_confirmed`` is passed through to the ingest helper. ``None``
+        allows a newer bundle that still has no ``shared_key`` to come back
+        without setting the flag, so the caller can re-show its dialog with the
+        phone-only question instead of aborting.
 
         Returns ``None`` when the newer bundle fails its check. The caller ends
         the confirmation then rather than importing the older content, and the
@@ -5008,7 +5128,10 @@ class ConfigFlow(
         try:
             normalized = _normalize_and_validate_discovery_payload(info)
             new_auth, _updates = await _ingest_discovery_credentials(
-                self, normalized, existing_entry=existing_entry
+                self,
+                normalized,
+                existing_entry=existing_entry,
+                phone_only_confirmed=phone_only_confirmed,
             )
         except DiscoveryFlowError as err:
             _LOGGER.warning(
@@ -5189,8 +5312,14 @@ class ConfigFlow(
         self._pending_discovery_auth = dict(auth_data)
         self._pending_discovery_entry_exists = updates is not None
         self._discovery_card_not_before = not_before
+        confirm_schema = (
+            vol.Schema({vol.Optional(_FIELD_CONFIRM_PHONE_ONLY): bool})
+            if _bundle_lacks_shared_key(normalized)
+            else vol.Schema({})
+        )
         return self.async_show_form(
             step_id="discovery_confirm",
+            data_schema=confirm_schema,
             description_placeholders=placeholders,
         )
 
@@ -5221,16 +5350,61 @@ class ConfigFlow(
             # No card is pending: the flow was resumed without one, or the
             # state was cleared by a newer payload. Nothing to confirm.
             return self.async_abort(reason="invalid_discovery_info")
+        submitted_phone_only = _confirmed_phone_only(user_input)
 
-        self._clear_discovery_confirmation_state()
+        def _confirm_form(
+            target_payload: CloudDiscoveryData,
+            errors: dict[str, str] | None = None,
+        ) -> FlowResult:
+            placeholders = dict(self.context.get("title_placeholders", {}) or {})
+            placeholders.setdefault("email", target_payload.email)
+            schema_fields: dict[Any, Any] = {}
+            if _bundle_lacks_shared_key(target_payload):
+                schema_fields[vol.Optional(_FIELD_CONFIRM_PHONE_ONLY)] = bool
+            return self.async_show_form(
+                step_id="discovery_confirm",
+                data_schema=vol.Schema(schema_fields),
+                errors=errors or {},
+                description_placeholders=placeholders,
+            )
 
+        # Swap in the newest bundle first: it may already carry the shared_key
+        # even though the file the card was raised with did not.
         if pending_auth is not None:
             freshest = await self._async_take_freshest_bundle(
-                pending_payload, pending_auth
+                pending_payload,
+                pending_auth,
+                phone_only_confirmed=True if submitted_phone_only else None,
             )
             if freshest is None:
                 return self.async_abort(reason="cannot_connect")
             pending_payload, pending_auth = freshest
+
+        lacks_shared_key = _bundle_lacks_shared_key(pending_payload)
+        if lacks_shared_key and not submitted_phone_only:
+            # Re-show the card with the phone-only question and keep its pending
+            # state so it can be answered. A re-shown card is not an answered
+            # card: clear the protection Home Assistant sets on submit, so a
+            # complete bundle can supersede it instead of leaving two cards open
+            # for the same account.
+            self._pending_discovery_payload = pending_payload
+            self._pending_discovery_auth = (
+                dict(pending_auth) if pending_auth is not None else None
+            )
+            self._pending_discovery_entry_exists = entry_exists
+            if pending_auth is not None:
+                self._auth_data = dict(pending_auth)
+            self.context["dismiss_protected"] = False
+            return _confirm_form(pending_payload, {"base": "keys_missing"})
+
+        self._clear_discovery_confirmation_state()
+
+        # Mark the pending credentials phone-only only when the payload that
+        # will actually be imported is still key-less and the opt-in was given.
+        if pending_auth is not None:
+            if lacks_shared_key:
+                pending_auth = {**pending_auth, DATA_PHONE_ONLY_ACCOUNT: True}
+            self._auth_data = dict(pending_auth)
 
         if entry_exists and pending_auth is not None:
             # The account is already configured and someone supplied
@@ -5450,11 +5624,37 @@ class ConfigFlow(
         if payload is None or auth_data is None:  # pragma: no cover - defensive
             return self.async_abort(reason="already_configured")
 
-        if user_input is not None:
-            self._pending_overwrite_payload = None
-            self._pending_overwrite_auth = None
+        lacks_shared_key = _bundle_lacks_shared_key(payload)
+        carried_phone_only = auth_data.get(DATA_PHONE_ONLY_ACCOUNT) is True
 
+        def _overwrite_form(
+            errors: dict[str, str] | None = None,
+            *,
+            target_payload: CloudDiscoveryData = payload,
+            target_auth: Mapping[str, Any] = auth_data,
+        ) -> FlowResult:
+            schema_fields: dict[Any, Any] = {
+                vol.Required(_FIELD_OVERWRITE_CREDENTIALS, default=True): bool,
+            }
+            if _bundle_lacks_shared_key(target_payload) and (
+                target_auth.get(DATA_PHONE_ONLY_ACCOUNT) is not True
+            ):
+                schema_fields[vol.Optional(_FIELD_CONFIRM_PHONE_ONLY)] = bool
+            return self.async_show_form(
+                step_id="discovery_overwrite",
+                data_schema=vol.Schema(schema_fields),
+                errors=errors or {},
+                description_placeholders={
+                    # The account is the user's own and is shown to them in their
+                    # own UI, so it is spelled out here; only the *log* is redacted.
+                    "email": target_payload.email,
+                },
+            )
+
+        if user_input is not None:
             if not user_input.get(_FIELD_OVERWRITE_CREDENTIALS, False):
+                self._pending_overwrite_payload = None
+                self._pending_overwrite_auth = None
                 _LOGGER.info(
                     "Discovery for %s declined: stored credentials kept",
                     _mask_email_for_logs(payload.email),
@@ -5462,10 +5662,45 @@ class ConfigFlow(
                 self._async_abort_sibling_discovery_flows(payload)
                 return self.async_abort(reason="credentials_kept")
 
-            freshest = await self._async_take_freshest_bundle(payload, auth_data)
+            confirmed_phone_only = lacks_shared_key and (
+                _confirmed_phone_only(user_input) or carried_phone_only
+            )
+            if lacks_shared_key and not confirmed_phone_only:
+                # Keep the pending state so the re-shown question can be
+                # answered; nothing is replaced without the explicit opt-in.
+                self.context["dismiss_protected"] = False
+                return _overwrite_form({"base": "keys_missing"})
+
+            prepared_auth = dict(auth_data)
+            if confirmed_phone_only:
+                prepared_auth[DATA_PHONE_ONLY_ACCOUNT] = True
+            else:
+                prepared_auth.pop(DATA_PHONE_ONLY_ACCOUNT, None)
+
+            freshest = await self._async_take_freshest_bundle(
+                payload,
+                prepared_auth,
+                phone_only_confirmed=True if confirmed_phone_only else None,
+            )
             if freshest is None:
                 return self.async_abort(reason="cannot_connect")
             payload, auth_data = freshest
+            if _bundle_lacks_shared_key(payload) and not confirmed_phone_only:
+                # The newest bundle still has no key and the opt-in is missing:
+                # re-show this question with the checkbox instead of aborting.
+                self._pending_overwrite_payload = payload
+                self._pending_overwrite_auth = dict(auth_data)
+                self._auth_data = dict(auth_data)
+                self.context["dismiss_protected"] = False
+                return _overwrite_form(
+                    {"base": "keys_missing"},
+                    target_payload=payload,
+                    target_auth=auth_data,
+                )
+
+            self._pending_overwrite_payload = None
+            self._pending_overwrite_auth = None
+            self._auth_data = dict(auth_data)
 
             # Scanned before the entry data is snapshotted: the scan yields to
             # the executor, and a snapshot taken earlier would be written back
@@ -5615,17 +5850,7 @@ class ConfigFlow(
             self._async_abort_sibling_discovery_flows(payload)
             return self.async_abort(reason="credentials_updated")
 
-        return self.async_show_form(
-            step_id="discovery_overwrite",
-            data_schema=vol.Schema(
-                {vol.Required(_FIELD_OVERWRITE_CREDENTIALS, default=True): bool}
-            ),
-            description_placeholders={
-                # The account is the user's own and is shown to them in their own
-                # UI, so it is spelled out here; only the *log* is redacted.
-                "email": payload.email,
-            },
-        )
+        return _overwrite_form()
 
     async def async_step_discovery_update_info(
         self, discovery_info: Mapping[str, Any] | None
@@ -5708,9 +5933,17 @@ class ConfigFlow(
         hass_obj = getattr(self, "hass", None)
         # Scanned before the entry data is snapshotted (see the overwrite step).
         import_state = await _async_discovery_import_state(hass_obj, normalized)
+        existing_data = getattr(existing_entry, "data", None)
+        already_phone_only = bool(
+            isinstance(existing_data, Mapping)
+            and existing_data.get(DATA_PHONE_ONLY_ACCOUNT) is True
+        )
         try:
             auth_data, updates = await _ingest_discovery_credentials(
-                self, normalized, existing_entry=existing_entry
+                self,
+                normalized,
+                existing_entry=existing_entry,
+                phone_only_confirmed=already_phone_only,
             )
         except DiscoveryFlowError as err:
             reason = err.reason
@@ -5718,6 +5951,7 @@ class ConfigFlow(
                 "invalid_discovery_info",
                 "cannot_connect",
                 "invalid_auth",
+                "keys_missing",
             }:
                 reason = (
                     "cannot_connect" if reason != "invalid_discovery_info" else reason
@@ -6122,8 +6356,9 @@ class ConfigFlow(
         the one-shot marker set by :meth:`_async_preflight_local_bundle` keeps
         that from bouncing straight back here.
 
-        Every import failure -- an unusable token, a bundle without shared keys,
-        no network -- re-shows *this* form with the error rather than aborting
+        Every import failure -- an unusable token, a bundle without a shared_key
+        that was not confirmed as phones-only, no network -- re-shows *this* form
+        with the error rather than aborting
         the flow, so the offer stays retryable and, above all, the rejection
         stays reachable.
         """
@@ -6139,14 +6374,19 @@ class ConfigFlow(
                 _LOGGER.debug("Local-bundle preflight: offer declined by the user")
                 self._local_bundle_candidate = None
                 return await self.async_step_user()
-            imported = await self._async_import_local_bundle(scan, errors)
+            imported = await self._async_import_local_bundle(
+                scan, errors, confirmed=_confirmed_phone_only(user_input)
+            )
             if imported is not None:
                 return imported
 
         return self.async_show_form(
             step_id="found_local_bundle",
             data_schema=vol.Schema(
-                {vol.Required(_FIELD_USE_FOUND_BUNDLE, default=True): bool}
+                {
+                    vol.Required(_FIELD_USE_FOUND_BUNDLE, default=True): bool,
+                    vol.Optional(_FIELD_CONFIRM_PHONE_ONLY): bool,
+                }
             ),
             errors=errors,
             description_placeholders={
@@ -6159,13 +6399,18 @@ class ConfigFlow(
         )
 
     async def _async_import_local_bundle(
-        self, scan: _SecretsScanResult, errors: dict[str, str]
+        self,
+        scan: _SecretsScanResult,
+        errors: dict[str, str],
+        *,
+        confirmed: bool = False,
     ) -> FlowResult | None:
         """Validate and persist a preflight bundle; ``None`` means "re-show form".
 
         Runs the same validation chain as the pasted-secrets path
-        (``normalize_secrets_bundle`` -> single-key gate -> token selection), so
-        the preflight cannot become a second, laxer import surface.
+        (``normalize_secrets_bundle`` -> shared-key gate with the same explicit
+        phone-only opt-in -> token selection), so the preflight cannot become a
+        second, laxer import surface.
 
         On success the delete-after-import job is *staged* on the flow, not
         executed: it is the same :class:`PendingContainerCleanup` the watcher
@@ -6175,7 +6420,7 @@ class ConfigFlow(
         """
 
         parsed = normalize_secrets_bundle(dict(scan.bundle))
-        if _reject_if_shared_key_missing(parsed, errors):
+        if _reject_if_shared_key_missing(parsed, errors, confirmed=confirmed):
             return None
 
         email = normalize_email(_extract_email_from_secrets(parsed))
@@ -6220,7 +6465,9 @@ class ConfigFlow(
             CONF_OAUTH_TOKEN: to_persist,
             CONF_GOOGLE_EMAIL: email,
         }
-        self._auth_data.update(_persist_secrets_bundle(parsed, to_persist))
+        self._auth_data.update(
+            _persist_secrets_bundle(parsed, to_persist, phone_only=confirmed)
+        )
         self._local_bundle_pending_cleanup = PendingContainerCleanup(
             imported_stable_key=scan.stable_key,
             imported_digest=scan.digest,
@@ -6259,7 +6506,12 @@ class ConfigFlow(
         schema = STEP_SECRETS_DATA_SCHEMA
         if selector is not None:
             schema = vol.Schema(
-                {vol.Required("secrets_json"): selector({"text": {"multiline": True}})}
+                {
+                    vol.Required("secrets_json"): selector(
+                        {"text": {"multiline": True}}
+                    ),
+                    vol.Optional(_FIELD_CONFIRM_PHONE_ONLY): bool,
+                }
             )
 
         if user_input is not None:
@@ -6274,11 +6526,13 @@ class ConfigFlow(
                     raise TypeError()
             except (json.JSONDecodeError, TypeError):
                 parsed_secrets = None
+            confirm_phone_only = _confirmed_phone_only(user_input)
             method, email, cands, err = _interpret_credentials_choice(
                 user_input,
                 secrets_field="secrets_json",
                 token_field=CONF_OAUTH_TOKEN,
                 email_field=CONF_GOOGLE_EMAIL,
+                confirm_phone_only=confirm_phone_only,
             )
             if err:
                 if err == "invalid_json":
@@ -6326,7 +6580,11 @@ class ConfigFlow(
                         }
                         if parsed_secrets is not None:
                             self._auth_data.update(
-                                _persist_secrets_bundle(parsed_secrets, to_persist)
+                                _persist_secrets_bundle(
+                                    parsed_secrets,
+                                    to_persist,
+                                    phone_only=confirm_phone_only,
+                                )
                             )
                         return await self.async_step_device_selection()
 
@@ -6506,6 +6764,8 @@ class ConfigFlow(
             }
             if DATA_SECRET_BUNDLE in self._auth_data:
                 data_payload[DATA_SECRET_BUNDLE] = self._auth_data[DATA_SECRET_BUNDLE]
+            if self._auth_data.get(DATA_PHONE_ONLY_ACCOUNT) is True:
+                data_payload[DATA_PHONE_ONLY_ACCOUNT] = True
             aas_token = self._auth_data.get(DATA_AAS_TOKEN)
             if isinstance(aas_token, str) and aas_token:
                 data_payload[DATA_AAS_TOKEN] = aas_token
@@ -6589,6 +6849,7 @@ class ConfigFlow(
                         DATA_SECRET_BUNDLE,
                         DATA_AAS_TOKEN,
                         DATA_SUBENTRY_KEY,
+                        DATA_PHONE_ONLY_ACCOUNT,
                     ):
                         merged_data.pop(removable, None)
                     for key, value in data_payload.items():
@@ -7097,6 +7358,7 @@ class ConfigFlow(
             CONF_GOOGLE_EMAIL,
             DATA_SECRET_BUNDLE,
             DATA_AAS_TOKEN,
+            DATA_PHONE_ONLY_ACCOUNT,
         ):
             value = entry.data.get(key)
             if value is not None:
@@ -7174,22 +7436,31 @@ class ConfigFlow(
         raw_email = entry.data.get(CONF_GOOGLE_EMAIL)
         fixed_email = normalize_email_or_default(raw_email)
 
-        if selector is not None:
-            schema = vol.Schema(
-                {
-                    vol.Optional(_REAUTH_FIELD_SECRETS): selector(
-                        {"text": {"multiline": True}}
-                    ),
-                }
-            )
-        else:
-            schema = vol.Schema(
-                {
-                    vol.Optional(_REAUTH_FIELD_SECRETS): str,
-                }
-            )
+        # The reason travels in the flow context from the site that started
+        # reauth. A missing or wrong shared_key (DECRYPT_STALE_KEY) must be fixed
+        # with a bundle that carries a usable shared_key, otherwise the entry
+        # would reload and fail identically (reauth loop). Any other cause (for
+        # example an expired token) may be reauthenticated with a key-less bundle
+        # when the entry is a confirmed phone-only account.
+        reauth_code = self.context.get("reauth_code")
+        require_shared_key = str(reauth_code) == str(ReauthReasonCode.DECRYPT_STALE_KEY)
+
+        secrets_validator: Any = (
+            selector({"text": {"multiline": True}}) if selector is not None else str
+        )
+        schema_fields: dict[Any, Any] = {
+            vol.Optional(_REAUTH_FIELD_SECRETS): secrets_validator,
+        }
+        if not require_shared_key:
+            # Key-caused reauth needs a bundle with shared_key; the phone-only
+            # checkbox would have no effect there, so it is not offered.
+            schema_fields[vol.Optional(_FIELD_CONFIRM_PHONE_ONLY)] = bool
+        schema = vol.Schema(schema_fields)
 
         if user_input is not None:
+            confirm_phone_only = (
+                False if require_shared_key else _confirmed_phone_only(user_input)
+            )
             method, payload, err = _interpret_reauth_choice(user_input)
             if err:
                 if err == "invalid_json":
@@ -7224,18 +7495,24 @@ class ConfigFlow(
                                 if existing is not None:
                                     return self.async_abort(reason="already_configured")
                                 errors["base"] = "email_mismatch"
-                            # Single-key rule: a shared_key-less bundle is a
-                            # non-renewable dead end. Gate it BEFORE the token
-                            # probe, mirroring the initial/options/discovery
-                            # surfaces where the gate always dominates token
-                            # validation. This sits INSIDE the email-matches
-                            # branch so a foreign/already-configured bundle keeps
-                            # its email_mismatch/already_configured precedence
-                            # above. Hoisting the gate makes a shared_key-less
-                            # bundle with a dead token return the deterministic
-                            # ``keys_missing`` instead of masking it as
-                            # ``cannot_connect`` from a failed probe.
-                            elif not _reject_if_shared_key_missing(parsed, errors):
+                            # Shared-key gate: a key-less bundle is rejected
+                            # unless the user ticked the phone-only opt-in and
+                            # reauth was not caused by a missing/wrong shared key.
+                            # Gate it BEFORE the token probe, mirroring the
+                            # initial/options surfaces where the gate dominates
+                            # token validation. This sits INSIDE the
+                            # email-matches branch so a foreign/already-configured
+                            # bundle keeps its email_mismatch/already_configured
+                            # precedence above. Hoisting the gate makes a
+                            # rejected key-less bundle with a dead token return
+                            # the deterministic ``keys_missing`` instead of
+                            # masking it as ``cannot_connect`` from a failed probe.
+                            elif not _reject_if_shared_key_missing(
+                                parsed,
+                                errors,
+                                confirmed=confirm_phone_only,
+                                require_shared_key=require_shared_key,
+                            ):
                                 try:
                                     chosen = await async_pick_working_token(
                                         self.hass,
@@ -7268,26 +7545,33 @@ class ConfigFlow(
                                             )
                                             if alt:
                                                 to_persist = alt
+                                        persisted = _persist_secrets_bundle(
+                                            parsed,
+                                            to_persist,
+                                            phone_only=confirm_phone_only,
+                                        )
                                         updated_data = {
                                             **entry.data,
                                             DATA_AUTH_METHOD: _AUTH_METHOD_SECRETS,
-                                            **_persist_secrets_bundle(
-                                                parsed, to_persist
-                                            ),
+                                            **persisted,
                                         }
+                                        _clear_stale_phone_only_flag(
+                                            updated_data, persisted
+                                        )
                                         if not (
                                             isinstance(to_persist, str)
                                             and to_persist.startswith("aas_et/")
                                         ):
                                             updated_data.pop(DATA_AAS_TOKEN, None)
                                         await self._async_clear_cached_aas_token(entry)
-                                        # The single-key gate above already
-                                        # guaranteed a usable shared_key, so the
-                                        # persist runs unconditionally here; record
-                                        # the key for operators.
+                                        has_shared_key, _has_owner_key = (
+                                            _secrets_key_status(parsed)
+                                        )
                                         _LOGGER.info(
-                                            "Reauth for %s: shared_key present in secrets bundle",
+                                            "Reauth for %s: shared_key %s in the "
+                                            "secrets bundle",
                                             _mask_email_for_logs(fixed_email),
+                                            "present" if has_shared_key else "absent",
                                         )
                                         success_reason = self.context.get(
                                             "reauth_success_reason_override",
@@ -7303,19 +7587,30 @@ class ConfigFlow(
                         # Defer: accept first candidate and reload
                         if method == "secrets" and isinstance(payload, Mapping):
                             # Normalize once and gate on the SAME object that is
-                            # persisted, so the single-key gate and the stored
+                            # persisted, so the shared-key gate and the stored
                             # bundle can never disagree. An entry-scope guard
-                            # error must not become a bypass for a shared_key-less
-                            # (or whitespace-corrupted) bundle.
+                            # error must not become a bypass for an unconfirmed
+                            # key-less (or whitespace-corrupted) bundle.
                             parsed = normalize_secrets_bundle(dict(payload))
-                            if not _reject_if_shared_key_missing(parsed, errors):
+                            if not _reject_if_shared_key_missing(
+                                parsed,
+                                errors,
+                                confirmed=confirm_phone_only,
+                                require_shared_key=require_shared_key,
+                            ):
                                 cands = _extract_oauth_candidates_from_secrets(parsed)
                                 token_first = cands[0][1] if cands else ""
+                                persisted = _persist_secrets_bundle(
+                                    parsed,
+                                    token_first,
+                                    phone_only=confirm_phone_only,
+                                )
                                 updated_data = {
                                     **entry.data,
                                     DATA_AUTH_METHOD: _AUTH_METHOD_SECRETS,
-                                    **_persist_secrets_bundle(parsed, token_first),
+                                    **persisted,
                                 }
+                                _clear_stale_phone_only_flag(updated_data, persisted)
                                 if not (
                                     isinstance(token_first, str)
                                     and token_first.startswith("aas_et/")
@@ -7332,7 +7627,7 @@ class ConfigFlow(
                             errors["base"] = "invalid_token"
                     # Fall back to the generic mapped error only when the
                     # deferral branch above did not already classify the failure
-                    # (for example the single-key gate setting ``keys_missing``);
+                    # (for example the shared-key gate setting ``keys_missing``);
                     # do not clobber a more specific error.
                     errors.setdefault("base", _map_api_exc_to_error_key(err2))
 
@@ -9956,6 +10251,7 @@ class OptionsFlowHandler(OptionsFlowBase, _OptionsFlowMixin, _ContainerLoginMixi
                     vol.Optional("new_secrets_json"): selector(
                         {"text": {"multiline": True}}
                     ),
+                    vol.Optional(_FIELD_CONFIRM_PHONE_ONLY): bool,
                     # vol.Optional("new_oauth_token"): str,  # Disabled: broken manual token path stays hidden until fixed.
                 }
             )
@@ -9963,11 +10259,13 @@ class OptionsFlowHandler(OptionsFlowBase, _OptionsFlowMixin, _ContainerLoginMixi
             schema = vol.Schema(
                 {
                     vol.Optional("new_secrets_json"): str,
+                    vol.Optional(_FIELD_CONFIRM_PHONE_ONLY): bool,
                     # vol.Optional("new_oauth_token"): str,  # Disabled: broken manual token path stays hidden until fixed.
                 }
             )
 
         if user_input is not None:
+            confirm_phone_only = _confirmed_phone_only(user_input)
             new_token = (user_input.get("new_oauth_token") or "").strip()
             has_token = bool(new_token)
             has_secrets = bool((user_input.get("new_secrets_json") or "").strip())
@@ -10060,6 +10358,7 @@ class OptionsFlowHandler(OptionsFlowBase, _OptionsFlowMixin, _ContainerLoginMixi
                                     CONF_OAUTH_TOKEN: chosen,
                                 }
                                 updated_data.pop(DATA_SECRET_BUNDLE, None)
+                                updated_data.pop(DATA_PHONE_ONLY_ACCOUNT, None)
                                 if isinstance(chosen, str) and chosen.startswith(
                                     "aas_et/"
                                 ):
@@ -10078,10 +10377,11 @@ class OptionsFlowHandler(OptionsFlowBase, _OptionsFlowMixin, _ContainerLoginMixi
                             errors["new_secrets_json"] = "invalid_json"
                         else:
                             has_shared, _has_owner = _secrets_key_status(parsed)
-                            if not has_shared:
-                                # Single-key rule: reject a shared_key-less
-                                # bundle before any persist/reload. Field
-                                # slot (like invalid_json) because it is a
+                            if not has_shared and not confirm_phone_only:
+                                # Reject a shared_key-less bundle before any
+                                # persist/reload unless the user explicitly
+                                # confirmed the phone-only opt-in. Field slot
+                                # (like invalid_json) because it is a
                                 # correctable paste, not a bundle/network
                                 # state.
                                 errors["new_secrets_json"] = "keys_missing"
@@ -10118,13 +10418,19 @@ class OptionsFlowHandler(OptionsFlowBase, _OptionsFlowMixin, _ContainerLoginMixi
                                             )
                                             if alt:
                                                 to_persist = alt
+                                        persisted = _persist_secrets_bundle(
+                                            parsed,
+                                            to_persist,
+                                            phone_only=confirm_phone_only,
+                                        )
                                         updated_data = {
                                             **entry.data,
                                             DATA_AUTH_METHOD: _AUTH_METHOD_SECRETS,
-                                            **_persist_secrets_bundle(
-                                                parsed, to_persist
-                                            ),
+                                            **persisted,
                                         }
+                                        _clear_stale_phone_only_flag(
+                                            updated_data, persisted
+                                        )
                                         if not (
                                             isinstance(to_persist, str)
                                             and to_persist.startswith("aas_et/")
@@ -10151,11 +10457,15 @@ class OptionsFlowHandler(OptionsFlowBase, _OptionsFlowMixin, _ContainerLoginMixi
                         )
                         cands = _extract_oauth_candidates_from_secrets(parsed)
                         token_first = cands[0][1] if cands else ""
+                        persisted = _persist_secrets_bundle(
+                            parsed, token_first, phone_only=confirm_phone_only
+                        )
                         updated_data = {
                             **entry.data,
                             DATA_AUTH_METHOD: _AUTH_METHOD_SECRETS,
-                            **_persist_secrets_bundle(parsed, token_first),
+                            **persisted,
                         }
+                        _clear_stale_phone_only_flag(updated_data, persisted)
                         if not (
                             isinstance(token_first, str)
                             and token_first.startswith("aas_et/")

@@ -160,7 +160,7 @@ The manifest classifies Google Find My Device as a **hub** integration. Home Ass
 
 ### <ins>Authentication Part 1 (generate `secrets.json`)</ins>
 
-Generate the `secrets.json` bundle with **this repository's own login tooling**. It runs the integration's up-to-date fork code, so the bundle is exactly what Home Assistant consumes, and it retrieves **both** required keys (including the `shared_key`) automatically in a single run — no manual device selection, and none of the `keys_missing` pitfalls of the external script below.
+Generate the `secrets.json` bundle with **this repository's own login tooling**. It runs the integration's up-to-date fork code, so the bundle is exactly what Home Assistant consumes, and it retrieves **both** required keys (including the `shared_key`) automatically in a single run — no manual device selection, and none of the missing-`shared_key` pitfalls of the external script below.
 
 > [!IMPORTANT]
 > Whichever option you pick, run the login from the **same public IP address / network** that your Home Assistant instance uses, and sign in with the **same Google account** that owns the trackers. Google ties the end-to-end encryption keys in `secrets.json` to the account and may revoke them when requests arrive from a different IP or region. A mismatch produces a bundle that lists your devices and can ring them, but cannot decrypt any location reports — see [Devices appear but no location updates](#authentication-expires-repeatedly).
@@ -190,7 +190,13 @@ When either option finishes, copy the entire contents of the generated `secrets.
 If you prefer the external tool, navigate to [GoogleFindMyTools](https://github.com/leonboe1/GoogleFindMyTools?tab=readme-ov-file#how-to-use) and follow the "How to use" directions for the `main.py` script. Two caveats make the options above the more robust choice:
 
 > [!WARNING]
-> You **MUST** go through **2 login processes**. After the first login your available devices are listed; you must then **select a device to locate**, which triggers a **second** login and retrieves the `shared_key`. If you stop after the device list appears, the resulting `secrets.json` has no `shared_key` and Home Assistant rejects the import with a `keys_missing` error, because locations cannot be decrypted without it.
+> You **MUST** go through **2 login processes**. After the first login your available devices are listed; you must then **select a device to locate**, which triggers a **second** login and retrieves the `shared_key`. If you stop after the device list appears, the resulting `secrets.json` has no `shared_key`. A bundle without `shared_key` is still rejected by default with `keys_missing`, because Find Hub trackers cannot be decrypted without it. Accounts that own **only Android phones** never receive a `shared_key` (Google issues it only once a tracker is paired) and phones do not need one, so those users can tick the explicit phone-only confirmation on the import screen ("I only have phones; trackers will not be located") to import the bundle anyway. Every import surface asks the same question: pasting `secrets.json`, the pre-found local bundle, credential refresh in the options, reauth, and a discovered card.
+
+How to add the `shared_key` later (for example after pairing your first Find Hub tracker):
+
+1. Run the login tool again (Docker login helper or `main.py`) so it retrieves the `shared_key` together with the owner key, and let it finish both login steps. On Home Assistant OS or Supervised, the "Google Find My Device sign-in" app does the same; do not skip its key-retrieval step.
+2. Import the new `secrets.json` in Home Assistant: open the integration and use **Configure > Update credentials** (or paste it when a repair issue asks). The entry stops being phones-only as soon as a bundle with `shared_key` is stored.
+3. If a tracker is already paired while the entry is still phones-only, it is not located; only that tracker is affected and the integration raises a repair issue telling you to run the login tool again and import the new `secrets.json`. Your phones keep working, the poll cycle is not marked failed and no account-wide re-authentication starts. A re-authentication caused by a missing or wrong `shared_key` always requires a bundle that contains the key, so it cannot loop.
 
 > [!NOTE]
 > The external browser login can abort with a Chrome/ChromeDriver version mismatch ([BSkando#207](https://github.com/BSkando/GoogleFindMy-HA/issues/207)). If you follow all of Leon's steps and still cannot get through the `main.py` sequence, try [BSkando/GoogleFindMyTools](https://github.com/BSkando/GoogleFindMyTools), or use Option A above, which sidesteps the desktop-Chrome dependency entirely.

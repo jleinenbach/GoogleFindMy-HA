@@ -94,33 +94,47 @@
       },
       "found_local_bundle": {
         "title": "Znaleziono istniejące poświadczenia",
-        "description": "W tym systemie jest już plik poświadczeń dla {email}:\n\n`{bundle_path}` (ostatnio zapisany {bundle_age} temu)\n\nZaimportuj go teraz, aby dokończyć konfigurację bez ponownego logowania do Google.\n\n**Bezpieczeństwo:** Te poświadczenia mogą dawać dostęp do całego twojego konta Google, a nie tylko do Find Hub. Home Assistant przechowuje je w postaci niezaszyfrowanej i dołącza do kopii zapasowych, dlatego pozostaw szyfrowanie kopii zapasowych włączone. Osobne konto Google dla lokalizatorów ogranicza szkody w razie wycieku.",
+        "description": "W tym systemie jest już plik poświadczeń dla {email}:\n\n`{bundle_path}` (ostatnio zapisany {bundle_age} temu)\n\nZaimportuj go teraz, aby dokończyć konfigurację bez ponownego logowania do Google.\n\nJeśli ten plik nie zawiera klucza szyfrowania (shared_key), a konto ma tylko telefony, zaznacz potwierdzenie poniżej. Lokalizatory na koncie nie będą lokalizowane, dopóki nie zaimportujesz pliku danych logowania zawierającego shared_key.\n\n**Bezpieczeństwo:** Te poświadczenia mogą dawać dostęp do całego twojego konta Google, a nie tylko do Find Hub. Home Assistant przechowuje je w postaci niezaszyfrowanej i dołącza do kopii zapasowych, dlatego pozostaw szyfrowanie kopii zapasowych włączone. Osobne konto Google dla lokalizatorów ogranicza szkody w razie wycieku.",
         "data": {
-          "use_found_bundle": "Zaimportuj znalezione poświadczenia"
+          "use_found_bundle": "Zaimportuj znalezione poświadczenia",
+          "confirm_phone_only": "Mam tylko telefony; lokalizatory nie będą lokalizowane"
         },
         "data_description": {
-          "use_found_bundle": "Zostaw tę opcję włączoną, aby zaimportować pokazany wyżej plik. Wyłącz ją, aby samodzielnie wybrać metodę uwierzytelniania."
+          "use_found_bundle": "Zostaw tę opcję włączoną, aby zaimportować pokazany wyżej plik. Wyłącz ją, aby samodzielnie wybrać metodę uwierzytelniania.",
+          "confirm_phone_only": "Zaznacz to tylko wtedy, gdy konto ma telefony i nie ma żadnych lokalizatorów Find Hub. Lokalizatory dodane później nie będą lokalizowane, dopóki ponownie nie uruchomisz narzędzia logowania i nie zaimportujesz pliku secrets.json zawierającego shared_key."
         }
       },
       "discovery_confirm": {
         "title": "Znaleziono poświadczenia Google Find My Device",
-        "description": "Znaleziono poświadczenia dla {email}.\n\nKontynuuj, aby użyć ich w Home Assistant. Jeśli konto jest już skonfigurowane, zostaniesz najpierw zapytany, zanim cokolwiek zostanie zastąpione.\n\n**Bezpieczeństwo:** Te poświadczenia mogą dawać dostęp do całego twojego konta Google, a nie tylko do Find Hub. Home Assistant przechowuje je w postaci niezaszyfrowanej i dołącza do kopii zapasowych, dlatego pozostaw szyfrowanie kopii zapasowych włączone. Osobne konto Google dla lokalizatorów ogranicza szkody w razie wycieku."
+        "description": "Znaleziono poświadczenia dla {email}.\n\nJeśli te dane logowania nie zawierają klucza szyfrowania (shared_key): Google wydaje ten klucz dopiero po sparowaniu lokalizatora Find Hub z kontem. Telefony nadal działają bez niego, ale lokalizatory na tym koncie nie będą lokalizowane. Jeśli konto ma tylko telefony, zaznacz potwierdzenie poniżej. Aby później lokalizować lokalizatory, ponownie uruchom narzędzie logowania i zaimportuj nowy plik secrets.json.\n\nKontynuuj, aby użyć ich w Home Assistant. Jeśli konto jest już skonfigurowane, zostaniesz najpierw zapytany, zanim cokolwiek zostanie zastąpione.\n\n**Bezpieczeństwo:** Te poświadczenia mogą dawać dostęp do całego twojego konta Google, a nie tylko do Find Hub. Home Assistant przechowuje je w postaci niezaszyfrowanej i dołącza do kopii zapasowych, dlatego pozostaw szyfrowanie kopii zapasowych włączone. Osobne konto Google dla lokalizatorów ogranicza szkody w razie wycieku.",
+        "data": {
+          "confirm_phone_only": "Mam tylko telefony; lokalizatory nie będą lokalizowane"
+        },
+        "data_description": {
+          "confirm_phone_only": "Zaznacz to tylko wtedy, gdy konto ma telefony i nie ma żadnych lokalizatorów Find Hub. Lokalizatory dodane później nie będą lokalizowane, dopóki ponownie nie uruchomisz narzędzia logowania i nie zaimportujesz pliku secrets.json zawierającego shared_key."
+        }
       },
       "discovery_overwrite": {
         "title": "Zastąpić zapisane poświadczenia?",
-        "description": "{email} jest już skonfigurowane w Home Assistant, a właśnie znaleziono nowy plik poświadczeń.\n\nZastąpienie zapisuje nowe poświadczenia we wpisie i przeładowuje go. Jeśli odmówisz, wpis pozostanie bez zmian.\n\n**Bezpieczeństwo:** Te poświadczenia mogą dawać dostęp do całego twojego konta Google, a nie tylko do Find Hub. Home Assistant przechowuje je w postaci niezaszyfrowanej i dołącza do kopii zapasowych, dlatego pozostaw szyfrowanie kopii zapasowych włączone. Osobne konto Google dla lokalizatorów ogranicza szkody w razie wycieku.",
+        "description": "{email} jest już skonfigurowane w Home Assistant, a właśnie znaleziono nowy plik poświadczeń.\n\nJeśli te dane logowania nie zawierają klucza szyfrowania (shared_key): Google wydaje ten klucz dopiero po sparowaniu lokalizatora Find Hub z kontem. Telefony nadal działają bez niego, ale lokalizatory na tym koncie nie będą lokalizowane. Jeśli konto ma tylko telefony, zaznacz potwierdzenie poniżej. Aby później lokalizować lokalizatory, ponownie uruchom narzędzie logowania i zaimportuj nowy plik secrets.json.\n\nZastąpienie zapisuje nowe poświadczenia we wpisie i przeładowuje go. Jeśli odmówisz, wpis pozostanie bez zmian.\n\n**Bezpieczeństwo:** Te poświadczenia mogą dawać dostęp do całego twojego konta Google, a nie tylko do Find Hub. Home Assistant przechowuje je w postaci niezaszyfrowanej i dołącza do kopii zapasowych, dlatego pozostaw szyfrowanie kopii zapasowych włączone. Osobne konto Google dla lokalizatorów ogranicza szkody w razie wycieku.",
         "data": {
-          "overwrite_credentials": "Zastąp zapisane poświadczenia"
+          "overwrite_credentials": "Zastąp zapisane poświadczenia",
+          "confirm_phone_only": "Mam tylko telefony; lokalizatory nie będą lokalizowane"
         },
         "data_description": {
-          "overwrite_credentials": "Zostaw tę opcję włączoną, jeśli właśnie zalogowano się ponownie. Wyłącz ją, aby zachować poświadczenia, których Home Assistant używa obecnie."
+          "overwrite_credentials": "Zostaw tę opcję włączoną, jeśli właśnie zalogowano się ponownie. Wyłącz ją, aby zachować poświadczenia, których Home Assistant używa obecnie.",
+          "confirm_phone_only": "Zaznacz to tylko wtedy, gdy konto ma telefony i nie ma żadnych lokalizatorów Find Hub. Lokalizatory dodane później nie będą lokalizowane, dopóki ponownie nie uruchomisz narzędzia logowania i nie zaimportujesz pliku secrets.json zawierającego shared_key."
         }
       },
       "secrets_json": {
         "title": "GoogleFindMyTools secrets.json",
-        "description": "Uruchom GoogleFindMyTools (Chrome), aby wygenerować tokeny uwierzytelniające, a następnie wklej poniżej pełną zawartość pliku Auth/secrets.json.\n\nW Home Assistant OS lub Supervised aplikacja **Google Find My Device sign-in** utworzy secrets.json za ciebie. Dodaj jej repozytorium: {app_repository}\n\n**Bezpieczeństwo:** Te poświadczenia mogą dawać dostęp do całego twojego konta Google, a nie tylko do Find Hub. Home Assistant przechowuje je w postaci niezaszyfrowanej i dołącza do kopii zapasowych, dlatego pozostaw szyfrowanie kopii zapasowych włączone. Osobne konto Google dla lokalizatorów ogranicza szkody w razie wycieku.",
+        "description": "Uruchom GoogleFindMyTools (Chrome), aby wygenerować tokeny uwierzytelniające, a następnie wklej poniżej pełną zawartość pliku Auth/secrets.json.\n\nW Home Assistant OS lub Supervised aplikacja **Google Find My Device sign-in** utworzy secrets.json za ciebie. Dodaj jej repozytorium: {app_repository}\n\nJeśli ten plik nie zawiera klucza szyfrowania (shared_key), a konto ma tylko telefony, zaznacz potwierdzenie poniżej. Lokalizatory na koncie nie będą lokalizowane, dopóki nie zaimportujesz pliku danych logowania zawierającego shared_key.\n\n**Bezpieczeństwo:** Te poświadczenia mogą dawać dostęp do całego twojego konta Google, a nie tylko do Find Hub. Home Assistant przechowuje je w postaci niezaszyfrowanej i dołącza do kopii zapasowych, dlatego pozostaw szyfrowanie kopii zapasowych włączone. Osobne konto Google dla lokalizatorów ogranicza szkody w razie wycieku.",
         "data": {
-          "secrets_json": "Zawartość pliku secrets.json"
+          "secrets_json": "Zawartość pliku secrets.json",
+          "confirm_phone_only": "Mam tylko telefony; lokalizatory nie będą lokalizowane"
+        },
+        "data_description": {
+          "confirm_phone_only": "Zaznacz to tylko wtedy, gdy konto ma telefony i nie ma żadnych lokalizatorów Find Hub. Lokalizatory dodane później nie będą lokalizowane, dopóki ponownie nie uruchomisz narzędzia logowania i nie zaimportujesz pliku secrets.json zawierającego shared_key."
         }
       },
       "device_selection": {
@@ -151,11 +165,14 @@
       },
       "reauth_confirm": {
         "title": "Ponowne uwierzytelnienie",
-        "description": "Twoje poświadczenia dla **{email}** wydają się nieprawidłowe lub wygasłe. Podaj nowe poświadczenia poniżej.\n\nWklej pełną zawartość nowego pliku **secrets.json** (wygenerowanego przez uruchomienie GoogleFindMyTools).\n\nUwaga: adres e-mail konta jest ustalony dla tego ponownego uwierzytelnienia; aby użyć innego konta, usuń integrację i dodaj ją ponownie.\n\nW Home Assistant OS lub Supervised aplikacja **Google Find My Device sign-in** utworzy secrets.json za ciebie. Dodaj jej repozytorium: {app_repository}\n\n**Bezpieczeństwo:** Te poświadczenia mogą dawać dostęp do całego twojego konta Google, a nie tylko do Find Hub. Home Assistant przechowuje je w postaci niezaszyfrowanej i dołącza do kopii zapasowych, dlatego pozostaw szyfrowanie kopii zapasowych włączone. Osobne konto Google dla lokalizatorów ogranicza szkody w razie wycieku.",
+        "description": "Twoje poświadczenia dla **{email}** wydają się nieprawidłowe lub wygasłe. Podaj nowe poświadczenia poniżej.\n\nWklej pełną zawartość nowego pliku **secrets.json** (wygenerowanego przez uruchomienie GoogleFindMyTools).\n\nUwaga: adres e-mail konta jest ustalony dla tego ponownego uwierzytelnienia; aby użyć innego konta, usuń integrację i dodaj ją ponownie.\n\nW Home Assistant OS lub Supervised aplikacja **Google Find My Device sign-in** utworzy secrets.json za ciebie. Dodaj jej repozytorium: {app_repository}\n\nJeśli to ponowne uwierzytelnienie zostało uruchomione z powodu brakującego lub błędnego shared_key, nowy plik secrets.json musi zawierać ten klucz. Tylko gdy zostało ono uruchomione z innego powodu (na przykład wygasłego tokenu) na koncie, które ma tylko telefony, można zaakceptować plik bez shared_key, zaznaczając potwierdzenie dla samych telefonów, gdy zostanie wyświetlone.\n\n**Bezpieczeństwo:** Te poświadczenia mogą dawać dostęp do całego twojego konta Google, a nie tylko do Find Hub. Home Assistant przechowuje je w postaci niezaszyfrowanej i dołącza do kopii zapasowych, dlatego pozostaw szyfrowanie kopii zapasowych włączone. Osobne konto Google dla lokalizatorów ogranicza szkody w razie wycieku.",
         "data": {
-          "secrets_json": "Nowy plik secrets.json (pełna zawartość)"
+          "secrets_json": "Nowy plik secrets.json (pełna zawartość)",
+          "confirm_phone_only": "Mam tylko telefony; lokalizatory nie będą lokalizowane"
         },
-        "data_description": {}
+        "data_description": {
+          "confirm_phone_only": "Zaznacz to tylko wtedy, gdy konto ma telefony i nie ma żadnych lokalizatorów Find Hub. Lokalizatory dodane później nie będą lokalizowane, dopóki ponownie nie uruchomisz narzędzia logowania i nie zaimportujesz pliku secrets.json zawierającego shared_key."
+        }
       },
       "migrate_complete": {
         "title": "Migracja zakończona",
@@ -167,7 +184,7 @@
       "invalid_auth": "Nieprawidłowe uwierzytelnienie. Podaj nowy token i/lub zaloguj się ponownie.",
       "invalid_token": "Nieprawidłowy token/e-mail lub brakuje wymaganych pól.",
       "invalid_json": "Nieprawidłowy format JSON w zawartości pliku secrets.json.",
-      "keys_missing": "secrets.json nie zawiera klucza szyfrowania (shared_key); lokalizacji nie można odszyfrować. Wygeneruj go ponownie z pełnym pobraniem kluczy: dołączone narzędzie CLI (main.py) pobiera oba klucze automatycznie lub w GoogleFindMyTools wybierz urządzenie do zlokalizowania przed wyeksportowaniem.",
+      "keys_missing": "Plik secrets.json nie zawiera klucza szyfrowania (shared_key), więc lokalizatory nie mogą być lokalizowane. Jeśli to konto ma tylko telefony, zaznacz potwierdzenie poniżej. W przeciwnym razie ponownie uruchom narzędzie logowania, aby pobrało klucz, i zaimportuj nowy plik secrets.json.",
       "no_devices": "Nie znaleziono urządzeń. Upewnij się, że „Znajdź moje urządzenie” jest włączone na Twoim koncie Google.",
       "cannot_connect": "Nie udało się połączyć z API Google. Może to być problem tymczasowy — spróbuj ponownie później.",
       "dependency_not_ready": "Brakuje wymaganych zależności integracji. Zainstaluj wymagania Google Find My Device i uruchom ponownie Home Assistant.",
@@ -175,7 +192,8 @@
       "choose_one": "Podaj dokładnie jedną metodę poświadczeń.",
       "required": "To pole jest wymagane.",
       "unknown": "Wystąpił nieoczekiwany błąd.",
-      "email_mismatch": "Podane dane logowania należą do innego konta Google. Aby dodać to konto, utwórz nową integrację; ponowne uwierzytelnienie nie może zmienić konta dla tego wpisu."
+      "email_mismatch": "Podane dane logowania należą do innego konta Google. Aby dodać to konto, utwórz nową integrację; ponowne uwierzytelnienie nie może zmienić konta dla tego wpisu.",
+      "keys_missing_required": "Nowy plik secrets.json nie zawiera klucza szyfrowania (shared_key). To ponowne uwierzytelnienie zostało uruchomione, ponieważ shared_key brakuje lub jest błędny, więc nowy plik musi zawierać użyteczny shared_key. Ponownie uruchom narzędzie logowania, aby pobrało klucz, a następnie zaimportuj nowy plik secrets.json."
     },
     "abort": {
       "already_configured": "Google Find My Device jest już skonfigurowane.",
@@ -310,9 +328,13 @@
       },
       "credentials": {
         "title": "Aktualizuj poświadczenia (opcjonalnie)",
-        "description": "Zaktualizuj swoje poświadczenia. Istniejące wartości nie są wyświetlane ze względów bezpieczeństwa.\n\nWklej pełną zawartość nowego pliku **secrets.json** (wygenerowanego przez uruchomienie GoogleFindMyTools).\n\nPo wysłaniu poświadczenia są weryfikowane i zapisywane; integracja przeładowuje się bez zmiany nazw twoich encji.\n\nW Home Assistant OS lub Supervised aplikacja **Google Find My Device sign-in** utworzy secrets.json za ciebie. Dodaj jej repozytorium: {app_repository}\n\n**Bezpieczeństwo:** Te poświadczenia mogą dawać dostęp do całego twojego konta Google, a nie tylko do Find Hub. Home Assistant przechowuje je w postaci niezaszyfrowanej i dołącza do kopii zapasowych, dlatego pozostaw szyfrowanie kopii zapasowych włączone. Osobne konto Google dla lokalizatorów ogranicza szkody w razie wycieku.",
+        "description": "Zaktualizuj swoje poświadczenia. Istniejące wartości nie są wyświetlane ze względów bezpieczeństwa.\n\nWklej pełną zawartość nowego pliku **secrets.json** (wygenerowanego przez uruchomienie GoogleFindMyTools).\n\nPo wysłaniu poświadczenia są weryfikowane i zapisywane; integracja przeładowuje się bez zmiany nazw twoich encji.\n\nW Home Assistant OS lub Supervised aplikacja **Google Find My Device sign-in** utworzy secrets.json za ciebie. Dodaj jej repozytorium: {app_repository}\n\nJeśli ten plik nie zawiera klucza szyfrowania (shared_key), a konto ma tylko telefony, zaznacz potwierdzenie poniżej. Lokalizatory na koncie nie będą lokalizowane, dopóki nie zaimportujesz pliku danych logowania zawierającego shared_key.\n\n**Bezpieczeństwo:** Te poświadczenia mogą dawać dostęp do całego twojego konta Google, a nie tylko do Find Hub. Home Assistant przechowuje je w postaci niezaszyfrowanej i dołącza do kopii zapasowych, dlatego pozostaw szyfrowanie kopii zapasowych włączone. Osobne konto Google dla lokalizatorów ogranicza szkody w razie wycieku.",
         "data": {
-          "new_secrets_json": "Nowy plik secrets.json (pełna zawartość)"
+          "new_secrets_json": "Nowy plik secrets.json (pełna zawartość)",
+          "confirm_phone_only": "Mam tylko telefony; lokalizatory nie będą lokalizowane"
+        },
+        "data_description": {
+          "confirm_phone_only": "Zaznacz to tylko wtedy, gdy konto ma telefony i nie ma żadnych lokalizatorów Find Hub. Lokalizatory dodane później nie będą lokalizowane, dopóki ponownie nie uruchomisz narzędzia logowania i nie zaimportujesz pliku secrets.json zawierającego shared_key."
         }
       },
       "settings": {
@@ -397,7 +419,7 @@
     },
     "error": {
       "invalid_json": "Nieprawidłowy format JSON w zawartości pliku secrets.json.",
-      "keys_missing": "secrets.json nie zawiera klucza szyfrowania (shared_key); lokalizacji nie można odszyfrować. Wygeneruj go ponownie z pełnym pobraniem kluczy: dołączone narzędzie CLI (main.py) pobiera oba klucze automatycznie lub w GoogleFindMyTools wybierz urządzenie do zlokalizowania przed wyeksportowaniem.",
+      "keys_missing": "Plik secrets.json nie zawiera klucza szyfrowania (shared_key), więc lokalizatory nie mogą być lokalizowane. Jeśli to konto ma tylko telefony, zaznacz potwierdzenie poniżej. W przeciwnym razie ponownie uruchom narzędzie logowania, aby pobrało klucz, i zaimportuj nowy plik secrets.json.",
       "invalid": "Walidacja nie powiodła się. Sprawdź swoje dane.",
       "invalid_auth": "Nieprawidłowe uwierzytelnienie. Podaj nowy token i/lub zaloguj się ponownie.",
       "cannot_connect": "Nie udało się połączyć z API Google.",
@@ -1152,6 +1174,10 @@
           "storage_not_readable": "Nie udało się odczytać folderu `.storage`, więc nic nie zostało usunięte. Spróbuj ponownie później."
         }
       }
+    },
+    "shared_key_missing_tracker": {
+      "title": "Lokalizator wymaga klucza szyfrowania (shared_key)",
+      "description": "To konto zostało skonfigurowane jako konto tylko z telefonami, więc jego plik secrets.json nie zawiera shared_key. Na koncie jest teraz lokalizator Find Hub, który potrzebuje tego klucza do szyfrowania i odszyfrowywania swoich lokalizacji; lokalizacje lokalizatora pozostaną niedostępne, dopóki brakuje klucza. Twoje telefony nie są dotknięte.\n\nPonownie uruchom narzędzie logowania (pomocnik logowania Docker lub `main.py`), aby pobrało klucz, a następnie zaimportuj nowy plik `secrets.json` w integracji: Ustawienia > Urządzenia i usługi > Google Find My Device > Konfiguruj > Zaktualizuj dane logowania. W Home Assistant OS lub Supervised aplikacja \"Google Find My Device sign-in\" również tworzy nowy plik secrets.json. Jeśli narzędzie zachowuje starszy plik secrets.json, najpierw usuń ten plik lub uruchom narzędzie z opcją `--reauth` (pomocnik Docker: `GFMY_ARGS=--reauth`)."
     }
   },
   "exceptions": {

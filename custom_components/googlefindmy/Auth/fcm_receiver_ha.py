@@ -111,6 +111,7 @@ from custom_components.googlefindmy.NovaApi.ExecuteAction.LocateTracker.decrypt_
     DecryptionError,
     OwnerKeyLookupTransientError,
     OwnerKeyVersionUnavailableError,
+    SharedKeyMissingError,
     StaleOwnerKeyError,
     any_real_location_record,
     async_decrypt_location_response_locations,
@@ -137,6 +138,7 @@ else:
 # Integration-level tunables (safe fallbacks if missing)
 try:
     from custom_components.googlefindmy.const import (
+        DATA_PHONE_ONLY_ACCOUNT,
         DATA_SECRET_BUNDLE,
         DOMAIN,
         FCM_ABORT_ON_SEQ_ERROR_COUNT,
@@ -3463,7 +3465,12 @@ class FcmReceiverHA:
     # -------------------- Decode helper --------------------
 
     def _note_decrypt_failure_for_entry(
-        self, entry_id: str, *, stale: bool, error: Exception
+        self,
+        entry_id: str,
+        *,
+        stale: bool,
+        error: Exception,
+        device_id: str | None = None,
     ) -> None:
         """Feed a background-path decryption failure into the matching coordinator(s).
 
@@ -3480,7 +3487,10 @@ class FcmReceiverHA:
         hass = self._hass
         for coordinator in self._coordinators_for_entries({entry_id}):
             try:
-                escalate = coordinator.note_decrypt_failure(stale=stale, error=error)
+                note_kwargs: dict[str, Any] = {"stale": stale, "error": error}
+                if device_id:
+                    note_kwargs["device_id"] = device_id
+                escalate = coordinator.note_decrypt_failure(**note_kwargs)
             except Exception as err:  # noqa: BLE001 - never break the push path
                 _LOGGER.debug(
                     "note_decrypt_failure failed for entry %s: %s",
@@ -3504,7 +3514,12 @@ class FcmReceiverHA:
                             ReauthReasonCode.DECRYPT_STALE_KEY,
                             origin="fcm_receiver_ha.py:_note_decrypt_failure_for_entry",
                         )
-                    entry.async_start_reauth(hass)
+                    entry.async_start_reauth(
+                        hass,
+                        context={
+                            "reauth_code": str(ReauthReasonCode.DECRYPT_STALE_KEY),
+                        },
+                    )
 
     def _note_decrypt_success_for_entry(self, entry_id: str) -> None:
         """Feed a background-path decryption success into the matching coordinator(s).
@@ -3541,7 +3556,7 @@ class FcmReceiverHA:
         )
         return payload
 
-    async def _decode_background_update_async(  # noqa: PLR0911, PLR0912
+    async def _decode_background_update_async(  # noqa: PLR0911, PLR0912, PLR0915
         self, entry_id: str, hex_string: str
     ) -> tuple[JSONDict, bool]:
         """Decode background location using protobuf decoders.
@@ -3598,14 +3613,47 @@ class FcmReceiverHA:
                     )
                     return {}, False
                 except DecryptionError as dec_err:
-                    _LOGGER.warning(
-                        "Background location decryption failed for entry %s: %s. "
-                        "Escalates to re-authentication if it persists.",
-                        entry_id,
-                        dec_err,
+                    phone_only_gap = isinstance(dec_err, SharedKeyMissingError) and any(
+                        isinstance(
+                            getattr(
+                                getattr(coordinator, "config_entry", None),
+                                "data",
+                                None,
+                            ),
+                            Mapping,
+                        )
+                        and getattr(coordinator.config_entry, "data", {}).get(
+                            DATA_PHONE_ONLY_ACCOUNT
+                        )
+                        is True
+                        for coordinator in self._coordinators_for_entries({entry_id})
+                    )
+                    if phone_only_gap:
+                        _LOGGER.warning(
+                            "Background location decryption failed for entry %s: "
+                            "%s. The account is set up as phones-only, so no "
+                            "re-authentication is started; run the login tool "
+                            "again and import the new secrets.json.",
+                            entry_id,
+                            dec_err,
+                        )
+                    else:
+                        _LOGGER.warning(
+                            "Background location decryption failed for entry %s: "
+                            "%s. Escalates to re-authentication if it persists.",
+                            entry_id,
+                            dec_err,
+                        )
+                    device_id = (
+                        self._extract_canonic_id_from_response(hex_string)
+                        if phone_only_gap
+                        else None
                     )
                     self._note_decrypt_failure_for_entry(
-                        entry_id, stale=False, error=dec_err
+                        entry_id,
+                        stale=False,
+                        error=dec_err,
+                        device_id=device_id,
                     )
                     return {}, False
                 except OwnerKeyLookupTransientError as transient_err:

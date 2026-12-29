@@ -94,33 +94,47 @@
       },
       "found_local_bundle": {
         "title": "Identifiants existants trouvés",
-        "description": "Un fichier d'identifiants pour {email} est déjà présent sur ce système :\n\n`{bundle_path}` (écrit pour la dernière fois il y a {bundle_age})\n\nImportez-le maintenant pour terminer la configuration sans vous reconnecter à Google.\n\n**Sécurité :** Ces identifiants peuvent donner accès à l'ensemble de votre compte Google, pas seulement à Find Hub. Home Assistant les enregistre sans chiffrement et les inclut dans les sauvegardes ; laissez donc le chiffrement des sauvegardes activé. Un compte Google distinct pour vos traceurs limite les dégâts en cas de fuite.",
+        "description": "Un fichier d'identifiants pour {email} est déjà présent sur ce système :\n\n`{bundle_path}` (écrit pour la dernière fois il y a {bundle_age})\n\nImportez-le maintenant pour terminer la configuration sans vous reconnecter à Google.\n\nSi ce fichier ne contient aucune clé de chiffrement (shared_key) et que le compte ne contient que des téléphones, cochez la confirmation ci-dessous. Les traceurs du compte ne seront pas localisés tant que vous n'aurez pas importé un fichier d'identifiants contenant shared_key.\n\n**Sécurité :** Ces identifiants peuvent donner accès à l'ensemble de votre compte Google, pas seulement à Find Hub. Home Assistant les enregistre sans chiffrement et les inclut dans les sauvegardes ; laissez donc le chiffrement des sauvegardes activé. Un compte Google distinct pour vos traceurs limite les dégâts en cas de fuite.",
         "data": {
-          "use_found_bundle": "Importer les identifiants trouvés"
+          "use_found_bundle": "Importer les identifiants trouvés",
+          "confirm_phone_only": "Je n'ai que des téléphones ; les traceurs ne seront pas localisés"
         },
         "data_description": {
-          "use_found_bundle": "Laissez cette option activée pour importer le fichier affiché ci-dessus. Désactivez-la pour choisir vous-même une méthode d'authentification."
+          "use_found_bundle": "Laissez cette option activée pour importer le fichier affiché ci-dessus. Désactivez-la pour choisir vous-même une méthode d'authentification.",
+          "confirm_phone_only": "Ne cochez ceci que si le compte contient des téléphones et aucun traceur Find Hub. Les traceurs ajoutés plus tard ne seront pas localisés tant que vous n'aurez pas relancé l'outil de connexion et importé un secrets.json contenant shared_key."
         }
       },
       "discovery_confirm": {
         "title": "Identifiants Google Find My Device trouvés",
-        "description": "Des identifiants ont été trouvés pour {email}.\n\nContinuez pour les utiliser dans Home Assistant. Si le compte est déjà configuré, il vous sera demandé confirmation avant tout remplacement.\n\n**Sécurité :** Ces identifiants peuvent donner accès à l'ensemble de votre compte Google, pas seulement à Find Hub. Home Assistant les enregistre sans chiffrement et les inclut dans les sauvegardes ; laissez donc le chiffrement des sauvegardes activé. Un compte Google distinct pour vos traceurs limite les dégâts en cas de fuite."
+        "description": "Des identifiants ont été trouvés pour {email}.\n\nSi ces identifiants ne contiennent aucune clé de chiffrement (shared_key) : Google ne délivre cette clé qu'une fois un traceur Find Hub associé au compte. Les téléphones fonctionnent toujours sans elle, mais les traceurs de ce compte ne seront pas localisés. Si le compte ne contient que des téléphones, cochez la confirmation ci-dessous. Pour localiser des traceurs plus tard, relancez l'outil de connexion et importez le nouveau secrets.json.\n\nContinuez pour les utiliser dans Home Assistant. Si le compte est déjà configuré, il vous sera demandé confirmation avant tout remplacement.\n\n**Sécurité :** Ces identifiants peuvent donner accès à l'ensemble de votre compte Google, pas seulement à Find Hub. Home Assistant les enregistre sans chiffrement et les inclut dans les sauvegardes ; laissez donc le chiffrement des sauvegardes activé. Un compte Google distinct pour vos traceurs limite les dégâts en cas de fuite.",
+        "data": {
+          "confirm_phone_only": "Je n'ai que des téléphones ; les traceurs ne seront pas localisés"
+        },
+        "data_description": {
+          "confirm_phone_only": "Ne cochez ceci que si le compte contient des téléphones et aucun traceur Find Hub. Les traceurs ajoutés plus tard ne seront pas localisés tant que vous n'aurez pas relancé l'outil de connexion et importé un secrets.json contenant shared_key."
+        }
       },
       "discovery_overwrite": {
         "title": "Remplacer les identifiants enregistrés ?",
-        "description": "{email} est déjà configuré dans Home Assistant, et un nouveau fichier d'identifiants vient d'être trouvé.\n\nLe remplacement écrit les nouveaux identifiants dans l'entrée existante et la recharge. Si vous refusez, l'entrée reste telle quelle.\n\n**Sécurité :** Ces identifiants peuvent donner accès à l'ensemble de votre compte Google, pas seulement à Find Hub. Home Assistant les enregistre sans chiffrement et les inclut dans les sauvegardes ; laissez donc le chiffrement des sauvegardes activé. Un compte Google distinct pour vos traceurs limite les dégâts en cas de fuite.",
+        "description": "{email} est déjà configuré dans Home Assistant, et un nouveau fichier d'identifiants vient d'être trouvé.\n\nSi ces identifiants ne contiennent aucune clé de chiffrement (shared_key) : Google ne délivre cette clé qu'une fois un traceur Find Hub associé au compte. Les téléphones fonctionnent toujours sans elle, mais les traceurs de ce compte ne seront pas localisés. Si le compte ne contient que des téléphones, cochez la confirmation ci-dessous. Pour localiser des traceurs plus tard, relancez l'outil de connexion et importez le nouveau secrets.json.\n\nLe remplacement écrit les nouveaux identifiants dans l'entrée existante et la recharge. Si vous refusez, l'entrée reste telle quelle.\n\n**Sécurité :** Ces identifiants peuvent donner accès à l'ensemble de votre compte Google, pas seulement à Find Hub. Home Assistant les enregistre sans chiffrement et les inclut dans les sauvegardes ; laissez donc le chiffrement des sauvegardes activé. Un compte Google distinct pour vos traceurs limite les dégâts en cas de fuite.",
         "data": {
-          "overwrite_credentials": "Remplacer les identifiants enregistrés"
+          "overwrite_credentials": "Remplacer les identifiants enregistrés",
+          "confirm_phone_only": "Je n'ai que des téléphones ; les traceurs ne seront pas localisés"
         },
         "data_description": {
-          "overwrite_credentials": "Laissez cette option activée si vous venez de vous reconnecter. Désactivez-la pour conserver les identifiants que Home Assistant utilise actuellement."
+          "overwrite_credentials": "Laissez cette option activée si vous venez de vous reconnecter. Désactivez-la pour conserver les identifiants que Home Assistant utilise actuellement.",
+          "confirm_phone_only": "Ne cochez ceci que si le compte contient des téléphones et aucun traceur Find Hub. Les traceurs ajoutés plus tard ne seront pas localisés tant que vous n'aurez pas relancé l'outil de connexion et importé un secrets.json contenant shared_key."
         }
       },
       "secrets_json": {
         "title": "GoogleFindMyTools secrets.json",
-        "description": "Exécutez GoogleFindMyTools (Chrome) pour générer des jetons d’authentification, puis collez ci-dessous le contenu complet du fichier Auth/secrets.json.\n\nSous Home Assistant OS ou Supervised, l'application **Google Find My Device sign-in** crée secrets.json pour vous. Ajoutez son dépôt : {app_repository}\n\n**Sécurité :** Ces identifiants peuvent donner accès à l'ensemble de votre compte Google, pas seulement à Find Hub. Home Assistant les enregistre sans chiffrement et les inclut dans les sauvegardes ; laissez donc le chiffrement des sauvegardes activé. Un compte Google distinct pour vos traceurs limite les dégâts en cas de fuite.",
+        "description": "Exécutez GoogleFindMyTools (Chrome) pour générer des jetons d’authentification, puis collez ci-dessous le contenu complet du fichier Auth/secrets.json.\n\nSous Home Assistant OS ou Supervised, l'application **Google Find My Device sign-in** crée secrets.json pour vous. Ajoutez son dépôt : {app_repository}\n\nSi ce fichier ne contient aucune clé de chiffrement (shared_key) et que le compte ne contient que des téléphones, cochez la confirmation ci-dessous. Les traceurs du compte ne seront pas localisés tant que vous n'aurez pas importé un fichier d'identifiants contenant shared_key.\n\n**Sécurité :** Ces identifiants peuvent donner accès à l'ensemble de votre compte Google, pas seulement à Find Hub. Home Assistant les enregistre sans chiffrement et les inclut dans les sauvegardes ; laissez donc le chiffrement des sauvegardes activé. Un compte Google distinct pour vos traceurs limite les dégâts en cas de fuite.",
         "data": {
-          "secrets_json": "Contenu du fichier secrets.json"
+          "secrets_json": "Contenu du fichier secrets.json",
+          "confirm_phone_only": "Je n'ai que des téléphones ; les traceurs ne seront pas localisés"
+        },
+        "data_description": {
+          "confirm_phone_only": "Ne cochez ceci que si le compte contient des téléphones et aucun traceur Find Hub. Les traceurs ajoutés plus tard ne seront pas localisés tant que vous n'aurez pas relancé l'outil de connexion et importé un secrets.json contenant shared_key."
         }
       },
       "device_selection": {
@@ -151,11 +165,14 @@
       },
       "reauth_confirm": {
         "title": "Se réauthentifier",
-        "description": "Vos identifiants pour **{email}** semblent invalides ou expirés. Fournissez de nouveaux identifiants ci-dessous.\n\nCollez le contenu complet d'un nouveau **secrets.json** (généré en exécutant GoogleFindMyTools).\n\nRemarque : l'adresse e-mail du compte est fixe pour cette réauthentification ; pour utiliser un autre compte, supprimez puis réajoutez l'intégration.\n\nSous Home Assistant OS ou Supervised, l'application **Google Find My Device sign-in** crée secrets.json pour vous. Ajoutez son dépôt : {app_repository}\n\n**Sécurité :** Ces identifiants peuvent donner accès à l'ensemble de votre compte Google, pas seulement à Find Hub. Home Assistant les enregistre sans chiffrement et les inclut dans les sauvegardes ; laissez donc le chiffrement des sauvegardes activé. Un compte Google distinct pour vos traceurs limite les dégâts en cas de fuite.",
+        "description": "Vos identifiants pour **{email}** semblent invalides ou expirés. Fournissez de nouveaux identifiants ci-dessous.\n\nCollez le contenu complet d'un nouveau **secrets.json** (généré en exécutant GoogleFindMyTools).\n\nRemarque : l'adresse e-mail du compte est fixe pour cette réauthentification ; pour utiliser un autre compte, supprimez puis réajoutez l'intégration.\n\nSous Home Assistant OS ou Supervised, l'application **Google Find My Device sign-in** crée secrets.json pour vous. Ajoutez son dépôt : {app_repository}\n\nSi cette réauthentification a été déclenchée par une shared_key absente ou incorrecte, le nouveau secrets.json doit contenir cette clé. Ce n'est que lorsqu'elle a été déclenchée par une autre cause (par exemple un jeton expiré) sur un compte ne contenant que des téléphones qu'un fichier sans shared_key peut être accepté, en utilisant la confirmation « téléphones uniquement » lorsqu'elle est affichée.\n\n**Sécurité :** Ces identifiants peuvent donner accès à l'ensemble de votre compte Google, pas seulement à Find Hub. Home Assistant les enregistre sans chiffrement et les inclut dans les sauvegardes ; laissez donc le chiffrement des sauvegardes activé. Un compte Google distinct pour vos traceurs limite les dégâts en cas de fuite.",
         "data": {
-          "secrets_json": "Nouveau secrets.json (contenu complet)"
+          "secrets_json": "Nouveau secrets.json (contenu complet)",
+          "confirm_phone_only": "Je n'ai que des téléphones ; les traceurs ne seront pas localisés"
         },
-        "data_description": {}
+        "data_description": {
+          "confirm_phone_only": "Ne cochez ceci que si le compte contient des téléphones et aucun traceur Find Hub. Les traceurs ajoutés plus tard ne seront pas localisés tant que vous n'aurez pas relancé l'outil de connexion et importé un secrets.json contenant shared_key."
+        }
       },
       "migrate_complete": {
         "title": "Migration terminée",
@@ -167,7 +184,7 @@
       "invalid_auth": "Authentification invalide. Fournissez un nouveau jeton et/ou reconnectez-vous.",
       "invalid_token": "Identifiants invalides (jeton/e-mail) ou champs requis manquants.",
       "invalid_json": "Format JSON invalide dans le contenu de secrets.json.",
-      "keys_missing": "secrets.json ne contient pas la clé de chiffrement (shared_key) ; les positions ne peuvent pas être déchiffrées. Régénérez-le avec une récupération complète des clés : la CLI fournie (main.py) récupère les deux clés automatiquement, ou dans GoogleFindMyTools sélectionnez un appareil à localiser avant l'export.",
+      "keys_missing": "secrets.json ne contient aucune clé de chiffrement (shared_key), les traceurs ne peuvent donc pas être localisés. Si ce compte ne contient que des téléphones, cochez la confirmation ci-dessous. Sinon, relancez l'outil de connexion pour qu'il récupère la clé et importez le nouveau secrets.json.",
       "no_devices": "Aucun appareil trouvé. Assurez-vous que « Localiser mon appareil » est activé sur votre compte Google.",
       "cannot_connect": "Échec de la connexion à l’API Google. Il peut s’agir d’un problème temporaire — réessayez plus tard.",
       "dependency_not_ready": "Des dépendances de l’intégration sont manquantes. Installez les dépendances requises de Google Find My Device et redémarrez Home Assistant.",
@@ -175,7 +192,8 @@
       "choose_one": "Veuillez fournir exactement une méthode d’authentification.",
       "required": "Ce champ est obligatoire.",
       "unknown": "Erreur inattendue.",
-      "email_mismatch": "Les identifiants fournis appartiennent à un autre compte Google. Pour ajouter ce compte, créez une nouvelle intégration ; la réauthentification ne peut pas changer le compte de cette entrée."
+      "email_mismatch": "Les identifiants fournis appartiennent à un autre compte Google. Pour ajouter ce compte, créez une nouvelle intégration ; la réauthentification ne peut pas changer le compte de cette entrée.",
+      "keys_missing_required": "Le nouveau secrets.json ne contient aucune clé de chiffrement (shared_key). Cette réauthentification a été lancée parce que la shared_key est absente ou incorrecte ; le nouveau fichier doit donc contenir une shared_key utilisable. Relancez l'outil de connexion pour qu'il récupère la clé, puis importez le nouveau secrets.json."
     },
     "abort": {
       "already_configured": "Google Find My Device est déjà configuré.",
@@ -310,9 +328,13 @@
       },
       "credentials": {
         "title": "Mettre à jour les identifiants (optionnel)",
-        "description": "Mettez à jour vos identifiants. Les valeurs existantes ne sont pas affichées pour des raisons de sécurité.\n\nCollez le contenu complet d'un nouveau **secrets.json** (généré en exécutant GoogleFindMyTools).\n\nUne fois soumis, les identifiants sont validés et enregistrés ; l'intégration se recharge sans modifier les noms de vos entités.\n\nSous Home Assistant OS ou Supervised, l'application **Google Find My Device sign-in** crée secrets.json pour vous. Ajoutez son dépôt : {app_repository}\n\n**Sécurité :** Ces identifiants peuvent donner accès à l'ensemble de votre compte Google, pas seulement à Find Hub. Home Assistant les enregistre sans chiffrement et les inclut dans les sauvegardes ; laissez donc le chiffrement des sauvegardes activé. Un compte Google distinct pour vos traceurs limite les dégâts en cas de fuite.",
+        "description": "Mettez à jour vos identifiants. Les valeurs existantes ne sont pas affichées pour des raisons de sécurité.\n\nCollez le contenu complet d'un nouveau **secrets.json** (généré en exécutant GoogleFindMyTools).\n\nUne fois soumis, les identifiants sont validés et enregistrés ; l'intégration se recharge sans modifier les noms de vos entités.\n\nSous Home Assistant OS ou Supervised, l'application **Google Find My Device sign-in** crée secrets.json pour vous. Ajoutez son dépôt : {app_repository}\n\nSi ce fichier ne contient aucune clé de chiffrement (shared_key) et que le compte ne contient que des téléphones, cochez la confirmation ci-dessous. Les traceurs du compte ne seront pas localisés tant que vous n'aurez pas importé un fichier d'identifiants contenant shared_key.\n\n**Sécurité :** Ces identifiants peuvent donner accès à l'ensemble de votre compte Google, pas seulement à Find Hub. Home Assistant les enregistre sans chiffrement et les inclut dans les sauvegardes ; laissez donc le chiffrement des sauvegardes activé. Un compte Google distinct pour vos traceurs limite les dégâts en cas de fuite.",
         "data": {
-          "new_secrets_json": "Nouveau secrets.json (contenu complet)"
+          "new_secrets_json": "Nouveau secrets.json (contenu complet)",
+          "confirm_phone_only": "Je n'ai que des téléphones ; les traceurs ne seront pas localisés"
+        },
+        "data_description": {
+          "confirm_phone_only": "Ne cochez ceci que si le compte contient des téléphones et aucun traceur Find Hub. Les traceurs ajoutés plus tard ne seront pas localisés tant que vous n'aurez pas relancé l'outil de connexion et importé un secrets.json contenant shared_key."
         }
       },
       "settings": {
@@ -397,7 +419,7 @@
     },
     "error": {
       "invalid_json": "Format JSON invalide dans le contenu de secrets.json.",
-      "keys_missing": "secrets.json ne contient pas la clé de chiffrement (shared_key) ; les positions ne peuvent pas être déchiffrées. Régénérez-le avec une récupération complète des clés : la CLI fournie (main.py) récupère les deux clés automatiquement, ou dans GoogleFindMyTools sélectionnez un appareil à localiser avant l'export.",
+      "keys_missing": "secrets.json ne contient aucune clé de chiffrement (shared_key), les traceurs ne peuvent donc pas être localisés. Si ce compte ne contient que des téléphones, cochez la confirmation ci-dessous. Sinon, relancez l'outil de connexion pour qu'il récupère la clé et importez le nouveau secrets.json.",
       "invalid": "Échec de la validation. Veuillez vérifier vos saisies.",
       "invalid_auth": "Authentification invalide. Fournissez un nouveau jeton et/ou reconnectez-vous.",
       "cannot_connect": "Échec de la connexion à l’API Google.",
@@ -1152,6 +1174,10 @@
           "storage_not_readable": "Le dossier `.storage` n'a pas pu être lu ; rien n'a donc été supprimé. Réessayez plus tard."
         }
       }
+    },
+    "shared_key_missing_tracker": {
+      "title": "Un traceur a besoin d'une clé de chiffrement (shared_key)",
+      "description": "Ce compte a été configuré comme compte « téléphones uniquement », son secrets.json n'a donc pas de shared_key. Un traceur Find Hub se trouve maintenant sur le compte et a besoin de cette clé pour chiffrer et déchiffrer ses positions ; les positions du traceur restent indisponibles tant que la clé manque. Vos téléphones ne sont pas affectés.\n\nRelancez l'outil de connexion (assistant de connexion Docker ou `main.py`) pour qu'il récupère la clé, puis importez le nouveau `secrets.json` dans l'intégration : Paramètres > Appareils et services > Google Find My Device > Configurer > Mettre à jour les identifiants. Sur Home Assistant OS ou Supervised, l'application « Google Find My Device sign-in » crée aussi le nouveau secrets.json. Si l'outil conserve un ancien secrets.json, supprimez d'abord ce fichier ou lancez l'outil avec `--reauth` (assistant Docker : `GFMY_ARGS=--reauth`)."
     }
   },
   "exceptions": {

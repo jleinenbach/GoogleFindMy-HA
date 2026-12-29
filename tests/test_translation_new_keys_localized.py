@@ -140,6 +140,21 @@ NEW_KEYS: tuple[str, ...] = (
     "issues.orphaned_token_files.fix_flow.abort.files_not_deleted",
     "issues.orphaned_token_files.fix_flow.abort.nothing_to_delete",
     "issues.orphaned_token_files.fix_flow.abort.storage_not_readable",
+    "config.step.found_local_bundle.data.confirm_phone_only",
+    "config.step.found_local_bundle.data_description.confirm_phone_only",
+    "config.step.secrets_json.data.confirm_phone_only",
+    "config.step.secrets_json.data_description.confirm_phone_only",
+    "config.step.reauth_confirm.data.confirm_phone_only",
+    "config.step.reauth_confirm.data_description.confirm_phone_only",
+    "config.step.discovery_confirm.data.confirm_phone_only",
+    "config.step.discovery_confirm.data_description.confirm_phone_only",
+    "config.step.discovery_overwrite.data.confirm_phone_only",
+    "config.step.discovery_overwrite.data_description.confirm_phone_only",
+    "options.step.credentials.data.confirm_phone_only",
+    "options.step.credentials.data_description.confirm_phone_only",
+    "issues.shared_key_missing_tracker.title",
+    "issues.shared_key_missing_tracker.description",
+    "config.error.keys_missing_required",
 )
 
 # Keys whose English text changed with a feature. The same predicate applies:
@@ -153,6 +168,14 @@ CHANGED_KEYS: tuple[str, ...] = (
     "services.recover_beacon_clock.description",
     "services.rebuild_registry.fields.device_ids.description",
     "options.step.settings.data_description.delete_caches_on_remove",
+    "config.step.found_local_bundle.description",
+    "config.step.secrets_json.description",
+    "config.step.reauth_confirm.description",
+    "config.step.discovery_confirm.description",
+    "config.step.discovery_overwrite.description",
+    "options.step.credentials.description",
+    "config.error.keys_missing",
+    "options.error.keys_missing",
 )
 
 # Texts that quote numbers of the code; each language must carry each number.

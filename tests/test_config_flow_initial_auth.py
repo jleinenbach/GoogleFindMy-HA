@@ -31,6 +31,7 @@ from custom_components.googlefindmy.const import (
     CONF_OAUTH_TOKEN,
     DATA_AAS_TOKEN,
     DATA_AUTH_METHOD,
+    DATA_PHONE_ONLY_ACCOUNT,
     DOMAIN,
     OPT_CONTRIBUTOR_MODE,
     OPT_DEVICE_POLL_DELAY,
@@ -2244,3 +2245,65 @@ async def test_manual_tokens_dead_token_reports_cannot_connect(
     assert len(failures) == 1
     assert failures[0].__dict__["candidate_sources"]
     assert "email" not in failures[0].__dict__
+
+
+@pytest.mark.asyncio
+async def test_local_bundle_without_shared_key_requires_phone_only_opt_in(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The preflight offer rejects a key-less bundle until the opt-in is ticked."""
+    bundle = tmp_path / "Auth" / "secrets.json"
+    bundle.parent.mkdir(parents=True, exist_ok=True)
+    bundle.write_text(
+        json.dumps(
+            {
+                "google_email": "phoneonly@example.com",
+                "aas_token": "aas_et/FROM_DISK",
+            }
+        ),
+        encoding="utf-8",
+    )
+    _pin_watch_paths(monkeypatch, [bundle])
+
+    async def _pick(
+        hass: Any,
+        email: str,
+        candidates: list[tuple[str, str]],
+        *,
+        secrets_bundle: dict[str, Any] | None = None,
+    ) -> str | None:
+        return candidates[0][1] if candidates else None
+
+    monkeypatch.setattr(config_flow, "async_pick_working_token", _pick)
+
+    flow = config_flow.ConfigFlow()
+    flow.hass = _preflight_hass([])  # type: ignore[assignment]
+    flow.context = {}
+    set_config_flow_unique_id(flow, None)
+
+    reached: list[str] = []
+
+    async def _fake_device_selection(user_input: dict[str, Any] | None = None) -> Any:
+        reached.append("device_selection")
+        return {"type": "form", "step_id": "device_selection"}
+
+    monkeypatch.setattr(flow, "async_step_device_selection", _fake_device_selection)
+
+    offered = await flow.async_step_user(None)
+    assert offered["step_id"] == "found_local_bundle"
+
+    blocked = await flow.async_step_found_local_bundle({"use_found_bundle": True})
+    assert blocked["type"] == "form"
+    assert blocked["step_id"] == "found_local_bundle"
+    assert blocked["errors"] == {"base": "keys_missing"}
+    assert reached == []
+
+    accepted = await flow.async_step_found_local_bundle(
+        {
+            "use_found_bundle": True,
+            config_flow._FIELD_CONFIRM_PHONE_ONLY: True,
+        }
+    )
+    assert accepted["step_id"] == "device_selection"
+    assert reached == ["device_selection"]
+    assert flow._auth_data[DATA_PHONE_ONLY_ACCOUNT] is True

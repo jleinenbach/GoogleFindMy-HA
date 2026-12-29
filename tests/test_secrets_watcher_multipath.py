@@ -1474,7 +1474,11 @@ async def test_discovery_update_case_stages_the_delete_behind_the_gate(
     ingested: list[Any] = []
 
     async def _fake_ingest(
-        _flow: Any, normalized: Any, *, existing_entry: Any | None = None
+        _flow: Any,
+        normalized: Any,
+        *,
+        existing_entry: Any | None = None,
+        phone_only_confirmed: bool | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any] | None]:
         # The real ingest validates the token against Google; the delete
         # identity comes from ``normalized``, which is built for real above.

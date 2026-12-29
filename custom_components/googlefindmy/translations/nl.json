@@ -94,33 +94,47 @@
       },
       "found_local_bundle": {
         "title": "Bestaande inloggegevens gevonden",
-        "description": "Er staat al een bestand met inloggegevens voor {email} op dit systeem:\n\n`{bundle_path}` (laatst geschreven {bundle_age} geleden)\n\nImporteer het nu om de installatie af te ronden zonder opnieuw bij Google aan te melden.\n\n**Beveiliging:** Deze inloggegevens kunnen toegang geven tot je hele Google-account, niet alleen tot Find Hub. Home Assistant slaat ze onversleuteld op en neemt ze op in back-ups; laat de versleuteling van back-ups daarom ingeschakeld. Een apart Google-account voor je trackers beperkt de schade bij een lek.",
+        "description": "Er staat al een bestand met inloggegevens voor {email} op dit systeem:\n\n`{bundle_path}` (laatst geschreven {bundle_age} geleden)\n\nImporteer het nu om de installatie af te ronden zonder opnieuw bij Google aan te melden.\n\nAls dit bestand geen versleutelingssleutel (shared_key) bevat en het account heeft alleen telefoons, vink dan de bevestiging hieronder aan. Trackers op het account worden niet gelokaliseerd totdat je een bestand met inloggegevens importeert dat shared_key bevat.\n\n**Beveiliging:** Deze inloggegevens kunnen toegang geven tot je hele Google-account, niet alleen tot Find Hub. Home Assistant slaat ze onversleuteld op en neemt ze op in back-ups; laat de versleuteling van back-ups daarom ingeschakeld. Een apart Google-account voor je trackers beperkt de schade bij een lek.",
         "data": {
-          "use_found_bundle": "Gevonden inloggegevens importeren"
+          "use_found_bundle": "Gevonden inloggegevens importeren",
+          "confirm_phone_only": "Ik heb alleen telefoons; trackers worden niet gelokaliseerd"
         },
         "data_description": {
-          "use_found_bundle": "Laat dit aan staan om het bestand hierboven te importeren. Zet het uit om zelf een aanmeldmethode te kiezen."
+          "use_found_bundle": "Laat dit aan staan om het bestand hierboven te importeren. Zet het uit om zelf een aanmeldmethode te kiezen.",
+          "confirm_phone_only": "Vink dit alleen aan als het account telefoons en geen Find Hub-trackers heeft. Trackers die je later toevoegt, worden niet gelokaliseerd totdat je de aanmeldingstool opnieuw uitvoert en een secrets.json importeert met shared_key."
         }
       },
       "discovery_confirm": {
         "title": "Inloggegevens voor Google Find My Device gevonden",
-        "description": "Er zijn inloggegevens gevonden voor {email}.\n\nGa verder om ze in Home Assistant te gebruiken. Is het account al ingesteld, dan wordt het je eerst gevraagd voordat er iets wordt vervangen.\n\n**Beveiliging:** Deze inloggegevens kunnen toegang geven tot je hele Google-account, niet alleen tot Find Hub. Home Assistant slaat ze onversleuteld op en neemt ze op in back-ups; laat de versleuteling van back-ups daarom ingeschakeld. Een apart Google-account voor je trackers beperkt de schade bij een lek."
+        "description": "Er zijn inloggegevens gevonden voor {email}.\n\nAls deze inloggegevens geen versleutelingssleutel (shared_key) bevatten: Google geeft die sleutel pas uit nadat een Find Hub-tracker aan het account is gekoppeld. Telefoons werken ook zonder, maar trackers op dit account worden niet gelokaliseerd. Als het account alleen telefoons heeft, vink dan de bevestiging hieronder aan. Om trackers later te lokaliseren, voer je de aanmeldingstool opnieuw uit en importeer je de nieuwe secrets.json.\n\nGa verder om ze in Home Assistant te gebruiken. Is het account al ingesteld, dan wordt het je eerst gevraagd voordat er iets wordt vervangen.\n\n**Beveiliging:** Deze inloggegevens kunnen toegang geven tot je hele Google-account, niet alleen tot Find Hub. Home Assistant slaat ze onversleuteld op en neemt ze op in back-ups; laat de versleuteling van back-ups daarom ingeschakeld. Een apart Google-account voor je trackers beperkt de schade bij een lek.",
+        "data": {
+          "confirm_phone_only": "Ik heb alleen telefoons; trackers worden niet gelokaliseerd"
+        },
+        "data_description": {
+          "confirm_phone_only": "Vink dit alleen aan als het account telefoons en geen Find Hub-trackers heeft. Trackers die je later toevoegt, worden niet gelokaliseerd totdat je de aanmeldingstool opnieuw uitvoert en een secrets.json importeert met shared_key."
+        }
       },
       "discovery_overwrite": {
         "title": "Opgeslagen inloggegevens vervangen?",
-        "description": "{email} is al ingesteld in Home Assistant en er is zojuist een nieuw bestand met inloggegevens gevonden.\n\nBij vervangen worden de nieuwe inloggegevens naar het bestaande item geschreven en wordt het opnieuw geladen. Als je weigert, blijft het item precies zoals het is.\n\n**Beveiliging:** Deze inloggegevens kunnen toegang geven tot je hele Google-account, niet alleen tot Find Hub. Home Assistant slaat ze onversleuteld op en neemt ze op in back-ups; laat de versleuteling van back-ups daarom ingeschakeld. Een apart Google-account voor je trackers beperkt de schade bij een lek.",
+        "description": "{email} is al ingesteld in Home Assistant en er is zojuist een nieuw bestand met inloggegevens gevonden.\n\nAls deze inloggegevens geen versleutelingssleutel (shared_key) bevatten: Google geeft die sleutel pas uit nadat een Find Hub-tracker aan het account is gekoppeld. Telefoons werken ook zonder, maar trackers op dit account worden niet gelokaliseerd. Als het account alleen telefoons heeft, vink dan de bevestiging hieronder aan. Om trackers later te lokaliseren, voer je de aanmeldingstool opnieuw uit en importeer je de nieuwe secrets.json.\n\nBij vervangen worden de nieuwe inloggegevens naar het bestaande item geschreven en wordt het opnieuw geladen. Als je weigert, blijft het item precies zoals het is.\n\n**Beveiliging:** Deze inloggegevens kunnen toegang geven tot je hele Google-account, niet alleen tot Find Hub. Home Assistant slaat ze onversleuteld op en neemt ze op in back-ups; laat de versleuteling van back-ups daarom ingeschakeld. Een apart Google-account voor je trackers beperkt de schade bij een lek.",
         "data": {
-          "overwrite_credentials": "Opgeslagen inloggegevens vervangen"
+          "overwrite_credentials": "Opgeslagen inloggegevens vervangen",
+          "confirm_phone_only": "Ik heb alleen telefoons; trackers worden niet gelokaliseerd"
         },
         "data_description": {
-          "overwrite_credentials": "Laat dit aan staan als je je zojuist opnieuw hebt aangemeld. Zet het uit om de inloggegevens te behouden die Home Assistant nu gebruikt."
+          "overwrite_credentials": "Laat dit aan staan als je je zojuist opnieuw hebt aangemeld. Zet het uit om de inloggegevens te behouden die Home Assistant nu gebruikt.",
+          "confirm_phone_only": "Vink dit alleen aan als het account telefoons en geen Find Hub-trackers heeft. Trackers die je later toevoegt, worden niet gelokaliseerd totdat je de aanmeldingstool opnieuw uitvoert en een secrets.json importeert met shared_key."
         }
       },
       "secrets_json": {
         "title": "GoogleFindMyTools secrets.json",
-        "description": "Voer GoogleFindMyTools (Chrome) uit om authenticatietokens te genereren en plak vervolgens de volledige inhoud van het Auth/secrets.json-bestand hieronder.\n\nOp Home Assistant OS of Supervised maakt de app **Google Find My Device sign-in** secrets.json voor je aan. Voeg de repository ervan toe: {app_repository}\n\n**Beveiliging:** Deze inloggegevens kunnen toegang geven tot je hele Google-account, niet alleen tot Find Hub. Home Assistant slaat ze onversleuteld op en neemt ze op in back-ups; laat de versleuteling van back-ups daarom ingeschakeld. Een apart Google-account voor je trackers beperkt de schade bij een lek.",
+        "description": "Voer GoogleFindMyTools (Chrome) uit om authenticatietokens te genereren en plak vervolgens de volledige inhoud van het Auth/secrets.json-bestand hieronder.\n\nOp Home Assistant OS of Supervised maakt de app **Google Find My Device sign-in** secrets.json voor je aan. Voeg de repository ervan toe: {app_repository}\n\nAls dit bestand geen versleutelingssleutel (shared_key) bevat en het account heeft alleen telefoons, vink dan de bevestiging hieronder aan. Trackers op het account worden niet gelokaliseerd totdat je een bestand met inloggegevens importeert dat shared_key bevat.\n\n**Beveiliging:** Deze inloggegevens kunnen toegang geven tot je hele Google-account, niet alleen tot Find Hub. Home Assistant slaat ze onversleuteld op en neemt ze op in back-ups; laat de versleuteling van back-ups daarom ingeschakeld. Een apart Google-account voor je trackers beperkt de schade bij een lek.",
         "data": {
-          "secrets_json": "Inhoud van secrets.json-bestand"
+          "secrets_json": "Inhoud van secrets.json-bestand",
+          "confirm_phone_only": "Ik heb alleen telefoons; trackers worden niet gelokaliseerd"
+        },
+        "data_description": {
+          "confirm_phone_only": "Vink dit alleen aan als het account telefoons en geen Find Hub-trackers heeft. Trackers die je later toevoegt, worden niet gelokaliseerd totdat je de aanmeldingstool opnieuw uitvoert en een secrets.json importeert met shared_key."
         }
       },
       "device_selection": {
@@ -151,11 +165,14 @@
       },
       "reauth_confirm": {
         "title": "Opnieuw authenticeren",
-        "description": "Je inloggegevens voor **{email}** lijken ongeldig of verlopen te zijn. Geef hieronder nieuwe inloggegevens op.\n\nPlak de volledige inhoud van een nieuwe **secrets.json** (gegenereerd door GoogleFindMyTools uit te voeren).\n\nLet op: het account-e-mailadres ligt vast voor deze herauthenticatie; om een ander account te gebruiken, verwijder je de integratie en voeg je deze opnieuw toe.\n\nOp Home Assistant OS of Supervised maakt de app **Google Find My Device sign-in** secrets.json voor je aan. Voeg de repository ervan toe: {app_repository}\n\n**Beveiliging:** Deze inloggegevens kunnen toegang geven tot je hele Google-account, niet alleen tot Find Hub. Home Assistant slaat ze onversleuteld op en neemt ze op in back-ups; laat de versleuteling van back-ups daarom ingeschakeld. Een apart Google-account voor je trackers beperkt de schade bij een lek.",
+        "description": "Je inloggegevens voor **{email}** lijken ongeldig of verlopen te zijn. Geef hieronder nieuwe inloggegevens op.\n\nPlak de volledige inhoud van een nieuwe **secrets.json** (gegenereerd door GoogleFindMyTools uit te voeren).\n\nLet op: het account-e-mailadres ligt vast voor deze herauthenticatie; om een ander account te gebruiken, verwijder je de integratie en voeg je deze opnieuw toe.\n\nOp Home Assistant OS of Supervised maakt de app **Google Find My Device sign-in** secrets.json voor je aan. Voeg de repository ervan toe: {app_repository}\n\nAls deze herauthenticatie is gestart door een ontbrekende of onjuiste shared_key, moet de nieuwe secrets.json die sleutel bevatten. Alleen als deze is gestart door iets anders (bijvoorbeeld een verlopen token) op een account met alleen telefoons, kan een bestand zonder shared_key worden geaccepteerd, met de bevestiging voor alleen telefoons wanneer die wordt getoond.\n\n**Beveiliging:** Deze inloggegevens kunnen toegang geven tot je hele Google-account, niet alleen tot Find Hub. Home Assistant slaat ze onversleuteld op en neemt ze op in back-ups; laat de versleuteling van back-ups daarom ingeschakeld. Een apart Google-account voor je trackers beperkt de schade bij een lek.",
         "data": {
-          "secrets_json": "Nieuwe secrets.json (volledige inhoud)"
+          "secrets_json": "Nieuwe secrets.json (volledige inhoud)",
+          "confirm_phone_only": "Ik heb alleen telefoons; trackers worden niet gelokaliseerd"
         },
-        "data_description": {}
+        "data_description": {
+          "confirm_phone_only": "Vink dit alleen aan als het account telefoons en geen Find Hub-trackers heeft. Trackers die je later toevoegt, worden niet gelokaliseerd totdat je de aanmeldingstool opnieuw uitvoert en een secrets.json importeert met shared_key."
+        }
       },
       "migrate_complete": {
         "title": "Migratie voltooid",
@@ -167,7 +184,7 @@
       "invalid_auth": "Ongeldige authenticatie. Geef een nieuwe token op en/of meld je opnieuw aan.",
       "invalid_token": "Ongeldige token/e-mail opgegeven of verplichte velden ontbreken.",
       "invalid_json": "Ongeldig JSON-formaat in secrets.json-inhoud.",
-      "keys_missing": "secrets.json bevat geen versleutelingssleutel (shared_key); locaties kunnen niet worden ontsleuteld. Genereer het opnieuw met volledige sleutelophaling: de meegeleverde CLI (main.py) haalt beide sleutels automatisch op, of selecteer in GoogleFindMyTools een apparaat om te lokaliseren vóór het exporteren.",
+      "keys_missing": "secrets.json bevat geen versleutelingssleutel (shared_key), dus trackers kunnen niet worden gelokaliseerd. Als dit account alleen telefoons heeft, vink dan de bevestiging hieronder aan. Voer anders de aanmeldingstool opnieuw uit zodat deze de sleutel ophaalt en importeer de nieuwe secrets.json.",
       "no_devices": "Geen apparaten gevonden. Zorg ervoor dat Vind mijn apparaat is ingeschakeld in je Google-account.",
       "cannot_connect": "Kan geen verbinding maken met de Google API. Dit kan tijdelijk zijn – probeer het later opnieuw.",
       "dependency_not_ready": "Vereiste integratie-afhankelijkheden ontbreken. Installeer de Google Find My Device-vereisten en herstart Home Assistant.",
@@ -175,7 +192,8 @@
       "choose_one": "Geef precies één inlogmethode op.",
       "required": "Dit veld is verplicht.",
       "unknown": "Er is een onverwachte fout opgetreden.",
-      "email_mismatch": "De opgegeven inloggegevens behoren tot een ander Google-account. Om dat account toe te voegen, maak een nieuwe integratie aan; herauthenticatie kan het account voor dit item niet wijzigen."
+      "email_mismatch": "De opgegeven inloggegevens behoren tot een ander Google-account. Om dat account toe te voegen, maak een nieuwe integratie aan; herauthenticatie kan het account voor dit item niet wijzigen.",
+      "keys_missing_required": "De nieuwe secrets.json bevat geen versleutelingssleutel (shared_key). Deze herauthenticatie is gestart omdat de shared_key ontbreekt of onjuist is, dus het nieuwe bestand moet een bruikbare shared_key bevatten. Voer de aanmeldingstool opnieuw uit zodat deze de sleutel ophaalt en importeer daarna de nieuwe secrets.json."
     },
     "abort": {
       "already_configured": "Google Find My Device is al geconfigureerd.",
@@ -310,9 +328,13 @@
       },
       "credentials": {
         "title": "Inloggegevens bijwerken (optioneel)",
-        "description": "Werk je inloggegevens bij. Bestaande waarden worden om veiligheidsredenen niet getoond.\n\nPlak de volledige inhoud van een nieuwe **secrets.json** (gegenereerd door GoogleFindMyTools uit te voeren).\n\nZodra je verzendt, worden de inloggegevens gevalideerd en opgeslagen; de integratie wordt opnieuw geladen zonder je entiteitsnamen te wijzigen.\n\nOp Home Assistant OS of Supervised maakt de app **Google Find My Device sign-in** secrets.json voor je aan. Voeg de repository ervan toe: {app_repository}\n\n**Beveiliging:** Deze inloggegevens kunnen toegang geven tot je hele Google-account, niet alleen tot Find Hub. Home Assistant slaat ze onversleuteld op en neemt ze op in back-ups; laat de versleuteling van back-ups daarom ingeschakeld. Een apart Google-account voor je trackers beperkt de schade bij een lek.",
+        "description": "Werk je inloggegevens bij. Bestaande waarden worden om veiligheidsredenen niet getoond.\n\nPlak de volledige inhoud van een nieuwe **secrets.json** (gegenereerd door GoogleFindMyTools uit te voeren).\n\nZodra je verzendt, worden de inloggegevens gevalideerd en opgeslagen; de integratie wordt opnieuw geladen zonder je entiteitsnamen te wijzigen.\n\nOp Home Assistant OS of Supervised maakt de app **Google Find My Device sign-in** secrets.json voor je aan. Voeg de repository ervan toe: {app_repository}\n\nAls dit bestand geen versleutelingssleutel (shared_key) bevat en het account heeft alleen telefoons, vink dan de bevestiging hieronder aan. Trackers op het account worden niet gelokaliseerd totdat je een bestand met inloggegevens importeert dat shared_key bevat.\n\n**Beveiliging:** Deze inloggegevens kunnen toegang geven tot je hele Google-account, niet alleen tot Find Hub. Home Assistant slaat ze onversleuteld op en neemt ze op in back-ups; laat de versleuteling van back-ups daarom ingeschakeld. Een apart Google-account voor je trackers beperkt de schade bij een lek.",
         "data": {
-          "new_secrets_json": "Nieuwe secrets.json (volledige inhoud)"
+          "new_secrets_json": "Nieuwe secrets.json (volledige inhoud)",
+          "confirm_phone_only": "Ik heb alleen telefoons; trackers worden niet gelokaliseerd"
+        },
+        "data_description": {
+          "confirm_phone_only": "Vink dit alleen aan als het account telefoons en geen Find Hub-trackers heeft. Trackers die je later toevoegt, worden niet gelokaliseerd totdat je de aanmeldingstool opnieuw uitvoert en een secrets.json importeert met shared_key."
         }
       },
       "settings": {
@@ -397,7 +419,7 @@
     },
     "error": {
       "invalid_json": "Ongeldig JSON-formaat in secrets.json-inhoud.",
-      "keys_missing": "secrets.json bevat geen versleutelingssleutel (shared_key); locaties kunnen niet worden ontsleuteld. Genereer het opnieuw met volledige sleutelophaling: de meegeleverde CLI (main.py) haalt beide sleutels automatisch op, of selecteer in GoogleFindMyTools een apparaat om te lokaliseren vóór het exporteren.",
+      "keys_missing": "secrets.json bevat geen versleutelingssleutel (shared_key), dus trackers kunnen niet worden gelokaliseerd. Als dit account alleen telefoons heeft, vink dan de bevestiging hieronder aan. Voer anders de aanmeldingstool opnieuw uit zodat deze de sleutel ophaalt en importeer de nieuwe secrets.json.",
       "invalid": "Validatie mislukt. Controleer je invoer.",
       "invalid_auth": "Ongeldige authenticatie. Geef een nieuwe token op en/of meld je opnieuw aan.",
       "cannot_connect": "Kan geen verbinding maken met de Google API.",
@@ -1152,6 +1174,10 @@
           "storage_not_readable": "De map `.storage` kon niet worden gelezen, dus er is niets verwijderd. Probeer het later opnieuw."
         }
       }
+    },
+    "shared_key_missing_tracker": {
+      "title": "Een tracker heeft een versleutelingssleutel (shared_key) nodig",
+      "description": "Dit account is ingesteld als alleen-telefoons, dus de secrets.json bevat geen shared_key. Er staat nu een Find Hub-tracker op het account en die heeft die sleutel nodig om zijn locaties te versleutelen en te ontsleutelen; de locaties van de tracker blijven niet beschikbaar zolang de sleutel ontbreekt. Je telefoons worden niet beïnvloed.\n\nVoer de aanmeldingstool opnieuw uit (Docker-aanmeldhulp of `main.py`) zodat deze de sleutel ophaalt en importeer daarna de nieuwe `secrets.json` in de integratie: Instellingen > Apparaten en diensten > Google Find My Device > Configureren > Inloggegevens bijwerken. Op Home Assistant OS of Supervised maakt ook de app \"Google Find My Device sign-in\" de nieuwe secrets.json aan. Als de tool een oudere secrets.json bewaart, verwijder dat bestand dan eerst of start de tool met `--reauth` (Docker-aanmeldhulp: `GFMY_ARGS=--reauth`)."
     }
   },
   "exceptions": {

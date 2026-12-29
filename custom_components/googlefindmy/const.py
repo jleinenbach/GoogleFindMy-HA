@@ -615,6 +615,13 @@ DATA_SECRET_BUNDLE: str = "secrets_data"  # full GoogleFindMyTools secrets.json 
 DATA_DISCOVERY_IMPORTED_DIGEST: str = "discovery_imported_digest"
 DATA_DISCOVERY_IMPORTED_MTIME: str = "discovery_imported_mtime"
 DATA_AUTH_METHOD: str = "auth_method"  # "secrets_json" | "individual_tokens"
+# Set on an entry only after the user explicitly confirmed that the account only
+# has phones, so a secrets bundle without a ``shared_key`` may be used. It lets
+# the runtime keep a tracker without the key isolated (repair issue, no
+# account-wide reauth) and lets reauth after a non-key cause accept a key-less
+# bundle. Removed as soon as a bundle carrying a ``shared_key`` is persisted or
+# the account stops being imported from a secrets bundle.
+DATA_PHONE_ONLY_ACCOUNT: str = "phone_only_account"
 # Credential keys an account may or may not carry. Credentials that replace
 # existing ones express "this account has no bundle / no AAS token any more" by
 # leaving the key out, which is why every surface that writes credentials has to
@@ -1563,6 +1570,21 @@ ISSUE_OWNER_KEY_VERSION_VAULT_KEY: str = "owner_key_version_not_in_vault"
 ISSUE_OWNER_KEY_VERSION_REPORT_KEY: str = "owner_key_version_key_mismatch"
 OWNER_KEY_VERSION_ISSUE_PREFIX: str = "owner_key_version_unavailable"
 
+# Repairs issue per config entry when a confirmed phone-only account (no
+# ``shared_key`` in its bundle) has a tracker that needs one. The translation
+# keys name the remedy: run the login tool again, then import the new
+# ``secrets.json``.
+ISSUE_SHARED_KEY_MISSING_TRACKER: str = "shared_key_missing_tracker"
+SHARED_KEY_MISSING_ISSUE_PREFIX: str = "shared_key_missing"
+
+
+def shared_key_missing_issue_id(entry_id: str) -> str:
+    """Return the Repairs issue id for a tracker lacking a shared key.
+
+    Pattern: 'shared_key_missing_<entry_id>'
+    """
+    return f"{SHARED_KEY_MISSING_ISSUE_PREFIX}_{entry_id}"
+
 
 def owner_key_version_issue_id(entry_id: str, version: int) -> str:
     """Return the Repairs issue id of one owner-key version gap of an entry.
@@ -1673,6 +1695,10 @@ __all__ = [
     "CONF_GOOGLE_EMAIL",
     "DATA_SECRET_BUNDLE",
     "DATA_AUTH_METHOD",
+    "DATA_PHONE_ONLY_ACCOUNT",
+    "ISSUE_SHARED_KEY_MISSING_TRACKER",
+    "SHARED_KEY_MISSING_ISSUE_PREFIX",
+    "shared_key_missing_issue_id",
     "OPTIONAL_CREDENTIAL_KEYS",
     "OPT_IGNORED_DEVICES",
     "OPT_LOCATION_POLL_INTERVAL",
