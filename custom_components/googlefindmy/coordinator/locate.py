@@ -6,7 +6,7 @@ Methods moved here:
 - _normalize_coords: Validate and normalize latitude/longitude
 - can_play_sound: Check if Play Sound is enabled for device
 - _get_device_lock: Get or create device-specific lock
-- can_request_location: Check if a manual locate without a user is allowed
+- can_request_location: Check if a manual locate other than a user press is allowed
 - async_locate_device: Locate a device using the native async API
 - async_play_sound: Play sound on a device
 - async_stop_sound: Stop sound on a device
@@ -358,11 +358,11 @@ class LocateOperations(_MixinBase):
             return False
         if device_id in self._locate_inflight:
             return False
-        # A press by a user skips the floor; requests without a user keep it.
+        # A press by a user skips the floor; every other manual request keeps it.
         return press or not self._floor_blocks(device_id)
 
     def can_request_location(self, device_id: str) -> bool:
-        """Return True if a manual locate without a user is currently allowed.
+        """Return True if a manual locate other than a user press is allowed now.
 
         Gate conditions, all for this tracker only:
           - no request running for it, manual or automatic (device lock),
