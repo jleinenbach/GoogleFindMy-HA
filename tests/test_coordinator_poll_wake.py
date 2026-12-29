@@ -515,7 +515,7 @@ async def test_tick_survives_dense_cycles(
     from the second round on one cycle ends every 36 s. Before the wake-up per
     account the cycle end called ``async_set_updated_data``, which moves the
     tick to 60 s after every cycle end, so the tick (and with it the device
-    list, the presence and the button release) would fall behind or stop.
+    list and the presence) would fall behind or stop.
 
     The first fix changes the crypto status, and ``_set_crypto_status`` moves
     the tick once through ``async_set_updated_data``; the cadence is held from

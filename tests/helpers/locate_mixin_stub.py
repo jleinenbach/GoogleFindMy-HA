@@ -129,12 +129,10 @@ class LocateStub(LocateOperations):
         # A manual locate notifies the listeners without moving the tick.
         self.async_update_listeners = MagicMock(return_value=None)
         # The guarded request lives in the polling mixin; the real one runs
-        # here so the floor check under the device lock is exercised. Its
-        # release timer is a no-op unless a test replaces it.
+        # here so the floor check under the device lock is exercised.
         self._async_guarded_request = types.MethodType(
             PollingOperations._async_guarded_request, self
         )
-        self._schedule_button_release = MagicMock(return_value=None)
         self.is_on_phone_route = MagicMock(return_value=False)
         self.async_request_refresh = AsyncMock(return_value=None)
         self._note_push_transport_problem = MagicMock(return_value=None)

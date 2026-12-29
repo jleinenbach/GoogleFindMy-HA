@@ -440,6 +440,11 @@ def test_multi_account_end_to_end(
         def _can_play_sound(self: Any, _device_id: str) -> bool:
             return True
 
+        def _raise_if_locate_refused(
+            self: Any, _device_id: str, *, press: bool
+        ) -> None:
+            return None
+
         async def _async_locate_device(self: Any, canonical_id: str) -> dict[str, Any]:
             self.locate_calls.append(canonical_id)
             return {"canonical_id": canonical_id, "entry_id": self.cache.entry_id}
@@ -470,6 +475,7 @@ def test_multi_account_end_to_end(
                 "get_device_display_name": _get_device_display_name,
                 "can_request_location": _can_request_location,
                 "can_play_sound": _can_play_sound,
+                "raise_if_locate_refused": _raise_if_locate_refused,
                 "async_locate_device": _async_locate_device,
                 "async_play_sound": _async_play_sound,
                 "async_stop_sound": _async_stop_sound,

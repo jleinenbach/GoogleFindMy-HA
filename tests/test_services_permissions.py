@@ -201,6 +201,7 @@ def _coordinator(services: ModuleType) -> SimpleNamespace:
     known = {"CANON1", "CANON2", "CANON3"}
     return SimpleNamespace(
         async_locate_device=AsyncMock(return_value={}),
+        raise_if_locate_refused=lambda *_a, **_k: None,
         async_play_sound=AsyncMock(return_value=services.PlaySoundOutcome.ACCEPTED),
         async_stop_sound=AsyncMock(return_value=services.StopSoundOutcome.CANCELLED),
         get_device_display_name=lambda cid: TRACKER_NAME if cid in known else None,
