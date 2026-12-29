@@ -1183,7 +1183,7 @@
       "message": "Este dispositivo está na lista de dispositivos ignorados da integração e, por isso, não pode ser localizado. Remova-o primeiro da lista nas opções."
     },
     "locate_device_absent": {
-      "message": "Este dispositivo não está disponível neste momento: a Google não o inclui na lista há algum tempo, ou não foi possível carregar a lista de dispositivos. Não foi enviado nenhum pedido de localização. Se outros dispositivos também forem afetados, verifique a ligação da integração; caso contrário, verifique na aplicação Find Hub da Google se o dispositivo ainda pertence a esta conta."
+      "message": "Este dispositivo não está disponível neste momento: a Google não o inclui na lista há algum tempo, ou não foi possível carregar a lista de dispositivos. Não foi enviado nenhum pedido de localização. Se outros dispositivos também forem afetados, verifique a ligação da integração; caso contrário, verifique na aplicação Localizador da Google se o dispositivo ainda pertence a esta conta."
     },
     "play_sound_failed": {
       "message": "Falha ao reproduzir som em {device_id}: {error}"
