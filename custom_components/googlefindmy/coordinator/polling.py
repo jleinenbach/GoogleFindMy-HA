@@ -2572,86 +2572,17 @@ class PollingOperations(_MixinBase):
 
         The caller holds the device lock and wraps this call in
         ``stamp_on_dispatch``. Under the lock and right before the request the
-        floor is checked once more (for a button press: the release time), so
-        a manual locate that ended in the pause before this tracker is not
-        followed by a second request. The ``finally`` only plans the release
-        of the locate button; notifying listeners and arming the wake-up
-        belong to the caller, after the lock is released.
+        floor is checked once more, so a manual locate that ended in the pause
+        before this tracker is not followed by a second request. A press by a
+        user (``press``) skips the floor. Notifying listeners and arming the
+        wake-up belong to the caller, after the lock is released.
         """
         assert self._get_device_lock(device_id).locked()
-        before = finite_or_none(
-            (getattr(self, "_locate_requested_mono", None) or {}).get(device_id)
-        )
-        try:
-            if not press:
-                if self._floor_blocks(device_id):
-                    return REQUEST_SKIPPED_FLOOR
-            elif self._press_blocks(device_id):
-                return REQUEST_SKIPPED_FLOOR
-            if outer_timeout is None:
-                return await call()
-            return await asyncio.wait_for(call(), timeout=outer_timeout)
-        finally:
-            self._schedule_button_release(device_id, before)
-
-    def _schedule_button_release(self, device_id: str, before: float | None) -> None:
-        """Plan the release of the locate button after a request with a POST stamp."""
-        if getattr(self, "_poll_cycle_teardown", False):
-            return
-        after = finite_or_none(
-            (getattr(self, "_locate_requested_mono", None) or {}).get(device_id)
-        )
-        if after is None or after == before:
-            return
-        self._arm_button_release(device_id)
-
-    def _arm_button_release(self, device_id: str) -> None:
-        """Arm one release timer for ``device_id``, replacing an older one."""
-        release_at = self._locate_release_at(device_id)
-        if release_at is None:
-            return
-        handles = getattr(self, "_button_release_cancel", None)
-        if handles is None:
-            handles = {}
-            self._button_release_cancel = handles
-        old = handles.pop(device_id, None)
-        if old is not None:
-            try:
-                old()
-            except Exception as err:  # noqa: BLE001 - a stale remover must not raise here
-                _LOGGER.debug(
-                    "Ignoring a failed button release remover: %s",
-                    describe_exception(err),
-                )
-        # Own seam, apart from ``_poll_call_later``: a test that records the
-        # wake-up keeps one timer and must not see the release timers.
-        call_later = getattr(self, "_release_call_later", None) or async_call_later
-        handle = call_later(
-            self.hass,
-            max(0.0, release_at - time.monotonic()),
-            functools.partial(self._async_on_button_release, device_id),
-        )
-        # The test stub of ``async_call_later`` returns ``None``.
-        if handle is not None:
-            handles[device_id] = handle
-
-    # ``@callback``: Home Assistant runs a timer action without it in its
-    # executor, off the event loop.
-    @callback
-    def _async_on_button_release(self, device_id: str, _now: Any = None) -> None:
-        """Notify listeners when the locate button of ``device_id`` is free again.
-
-        A report that arrived after the request can move the release time
-        later; then the timer is armed once more.
-        """
-        handles = getattr(self, "_button_release_cancel", None) or {}
-        handles.pop(device_id, None)
-        self.async_update_listeners()
-        if getattr(self, "_poll_cycle_teardown", False):
-            return
-        release_at = self._locate_release_at(device_id)
-        if release_at is not None and release_at > time.monotonic():
-            self._arm_button_release(device_id)
+        if not press and self._floor_blocks(device_id):
+            return REQUEST_SKIPPED_FLOOR
+        if outer_timeout is None:
+            return await call()
+        return await asyncio.wait_for(call(), timeout=outer_timeout)
 
     def _advance_poll_schedule(self, dev_id: str, prev: float | None) -> None:
         """Move the schedule of ``dev_id`` to the attempt that just ended.
@@ -3973,10 +3904,9 @@ class PollingOperations(_MixinBase):
                                     self._advance_poll_schedule(dev_id, prev_post_stamp)
                     finally:
                         self.async_update_listeners()
-                        # After releasing the device lock: the locate button of
-                        # this tracker reads a free lock. A new POST stamp starts
-                        # the pause before the next tracker; ``purge_device`` may
-                        # have removed the stamp meanwhile.
+                        # After releasing the device lock. A new POST stamp
+                        # starts the pause before the next tracker;
+                        # ``purge_device`` may have removed the stamp meanwhile.
                         post_stamp = finite_or_none(
                             (getattr(self, "_locate_requested_mono", None) or {}).get(
                                 dev_id
@@ -4351,7 +4281,7 @@ class PollingOperations(_MixinBase):
                 # Not ``async_set_updated_data``: it cancels the 60 s tick and
                 # schedules it from now. Cycles that end less than a tick apart
                 # would then hold the tick off for good, and with it the device
-                # list, the presence and the button release.
+                # list and the presence.
                 # ``getattr``: coordinators built in tests may have no data yet.
                 # Like that method (and ``push_updated``), a cycle without an
                 # error marks the data as current again after a failed tick;

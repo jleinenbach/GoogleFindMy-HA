@@ -50,6 +50,7 @@ def _pressable(base: type, registry_entry: Any) -> type:
     class _Pressable(base):  # type: ignore[misc, valid-type]
         device_id = _CANONICAL_ID
         available = True
+        coordinator = SimpleNamespace(raise_if_locate_refused=mock.Mock())
 
         def device_label(self) -> str:
             return "Shared device"
@@ -132,6 +133,7 @@ def _two_accounts_sharing_one_device() -> tuple[SimpleNamespace, Any, Any]:
     for entry_id in ("entry-a", "entry-b"):
         coord = SimpleNamespace(
             async_locate_device=mock.AsyncMock(),
+            raise_if_locate_refused=mock.Mock(),
             get_device_display_name=mock.Mock(return_value="Shared device"),
         )
         coordinators.append(coord)

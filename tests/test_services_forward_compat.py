@@ -210,6 +210,9 @@ def test_locate_service_handles_falsy_display_names(
             self.location_queries.append(canonical_id)
             return location_value
 
+        def raise_if_locate_refused(self, canonical_id: str, *, press: bool) -> None:
+            return None
+
         async def async_locate_device(self, canonical_id: str) -> None:
             self.locate_calls.append(canonical_id)
 

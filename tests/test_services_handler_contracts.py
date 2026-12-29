@@ -217,6 +217,7 @@ def _locate_handlers(
     hass = _hass_with_coordinator(
         SimpleNamespace(
             async_locate_device=locate,
+            raise_if_locate_refused=mock.Mock(),
             get_device_display_name=mock.Mock(return_value="Tag"),
         )
     )
@@ -269,6 +270,7 @@ class TestResolverDispatch:
         canonical id from the resolver."""
         coord = SimpleNamespace(
             async_locate_device=mock.AsyncMock(),
+            raise_if_locate_refused=mock.Mock(),
             get_device_display_name=mock.Mock(return_value="Tag"),
         )
         hass = _hass_with_coordinator(coord)
@@ -414,6 +416,7 @@ class TestResolverDispatch:
         sound services still report theirs as an input error."""
         coord = SimpleNamespace(
             **{coord_attr: mock.AsyncMock(side_effect=RuntimeError("boom"))},
+            raise_if_locate_refused=mock.Mock(),
             get_device_display_name=mock.Mock(return_value="Tag"),
         )
         hass = _hass_with_coordinator(coord)

@@ -1,5 +1,5 @@
 # tests/test_coordinator_tracker_guard.py
-"""Locks per tracker, the request floor and the release of the locate button.
+"""Locks per tracker and the request floor of the location requests.
 
 A location request for one tracker never runs twice at the same time, never
 waits behind another request for the same tracker, and never follows the
@@ -124,40 +124,16 @@ class _GateAPI:
         return {**fix, "last_seen": self._clock.wall}
 
 
-class _ReleaseRecorder:
-    """Records the release timers of the locate button (``_release_call_later``)."""
-
-    def __init__(self, clock: _FakeClock) -> None:
-        self._clock = clock
-        self.pending: dict[int, tuple[float, Callable[[Any], None]]] = {}
-        self.armed: list[float] = []
-        self._next = 0
-
-    def __call__(self, _hass: Any, delay: float, action: Callable[[Any], None]) -> Any:
-        key = self._next
-        self._next += 1
-        target = self._clock.mono + float(delay)
-        self.pending[key] = (target, action)
-        self.armed.append(target)
-
-        def _remove() -> None:
-            self.pending.pop(key, None)
-
-        return _remove
-
-
 class _Harness:
     def __init__(
         self,
         coord: GoogleFindMyCoordinator,
         clock: _FakeClock,
         api: _GateAPI,
-        releases: _ReleaseRecorder,
     ) -> None:
         self.coord = coord
         self.clock = clock
         self.api = api
-        self.releases = releases
 
 
 def _harness(
@@ -178,10 +154,8 @@ def _harness(
         interval=interval,
         devices=rows if rows is not None else _ROWS[:3],
     )
-    releases = _ReleaseRecorder(clock)
-    coord._release_call_later = releases  # type: ignore[attr-defined]
     coord.increment_stat = lambda _name: None  # type: ignore[method-assign]
-    return _Harness(coord, clock, api, releases)
+    return _Harness(coord, clock, api)
 
 
 async def _eventually(check: Callable[[], bool], what: str) -> None:
@@ -462,36 +436,7 @@ async def test_many_manual_locates_parallel(
 
 
 @pytest.mark.asyncio
-async def test_stale_release_removers_are_logged_not_raised(
-    monkeypatch: pytest.MonkeyPatch,
-    uptime_clock: UptimeClock,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """A release remover that raises is dropped with a log line, on re-arm and unload."""
-    caplog.set_level(logging.DEBUG, logger="custom_components.googlefindmy")
-    h = _harness(monkeypatch, uptime_clock)
-
-    def _stale() -> None:
-        raise RuntimeError("timer already gone")
-
-    # A pending release time, as after a POST.
-    h.coord._locate_release_at = lambda _dev: h.clock.mono + 60.0  # type: ignore[method-assign]
-    h.coord._button_release_cancel = {_A: _stale}
-    h.coord._arm_button_release(_A)
-    assert h.coord._button_release_cancel.get(_A) is not _stale
-    rearm = [r.getMessage() for r in caplog.records]
-    assert any("failed button release remover:" in m for m in rearm), rearm
-
-    caplog.clear()
-    h.coord._button_release_cancel = {_A: _stale}
-    await h.coord._async_cancel_poll_cycle()
-    assert not h.coord._button_release_cancel
-    unload = [r.getMessage() for r in caplog.records]
-    assert any("failed button release remover at shutdown" in m for m in unload), unload
-
-
-@pytest.mark.asyncio
-async def test_unload_during_manual_locate_leaves_no_handle(
+async def test_unload_during_manual_locate_ends_cleanly(
     monkeypatch: pytest.MonkeyPatch, uptime_clock: UptimeClock
 ) -> None:
     h = _harness(monkeypatch, uptime_clock)
@@ -503,8 +448,8 @@ async def test_unload_during_manual_locate_leaves_no_handle(
     h.api.hold_after[_A].set()
     await _bounded(manual, "the manual locate of A ends")
 
-    assert h.releases.pending == {}, "a release timer outlived the unload"
-    assert not h.coord._button_release_cancel
+    assert not h.coord._get_device_lock(_A).locked(), "the lock outlived the request"
+    assert _A not in h.coord._locate_inflight
 
 
 # --- (g), (h), (h2), (h3): the floor follows the POST stamp -----------------
@@ -690,26 +635,12 @@ async def test_floor_ignores_pre_post_runtime_abort(
     assert _A not in (h.coord._locate_requested_mono or {})
     assert h.coord.can_request_location(_A) is True
     assert seen and seen[-1] == (False, True)
-    assert h.releases.armed == [], "a release was planned without a POST"
     assert any(
         rec.levelno == level and message in rec.getMessage() for rec in caplog.records
     )
 
 
-# --- (i), (j), (k): release timer, tick and a single POST -------------------
-
-
-@pytest.mark.asyncio
-async def test_button_release_scheduled(
-    monkeypatch: pytest.MonkeyPatch, uptime_clock: UptimeClock
-) -> None:
-    h = _harness(monkeypatch, uptime_clock)
-    post = await _auto_request(h)
-
-    assert h.releases.armed == [post + _FLOOR_S]
-    assert len(h.releases.pending) == 1
-    await h.coord._async_cancel_poll_cycle()
-    assert h.releases.pending == {}, "the unload left the release timer behind"
+# --- (j), (k): tick and a single POST ----------------------------------------
 
 
 @pytest.mark.asyncio
@@ -873,7 +804,7 @@ async def test_no_idle_cycles_while_manual_locate_runs(
         assert wake.pending_at == pytest.approx(stamp + _FLOOR_S)
 
 
-# --- (q) to (v): the mixed release of the locate button on a tracker --------
+# --- (q), (r): a press by a user and a press by an automation ---------------
 
 
 def _pressed(h: _Harness, *, seen_ago: float | None) -> float:
@@ -886,60 +817,6 @@ def _pressed(h: _Harness, *, seen_ago: float | None) -> float:
             "last_seen": h.clock.wall - seen_ago,
         }
     return stamp
-
-
-@pytest.mark.asyncio
-async def test_tracker_button_free_after_k_when_report_old(
-    monkeypatch: pytest.MonkeyPatch, uptime_clock: UptimeClock
-) -> None:
-    h = _harness(monkeypatch, uptime_clock)
-    stamp = _pressed(h, seen_ago=600.0)
-    h.clock.advance_to(stamp + 59.9)
-    assert h.coord.can_press_locate(_A) is False
-    h.clock.advance_to(stamp + 60.0)
-    assert h.coord.can_press_locate(_A) is True
-    assert h.coord.can_request_location(_A) is False
-    h.clock.advance_to(stamp + _FLOOR_S)
-    assert h.coord.can_request_location(_A) is True
-
-
-@pytest.mark.asyncio
-async def test_tracker_button_waits_for_fresh_report(
-    monkeypatch: pytest.MonkeyPatch, uptime_clock: UptimeClock
-) -> None:
-    h = _harness(monkeypatch, uptime_clock)
-    stamp = _pressed(h, seen_ago=30.0)
-    h.clock.advance_to(stamp + 269.9)
-    assert h.coord.can_press_locate(_A) is False
-    h.clock.advance_to(stamp + 270.0)
-    assert h.coord.can_press_locate(_A) is True
-
-
-@pytest.mark.asyncio
-async def test_tracker_button_never_longer_than_floor(
-    monkeypatch: pytest.MonkeyPatch, uptime_clock: UptimeClock
-) -> None:
-    h = _harness(monkeypatch, uptime_clock)
-    stamp = _pressed(h, seen_ago=None)
-    # A report 10 s after the POST.
-    h.coord._device_location_data[_A] = {**_FIX, "last_seen": h.clock.wall + 10.0}
-    h.clock.advance_to(stamp + _FLOOR_S - 0.1)
-    assert h.coord.can_press_locate(_A) is False
-    h.clock.advance_to(stamp + _FLOOR_S)
-    assert h.coord.can_press_locate(_A) is True
-
-
-@pytest.mark.asyncio
-async def test_phone_route_button_keeps_floor(
-    monkeypatch: pytest.MonkeyPatch, uptime_clock: UptimeClock
-) -> None:
-    h = _harness(monkeypatch, uptime_clock)
-    monkeypatch.setattr(h.coord, "is_on_phone_route", lambda _dev_id: True)
-    stamp = _pressed(h, seen_ago=600.0)
-    h.clock.advance_to(stamp + 61.0)
-    assert h.coord.can_press_locate(_A) is False
-    h.clock.advance_to(stamp + _FLOOR_S)
-    assert h.coord.can_press_locate(_A) is True
 
 
 async def _press_through_service(h: _Harness, user_id: str | None) -> None:
@@ -977,7 +854,7 @@ async def _press_through_service(h: _Harness, user_id: str | None) -> None:
 
 
 @pytest.mark.asyncio
-async def test_button_press_inside_mixed_window_sends(
+async def test_button_press_right_after_a_request_sends(
     monkeypatch: pytest.MonkeyPatch, uptime_clock: UptimeClock
 ) -> None:
     h = _harness(monkeypatch, uptime_clock)
@@ -986,14 +863,11 @@ async def test_button_press_inside_mixed_window_sends(
         "async_get",
         lambda _hass: SimpleNamespace(async_get=lambda _id: None),
     )
-    stamp = _pressed(h, seen_ago=600.0)
-    h.clock.advance_to(stamp + 61.0)
+    _pressed(h, seen_ago=0.0)
 
     await _press_through_service(h, "user-1")
 
-    assert len(h.api.post_times(_A)) == 1, (
-        "the press inside the mixed window sent nothing"
-    )
+    assert len(h.api.post_times(_A)) == 1, "the press inside the floor sent nothing"
 
 
 @pytest.mark.asyncio
@@ -1101,138 +975,6 @@ def test_every_device_lock_taker_checks_locked_first() -> None:
                     )
     assert problems == [], "\n".join(problems)
     assert counts == {"coordinator/polling.py": 1, "coordinator/locate.py": 1}, counts
-
-
-# --- release timer of the button: firing, re-arming, replacing ---------------
-
-
-def _fire(h: _Harness) -> None:
-    """Run the one pending release timer at its time."""
-    ((key, (target, action)),) = h.releases.pending.items()
-    h.clock.advance_to(max(target, h.clock.mono))
-    h.releases.pending.pop(key)
-    action(None)
-
-
-@pytest.mark.asyncio
-async def test_button_release_fires_and_notifies(
-    monkeypatch: pytest.MonkeyPatch, uptime_clock: UptimeClock
-) -> None:
-    h = _harness(monkeypatch, uptime_clock)
-    await _auto_request(h)
-    seen = _listener_log(monkeypatch, h.coord, _A)
-
-    _fire(h)
-
-    assert seen == [(False, True)], seen
-    assert h.releases.pending == {}, "the release armed itself again"
-    assert not h.coord._button_release_cancel
-
-
-@pytest.mark.asyncio
-async def test_button_release_rearms_when_a_later_report_moves_it(
-    monkeypatch: pytest.MonkeyPatch, uptime_clock: UptimeClock
-) -> None:
-    h = _harness(monkeypatch, uptime_clock)
-    stamp = _pressed(h, seen_ago=600.0)
-    h.coord._arm_button_release(_A)
-    assert h.releases.armed == [stamp + 60.0]
-    # A report 30 s after the POST moves the release to the floor after it,
-    # capped at the floor after the POST.
-    h.coord._device_location_data[_A] = {**_FIX, "last_seen": h.clock.wall + 30.0}
-
-    _fire(h)
-
-    assert h.releases.armed == [stamp + 60.0, stamp + _FLOOR_S]
-    assert len(h.releases.pending) == 1
-    assert h.coord.can_press_locate(_A) is False
-
-
-@pytest.mark.asyncio
-async def test_button_release_stops_at_unload(
-    monkeypatch: pytest.MonkeyPatch, uptime_clock: UptimeClock
-) -> None:
-    h = _harness(monkeypatch, uptime_clock)
-    _pressed(h, seen_ago=600.0)
-    h.coord._arm_button_release(_A)
-    h.coord._device_location_data[_A] = {**_FIX, "last_seen": h.clock.wall + 30.0}
-    h.coord._poll_cycle_teardown = True
-
-    _fire(h)
-
-    assert h.releases.pending == {}, "a release was armed during the unload"
-
-
-@pytest.mark.asyncio
-async def test_button_release_replaces_the_older_timer(
-    monkeypatch: pytest.MonkeyPatch, uptime_clock: UptimeClock
-) -> None:
-    h = _harness(monkeypatch, uptime_clock)
-    _pressed(h, seen_ago=600.0)
-    h.coord._arm_button_release(_A)
-    h.coord._arm_button_release(_A)
-    assert len(h.releases.armed) == 2
-    assert len(h.releases.pending) == 1, "the older release timer was kept"
-
-    def _stale() -> None:
-        raise RuntimeError("stale remover")
-
-    h.coord._button_release_cancel[_A] = _stale
-    h.coord._arm_button_release(_A)
-    assert len(h.releases.armed) == 3
-
-
-@pytest.mark.asyncio
-async def test_button_release_needs_a_stamp_and_a_handle(
-    monkeypatch: pytest.MonkeyPatch, uptime_clock: UptimeClock
-) -> None:
-    h = _harness(monkeypatch, uptime_clock)
-    h.coord._arm_button_release(_A)
-    assert h.releases.armed == [], "a release was armed without a POST stamp"
-
-    # A coordinator built without __init__ has no handle map; a timer that
-    # returns no remover is not kept.
-    del h.coord._button_release_cancel
-    h.coord._release_call_later = lambda *_args: None  # type: ignore[attr-defined]
-    _pressed(h, seen_ago=600.0)
-    h.coord._arm_button_release(_A)
-    assert h.coord._button_release_cancel == {}
-
-
-@pytest.mark.asyncio
-async def test_unload_survives_a_stale_release_remover(
-    monkeypatch: pytest.MonkeyPatch, uptime_clock: UptimeClock
-) -> None:
-    h = _harness(monkeypatch, uptime_clock)
-
-    def _stale() -> None:
-        raise RuntimeError("stale remover")
-
-    h.coord._button_release_cancel[_A] = _stale
-    await h.coord._async_cancel_poll_cycle()
-    assert h.coord._button_release_cancel == {}
-
-
-@pytest.mark.asyncio
-async def test_guarded_request_refuses_a_press_inside_the_release_time(
-    monkeypatch: pytest.MonkeyPatch, uptime_clock: UptimeClock
-) -> None:
-    h = _harness(monkeypatch, uptime_clock)
-    stamp = _pressed(h, seen_ago=600.0)
-    h.clock.advance_to(stamp + 30.0)
-    calls: list[str] = []
-
-    async def _call() -> dict[str, Any]:
-        calls.append(_A)
-        return {}
-
-    async with h.coord._get_device_lock(_A):
-        result = await h.coord._async_guarded_request(
-            _A, _call, outer_timeout=None, press=True
-        )
-
-    assert result is REQUEST_SKIPPED_FLOOR
-    assert calls == []
 
 
 @pytest.mark.asyncio

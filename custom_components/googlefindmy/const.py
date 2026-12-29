@@ -738,15 +738,6 @@ TRACKER_POLL_INTERVAL_MAX_S: int = 86400
 # a notification on the phone, so it does not follow the account interval.
 PHONE_DEFAULT_POLL_INTERVAL_S: int = 900
 
-# Manual locate policy (button/service)
-LOCATE_COOLDOWN_S: int = DEFAULT_MIN_POLL_INTERVAL
-"""Cooldown window (seconds) applied after a manual locate trigger."""
-
-# The locate button of a tracker on the tracker route is free again at the
-# earliest this long after its last request, and only while that request
-# brought no newer report (``can_press_locate``).
-LOCATE_BUTTON_MIN_AFTER_SEND_S: int = 60
-
 # Token regeneration policy (buttons)
 TOKEN_REFRESH_COOLDOWN_S: int = 180
 """Cooldown window (seconds) between token regeneration requests (3 minutes).
@@ -1704,8 +1695,6 @@ __all__ = [
     "DEFAULT_LOCATION_POLL_INTERVAL",
     "DEFAULT_DEVICE_POLL_DELAY",
     "DEFAULT_MIN_POLL_INTERVAL",
-    "LOCATE_BUTTON_MIN_AFTER_SEND_S",
-    "LOCATE_COOLDOWN_S",
     "TRACKER_POLL_INTERVAL_MIN_S",
     "TRACKER_POLL_INTERVAL_MAX_S",
     "PHONE_DEFAULT_POLL_INTERVAL_S",

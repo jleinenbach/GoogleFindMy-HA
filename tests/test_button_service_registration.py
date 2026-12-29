@@ -213,6 +213,7 @@ def _pressable(base: type) -> type:
     class _Pressable(base):  # type: ignore[misc, valid-type]
         device_id = "device-1"
         available = True
+        coordinator = SimpleNamespace(raise_if_locate_refused=lambda *_a, **_k: None)
 
         def device_label(self) -> str:
             return "Device 1"
