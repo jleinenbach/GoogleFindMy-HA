@@ -1177,7 +1177,7 @@
       "message": "Die Push-Verbindung zu Google erholt sich gerade von einem Fehler. Versuche es gleich noch einmal."
     },
     "locate_within_floor": {
-      "message": "Die letzte Ortungsanfrage für dieses Gerät liegt noch nicht lange genug zurück. Automationen und Aktionen können in {seconds} s eine neue stellen; von Hand kannst du den Knopf „Jetzt orten“ jederzeit drücken."
+      "message": "Die letzte Ortungsanfrage für dieses Gerät liegt noch nicht lange genug zurück. Automationen und Aktionen können in {seconds} s eine neue stellen; von Hand kannst du den Knopf „Jetzt orten“ ohne diese Wartezeit drücken."
     },
     "locate_device_ignored": {
       "message": "Dieses Gerät steht auf der Ignorierliste der Integration und kann deshalb nicht geortet werden. Entferne es zuerst in den Optionen von der Liste."

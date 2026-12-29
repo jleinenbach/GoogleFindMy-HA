@@ -6,7 +6,7 @@ Methods moved here:
 - _normalize_coords: Validate and normalize latitude/longitude
 - can_play_sound: Check if Play Sound is enabled for device
 - _get_device_lock: Get or create device-specific lock
-- can_request_location: Check if manual locate is allowed
+- can_request_location: Check if a manual locate without a user is allowed
 - async_locate_device: Locate a device using the native async API
 - async_play_sound: Play sound on a device
 - async_stop_sound: Stop sound on a device
@@ -358,16 +358,17 @@ class LocateOperations(_MixinBase):
             return False
         if device_id in self._locate_inflight:
             return False
-        # A press by a user always sends; requests without a user keep the floor.
+        # A press by a user skips the floor; requests without a user keep it.
         return press or not self._floor_blocks(device_id)
 
     def can_request_location(self, device_id: str) -> bool:
-        """Return True if a manual 'Locate now' request is currently allowed.
+        """Return True if a manual locate without a user is currently allowed.
 
         Gate conditions, all for this tracker only:
           - no request running for it, manual or automatic (device lock),
           - not ignored and no locate in flight,
-          - its last POST is not within ``tracker_request_floor_s()``.
+          - its last POST is not within ``tracker_request_floor_s()``; a press of
+            the locate button by a user skips this one.
         A request for another tracker, or a running poll cycle, does not
         block. Push readiness is checked lazily when submitting the request so
         the UI can stay responsive while the transport recovers.
@@ -1108,7 +1109,7 @@ class LocateOperations(_MixinBase):
         """Log a refused manual locate; the display name stays at DEBUG."""
         _LOGGER.warning(
             "Manual locate for device %s is currently disabled "
-            "(request running or within the floor).",
+            "(ignored, request running or, without a user, within the floor).",
             device_id,
         )
         _LOGGER.debug("Refused manual locate is for %s", name)

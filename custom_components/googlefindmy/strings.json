@@ -1177,7 +1177,7 @@
       "message": "The push connection to Google is recovering after an error. Try again in a moment."
     },
     "locate_within_floor": {
-      "message": "The last location request for this device was too recent. Automations and actions can request it again in {seconds} s; a person can press the button \"Locate now\" at any time."
+      "message": "The last location request for this device was too recent. Automations and actions can request it again in {seconds} s; a person can press the button \"Locate now\" without this wait."
     },
     "locate_device_ignored": {
       "message": "This device is on the ignore list of the integration, so it cannot be located. Remove it from the list in the options first."

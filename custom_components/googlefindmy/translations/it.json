@@ -1177,7 +1177,7 @@
       "message": "La connessione push con Google si sta ripristinando dopo un errore. Riprova tra un istante."
     },
     "locate_within_floor": {
-      "message": "L'ultima richiesta di localizzazione per questo dispositivo è troppo recente. Le automazioni e le azioni potranno ripeterla tra {seconds} s; una persona può premere il pulsante «Localizza ora» in qualsiasi momento."
+      "message": "L'ultima richiesta di localizzazione per questo dispositivo è troppo recente. Le automazioni e le azioni potranno ripeterla tra {seconds} s; una persona può premere il pulsante «Localizza ora» senza questa attesa."
     },
     "locate_device_ignored": {
       "message": "Questo dispositivo è nell'elenco dei dispositivi ignorati dell'integrazione, quindi non può essere localizzato. Rimuovilo prima dall'elenco nelle opzioni."

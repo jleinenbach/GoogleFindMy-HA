@@ -1177,7 +1177,7 @@
       "message": "De pushverbinding met Google herstelt zich van een fout. Probeer het zo meteen opnieuw."
     },
     "locate_within_floor": {
-      "message": "Het laatste locatieverzoek voor dit apparaat is te recent. Automatiseringen en acties kunnen het over {seconds} s opnieuw aanvragen; zelf kun je altijd op de knop \"Nu lokaliseren\" drukken."
+      "message": "Het laatste locatieverzoek voor dit apparaat is te recent. Automatiseringen en acties kunnen het over {seconds} s opnieuw aanvragen; zelf kun je zonder deze wachttijd op de knop \"Nu lokaliseren\" drukken."
     },
     "locate_device_ignored": {
       "message": "Dit apparaat staat op de negeerlijst van de integratie en kan daarom niet worden gelokaliseerd. Haal het eerst in de opties van de lijst."

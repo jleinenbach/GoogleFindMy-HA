@@ -1177,7 +1177,7 @@
       "message": "Połączenie push z Google wraca do działania po błędzie. Spróbuj ponownie za chwilę."
     },
     "locate_within_floor": {
-      "message": "Ostatnie żądanie lokalizacji tego urządzenia było zbyt niedawno. Automatyzacje i akcje mogą ponowić je za {seconds} s; ręcznie możesz nacisnąć przycisk „Zlokalizuj teraz” w dowolnej chwili."
+      "message": "Ostatnie żądanie lokalizacji tego urządzenia było zbyt niedawno. Automatyzacje i akcje mogą ponowić je za {seconds} s; ręcznie możesz nacisnąć przycisk „Zlokalizuj teraz” bez tego oczekiwania."
     },
     "locate_device_ignored": {
       "message": "To urządzenie jest na liście ignorowanych urządzeń integracji, więc nie można go zlokalizować. Najpierw usuń je z tej listy w opcjach."

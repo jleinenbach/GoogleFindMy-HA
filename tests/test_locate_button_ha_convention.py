@@ -4,8 +4,8 @@
 ``entity-unavailable``: the button is unavailable only while its tracker is
 absent or ignored; a running request, the request floor and a push recovery
 never grey it out. ``action-exceptions``: a request that would be refused ends
-in a translated error instead of a log line. A press by a user always sends,
-requests without a user keep the floor.
+in a translated error instead of a log line. A press by a user skips the floor,
+requests without a user keep it.
 
 Coordinator, clock and API double come from
 ``tests/test_coordinator_tracker_guard.py``: the coordinator is the real one,
@@ -206,7 +206,7 @@ async def test_locate_button_available_after_a_failed_account_update(
     assert button.available is True, "a failed update greyed the button out"
 
 
-# --- a press by a user always sends ------------------------------------------
+# --- a press by a user skips the floor ---------------------------------------
 
 
 @pytest.mark.asyncio
@@ -356,6 +356,9 @@ async def test_press_reports_an_error_of_the_submission(
         await button.async_press()
 
     assert caught.value is error
+    assert getattr(button, "_attr_last_pressed", None) is None, (
+        "a failed submission counted as a press"
+    )
 
 
 @pytest.mark.asyncio
