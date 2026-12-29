@@ -1505,9 +1505,12 @@ class GoogleFindMyLocateButton(GoogleFindMyButtonEntity):
 
     @property
     def available(self) -> bool:
-        """Return True only if the device is present AND a manual locate is currently allowed.
+        """Return True while the device is present and not on the ignore list.
 
-        Presence has priority: if absent from Google's list, the button is unavailable.
+        A refusal that only lasts for a while is raised by ``async_press``.
+        ``super().available`` is left out on purpose: the button shows no
+        coordinator data, one timed-out tracker can fail the update of the whole
+        account, and Home Assistant would drop the press without a message.
         """
         dev_id = self.device_id
         device_label = self.device_label()
@@ -1519,8 +1522,8 @@ class GoogleFindMyLocateButton(GoogleFindMyButtonEntity):
                 self.coordinator, "is_device_present"
             ) and not self.coordinator.is_device_present(dev_id):
                 return False
-            # Locate gating
-            return bool(self.coordinator.can_press_locate(dev_id))
+            # A running request, the floor or push recovery never greys it out.
+            return not self.coordinator.is_ignored(dev_id)
         except Exception as err:
             _LOGGER.debug(
                 "Locate availability check for %s (%s) failed: %s; defaulting to False",
@@ -1539,41 +1542,40 @@ class GoogleFindMyLocateButton(GoogleFindMyButtonEntity):
         device_id = self.device_id
         device_name = self.device_label()
 
+        context = self._context
+        self.coordinator.raise_if_locate_refused(
+            device_id, press=bool(context is not None and context.user_id)
+        )
+        # Home Assistant drops a press on an unavailable button, but the tracker
+        # can go absent while the press waits for its turn (PARALLEL_UPDATES).
         if not self.available:
-            _LOGGER.warning(
-                "Locate now not available for %s (%s) — push not ready, in-flight/cooldown, or absent",
-                device_name,
-                device_id,
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="locate_device_absent",
             )
-            return
-
         _LOGGER.debug("Locate now: attempting on %s (%s)", device_name, device_id)
-        try:
-            # Fire-and-forget for responsive UI; coordinator handles gating & updates
-            await self.hass.services.async_call(
-                DOMAIN,
-                SERVICE_LOCATE_DEVICE,
-                # ``origin`` marks the press; the service honours it only
-                # when the context of the press carries a user.
-                {"device_id": self._service_target_id(), "origin": "button"},
-                blocking=False,  # non-blocking: avoid UI stall
-                context=self._context,
-            )
-            self._update_last_pressed()
-            # blocking=False by design (responsive UI), so the service result is
-            # never observed here. This call site therefore cannot claim
-            # success: an error raised inside the handler is reported by HA
-            # core, never by the except-branch below, and a locate that is
-            # gated, not accepted or failed with LocateFailedError returns
-            # quietly (the reason is in the log). Say what is known -- dispatched --
-            # and nothing more. An Unauthorized raised by the service is logged
-            # by HA core as well and never arrives here.
-            _LOGGER.info(
-                "Manual locate dispatched for %s (fire-and-forget, outcome not awaited)",
-                device_name,
-            )
-        except Exception as err:  # Avoid crashing the update loop
-            _LOGGER.error("Error submitting manual locate for %s: %s", device_name, err)
+        # Fire-and-forget: one button action runs at a time (PARALLEL_UPDATES), so
+        # waiting for the locate would hold up every other button, Stop Sound too.
+        # An error of the submission itself is not caught here; it reaches the user.
+        await self.hass.services.async_call(
+            DOMAIN,
+            SERVICE_LOCATE_DEVICE,
+            # ``origin`` marks the press; the service honours it only
+            # when the context of the press carries a user.
+            {"device_id": self._service_target_id(), "origin": "button"},
+            blocking=False,
+            context=self._context,
+        )
+        self._update_last_pressed()
+        # The service result is never observed here, so this call site cannot
+        # claim success: an error raised inside the handler is reported by HA
+        # core, and a locate that is refused only after the check above, not
+        # accepted or failed returns quietly (the reason is in the log). Say
+        # what is known -- dispatched -- and nothing more.
+        _LOGGER.info(
+            "Manual locate dispatched for %s (fire-and-forget, outcome not awaited)",
+            device_name,
+        )
 
 
 # ----------------------------- Token Regeneration Buttons -----------------------------------

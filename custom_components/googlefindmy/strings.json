@@ -135,7 +135,7 @@
           "map_view_enabled": "Enable map view"
         },
         "data_description": {
-          "location_poll_interval": "Used by every tracker without its own interval; each tracker can set its own value with \"Location poll interval\" on its device page. The lowest value is 5 minutes: away from your own phone, a request more often than that rarely brings anything new, because Google throttles finder reports for a tracker to one every 5 or 10 minutes. Reports from other people's phones (the finder network) arrive almost only as the answer to a request, so a long interval delays them until the next request. No interval is shorter than set; each request can be late by the time this account needs for the trackers due before it: up to 65 s per tracker for Google's answer (about 30 s when no finder is nearby) plus the device poll delay. A location update in between (push or manual locate) restarts the interval. The button \"Locate now\" is greyed out only while a location request for this tracker is running, for up to 5 minutes after the last request for this tracker reached Google, and while the tracker is considered absent. If the account cannot fit all its trackers, the intervals grow; the attribute \"Last automatic interval\" shows the measured value."
+          "location_poll_interval": "Used by every tracker without its own interval; each tracker can set its own value with \"Location poll interval\" on its device page. The lowest value is 5 minutes: away from your own phone, a request more often than that rarely brings anything new, because Google throttles finder reports for a tracker to one every 5 or 10 minutes. Reports from other people's phones (the finder network) arrive almost only as the answer to a request, so a long interval delays them until the next request. No interval is shorter than set; each request can be late by the time this account needs for the trackers due before it: up to 65 s per tracker for Google's answer (about 30 s when no finder is nearby) plus the device poll delay. A location update in between (push or manual locate) restarts the interval. The button \"Locate now\" stays available while the tracker is present and not ignored; a press does not have to wait after the last request. It is rejected with a message only while a request for this tracker is running and while the push connection recovers; without a signed-in user (for example from an automation) also within 5 minutes after the last request. If the account cannot fit all its trackers, the intervals grow; the attribute \"Last automatic interval\" shows the measured value."
         }
       },
       "select_hub_for_visibility": {
@@ -353,7 +353,7 @@
           "local_eid_resolution_enabled": "Enabled by default. Matches Bluetooth advertisements that Home Assistant hears to your trackers. Switching it off saves CPU time and is worthwhile when no Bluetooth adapter or proxy is in range of your trackers. It takes effect only once every account of this integration has it switched off. Existing Bluetooth entities stay, but stored battery values are shown for at most 7 days, and Bermuda no longer matches your trackers. Recovered beacon clocks stay stored; learned matches expire after 90 minutes without reception and form again at the next reception. The automatic beacon clock search needs it as well: while it is off for all accounts, no search runs and its repair entries are removed until it is on again.",
           "contributor_mode": "Choose how your device contributes to Google's network (All areas by default for crowdsourced reporting, or High-traffic areas only).",
           "secrets_extra_watch_paths": "Optional. Extra absolute paths to secrets.json files the integration should watch for automatic pickup, one per line. Leave empty to watch only the default locations.",
-          "location_poll_interval": "Used by every tracker without its own interval; each tracker can set its own value with \"Location poll interval\" on its device page. The lowest value is 5 minutes: away from your own phone, a request more often than that rarely brings anything new, because Google throttles finder reports for a tracker to one every 5 or 10 minutes. Reports from other people's phones (the finder network) arrive almost only as the answer to a request, so a long interval delays them until the next request. No interval is shorter than set; each request can be late by the time this account needs for the trackers due before it: up to 65 s per tracker for Google's answer (about 30 s when no finder is nearby) plus the device poll delay. A location update in between (push or manual locate) restarts the interval. The button \"Locate now\" is greyed out only while a location request for this tracker is running, for up to 5 minutes after the last request for this tracker reached Google, and while the tracker is considered absent. If the account cannot fit all its trackers, the intervals grow; the attribute \"Last automatic interval\" shows the measured value."
+          "location_poll_interval": "Used by every tracker without its own interval; each tracker can set its own value with \"Location poll interval\" on its device page. The lowest value is 5 minutes: away from your own phone, a request more often than that rarely brings anything new, because Google throttles finder reports for a tracker to one every 5 or 10 minutes. Reports from other people's phones (the finder network) arrive almost only as the answer to a request, so a long interval delays them until the next request. No interval is shorter than set; each request can be late by the time this account needs for the trackers due before it: up to 65 s per tracker for Google's answer (about 30 s when no finder is nearby) plus the device poll delay. A location update in between (push or manual locate) restarts the interval. The button \"Locate now\" stays available while the tracker is present and not ignored; a press does not have to wait after the last request. It is rejected with a message only while a request for this tracker is running and while the push connection recovers; without a signed-in user (for example from an automation) also within 5 minutes after the last request. If the account cannot fit all its trackers, the intervals grow; the attribute \"Last automatic interval\" shows the measured value."
         }
       },
       "visibility": {
@@ -1169,6 +1169,21 @@
     },
     "locate_not_readable": {
       "message": "Google confirmed the location request for {device_id}, but the location could not be read. If Home Assistant asks you to sign in again, do so; otherwise try again later."
+    },
+    "locate_in_progress": {
+      "message": "A location request for this device is already running. Try again when it has finished."
+    },
+    "locate_push_recovering": {
+      "message": "The push connection to Google is recovering after an error. Try again in a moment."
+    },
+    "locate_within_floor": {
+      "message": "The last location request for this device was too recent. Automations and actions can request it again in {seconds} s; a person can press the button \"Locate now\" without this wait."
+    },
+    "locate_device_ignored": {
+      "message": "This device is on the ignore list of the integration, so it cannot be located. Remove it from the list in the options first."
+    },
+    "locate_device_absent": {
+      "message": "This device is not available at the moment: Google has not listed it for a while, or its device list could not be loaded. No location request was sent. If other devices are affected too, check the connection of the integration; otherwise check in Google's Find Hub app whether the device still belongs to this account."
     },
     "play_sound_failed": {
       "message": "Failed to play sound on {device_id}: {error}"

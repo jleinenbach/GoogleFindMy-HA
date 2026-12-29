@@ -101,7 +101,6 @@ class _MixinBase:
     _locate_requested_mono: dict[str, float]
     _locate_request_counts: LocateCounts
     _device_action_locks: dict[str, asyncio.Lock]
-    _button_release_cancel: dict[str, Callable[[], None]]
     _sound_request_uuids: dict[str, str]
     # Created lazily by LocateOperations._ring_sessions() and
     # LocateOperations._tracker_stops(), because tests build the coordinator
@@ -268,12 +267,6 @@ class _MixinBase:
         raise NotImplementedError
 
     def _floor_blocks(self, device_id: str) -> bool:
-        raise NotImplementedError
-
-    def _press_blocks(self, device_id: str) -> bool:
-        raise NotImplementedError
-
-    def _locate_release_at(self, device_id: str) -> float | None:
         raise NotImplementedError
 
     def _can_send_locate(self, device_id: str, *, press: bool = False) -> bool:
