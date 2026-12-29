@@ -368,11 +368,10 @@ was, refusal or not. In Home Assistant `async_set_updated_data` ends in `async_u
 tracker's `_handle_coordinator_update` ends in one `async_write_ha_state`, and the coarse-fix sensor writes on every update after
 re-reading `get_fresh_coarse_fix`.
 
-So do NOT add a notification next to the rejection: it would fire a second, identical entity update, and at a worse moment, since
-the device is still in `_locate_inflight` there and the locate button would be written unavailable and available one statement
-apart. What the distance does justify is a pin, and there was none: removing the `finally` line left every suite that drives a
-locate green. `tests/test_coordinator_locate_basics.py::TestAsyncLocateDeviceGating::test_a_refused_fix_still_notifies_the_listeners`
-now asserts the ORDER (notify, refuse, notify) rather than a count, because the entry-side notification cannot carry a coarse fix
+So do NOT add a notification next to the rejection: it would fire a second, identical entity update. What the distance does
+justify is a pin, and there was none: removing the `finally` line left every suite that drives a locate green.
+`tests/test_coordinator_locate_basics.py::TestAsyncLocateDeviceGating::test_a_refused_fix_still_notifies_the_listeners` now
+asserts the ORDER (notify, refuse, notify) rather than a count, because the entry-side notification cannot carry a coarse fix
 that has not been fetched yet.
 
 The release condition is the age of the *row*, not of the *measurement*, and two existing paths refresh that age while reusing the
@@ -962,8 +961,9 @@ these rules:
   every tracker (`TRACKER_POLL_INTERVAL_MIN_S`, 300 s, measured from the POST stamp in `_locate_requested_mono`). The
   default is 900 s because
   action 4 showed a notification on the phone in every measured request: from the owner's account and from an account
-  the phone is shared into (one phone, n = 3, 2026-11-18). A manual "Locate now" follows the same 300 s floor and writes the same stamp. The
-  schedule of the phone is kept across a restart or reload like that of every tracker.
+  the phone is shared into (one phone, n = 3, 2026-11-18). A press of "Locate now" by a user skips that floor, every
+  other manual request keeps it, and all of them write the same stamp. The schedule of the phone is kept across a
+  restart or reload like that of every tracker.
 - Capabilities come from the row, never from optimism: the sound actions are read from `supportedActions` of the
   latest list (`sound_pair.py`, `api._sound_path`). Sound buttons exist only as a pair: actions 1 and 5 (phone path) or 31 and 32 (tracker path); when both pairs are reported, the phone path wins.
   A phone without a target in the phone list falls back to the tracker path when 31 and 32 are reported.
