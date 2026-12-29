@@ -1710,20 +1710,28 @@ class GoogleFindMyCoordinator(
         normalized_mapping = {key.casefold(): value for key, value in mapping.items()}
         return normalized_mapping.get(normalized_name)
 
-    def _apply_semantic_mapping(self, payload: dict[str, Any]) -> bool:
-        """Substitute coordinates using user-defined semantic mappings when available."""
-
-        semantic_name = payload.get("semantic_name")
+    def mapped_place(self, semantic_name: Any) -> dict[str, float] | None:
+        """Return the user's place for a reported name, or None."""
         if not isinstance(semantic_name, str) or not semantic_name.strip():
-            return False
+            return None
+        return self._find_semantic_match(semantic_name, self._mapped_places())
 
-        # Skip replayed semantic hints to preserve debounce behaviour when mappings are absent.
-        if payload.get("is_replayed") is True or payload.get("replayed") is True:
-            return False
+    def is_mapped_circle(
+        self, latitude: float, longitude: float, accuracy: float
+    ) -> bool:
+        """Return True if one of the user's places has this position and radius.
 
+        False once the user moved, resized or deleted the place, so a change
+        applies with the next report even if no reload followed it.
+        """
+        circle = {"latitude": latitude, "longitude": longitude, "accuracy": accuracy}
+        return circle in self._mapped_places().values()
+
+    def _mapped_places(self) -> dict[str, dict[str, float]]:
+        """Return the user's usable places by casefolded name."""
         entry = getattr(self, "config_entry", None)
         if entry is None:
-            return False
+            return {}
 
         # Presence, not truthiness. The options flow writes this key on every
         # add, edit and delete, so an empty mapping is the user having removed
@@ -1739,7 +1747,7 @@ class GoogleFindMyCoordinator(
             data = getattr(entry, "data", None) or {}
             raw_mappings = data.get(OPT_SEMANTIC_LOCATIONS)
         if not isinstance(raw_mappings, Mapping):
-            return False
+            return {}
 
         normalized: dict[str, dict[str, float]] = {}
         for name, coords in raw_mappings.items():
@@ -1763,7 +1771,16 @@ class GoogleFindMyCoordinator(
                 "accuracy": accuracy,
             }
 
-        mapped = self._find_semantic_match(semantic_name, normalized)
+        return normalized
+
+    def _apply_semantic_mapping(self, payload: dict[str, Any]) -> bool:
+        """Substitute coordinates using user-defined semantic mappings when available."""
+
+        # Skip replayed semantic hints to preserve debounce behaviour when mappings are absent.
+        if payload.get("is_replayed") is True or payload.get("replayed") is True:
+            return False
+
+        mapped = self.mapped_place(payload.get("semantic_name"))
         if mapped is None:
             return False
 

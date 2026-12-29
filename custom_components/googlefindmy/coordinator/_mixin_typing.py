@@ -319,6 +319,11 @@ class _MixinBase:
     def _apply_semantic_mapping(self, payload: dict[str, Any]) -> bool:
         raise NotImplementedError
 
+    def is_mapped_circle(
+        self, latitude: float, longitude: float, accuracy: float
+    ) -> bool:
+        raise NotImplementedError
+
     def _should_preserve_precise_home_coordinates(
         self,
         prev_location: Mapping[str, Any] | None,
