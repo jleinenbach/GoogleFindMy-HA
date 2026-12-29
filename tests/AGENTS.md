@@ -1505,6 +1505,11 @@ or `EUROPEAN_FORMS` in the same change, with an example for the pattern. List a
 form only if its share of all words in the translations Home Assistant ships is
 clearly lower in the wrong variant, and leave it out if this integration needs
 a second meaning that is correct there.
+A native reader's decision goes before this comparison and before the Home
+Assistant wording that `AGENTS.md` sets as the yardstick (*One language variant
+per file*). A word with two correct meanings goes into `EUROPEAN_SENSES`, where
+the English text decides; a text whose English has both words is not checked, so
+read it yourself.
 
 ## Docstring semantics guards
 
