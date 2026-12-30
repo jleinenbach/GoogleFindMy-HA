@@ -2902,6 +2902,10 @@ def fixture_stub_coordinator_factory() -> Callable[..., type[Any]]:
                 states = getattr(self, "sound_pair_states", None) or {}
                 return states.get(device_id, "complete")
 
+            def get_tracker_entity_id(self, device_id: str) -> str | None:
+                del device_id
+                return None
+
             def find_tracker_entity_entry(self, device_id: str) -> Any | None:
                 del device_id
                 return None

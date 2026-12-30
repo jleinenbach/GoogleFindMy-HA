@@ -693,8 +693,8 @@ The Google Home filter helps prevent noisy location updates from speakers and di
 
 * **Defaults**: The filter starts enabled with keywords `nest`, `google`, `home`, `mini`, `hub`, `display`, `chromecast`, and `speaker`.
 * **Detection**: Any detection whose semantic name contains one of these keywords is treated as a Google/Nest/Chromecast device, unless you have assigned a place to that name (`semantic_locations`): then your place counts.
-* **Substitution**: When a Google Home detection is away from Home, the integration substitutes the `zone.home` latitude/longitude (and radius when available) so Home Assistant resolves the tracker to `home` instead of the semantic label.
-* **Debounce window**: Consecutive "home" or Google Home detections for the same device within 15 minutes are suppressed to reduce spam.
+* **Substitution**: When a Google Home detection arrives while the tracker is not `home`, or its measured position is outside the Home zone or less accurate than its radius, the integration substitutes the `zone.home` latitude/longitude (and radius when available) so Home Assistant resolves the tracker to `home` instead of the semantic label. Nothing is substituted while `zone.home` is passive, and polling and manual locate keep a cached position inside the Home zone that is more accurate than its radius.
+* **Debounce window**: Consecutive "home" or Google Home detections for the same device within 15 minutes are suppressed to reduce spam. If the stale threshold is below 30 minutes, the window is half that threshold, because a suppressed report does not refresh the position. A tracker at home can still turn `unknown` when reports are rare or reach Home Assistant late, most easily with a short threshold; a higher one makes that less likely.
 * **Tuning**: Adjust `google_home_filter_enabled` and `google_home_filter_keywords` from the integration's options flow to refine matching or disable substitution. The keywords field accepts comma-separated values or a list; changes update both the detection logic and the config flow copy.
 
 ## Subentries and feature groups

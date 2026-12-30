@@ -15,7 +15,7 @@ Design goals
 
 Public API (stable)
 -------------------
-- `GoogleHomeFilter(hass, config_like)`
+- `GoogleHomeFilter(hass, config_like, find_tracker_entity_id=...)`
 - `apply_from_entry(entry)`
 - `update_config(config_or_entry)`
 - `is_google_home_device(location_name) -> bool`
@@ -43,24 +43,29 @@ from collections.abc import Callable as TypingCallable
 from typing import TYPE_CHECKING, Any, cast
 
 from homeassistant.components.zone import DOMAIN as ZONE_DOMAIN
+from homeassistant.components.zone import ENTITY_ID_HOME, in_zone
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import ATTR_LATITUDE, ATTR_LONGITUDE
+from homeassistant.const import ATTR_LATITUDE, ATTR_LONGITUDE, STATE_HOME
 from homeassistant.core import Event, HomeAssistant, State
 from homeassistant.core import callback as ha_callback
-from homeassistant.helpers import entity_registry as er
 
 from .const import (
     DEFAULT_GOOGLE_HOME_FILTER_KEYWORDS,
-    DOMAIN,
+    DEFAULT_STALE_THRESHOLD,
     GOOGLE_HOME_SPAM_THRESHOLD_MINUTES,
     OPT_GOOGLE_HOME_FILTER_ENABLED,
     OPT_GOOGLE_HOME_FILTER_KEYWORDS,
+    OPT_STALE_THRESHOLD,
+)
+from .coordinator.helpers.geo import (
+    coerce_stale_threshold,
+    recorded_accuracy_pair,
+    recorded_position,
 )
 
 _LOGGER = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
-    from homeassistant.helpers.entity_registry import EntityRegistry
     from homeassistant.helpers.event import CALLBACK_TYPE as _CallbackType
 else:
     _CallbackType = Callable[[], None]
@@ -108,13 +113,14 @@ class GoogleHomeFilter:
 
     Notes:
       * Debounce timing uses `time.monotonic()` (robust against system clock changes).
-      * Entity lookups use the registry shortcut `er.async_get_entity_id(...)`
-        for clarity and performance.
+      * The tracker entity comes from ``find_tracker_entity_id``, a lookup of
+        the coordinator, so the unique_id format is known in one place only.
     """
 
     __slots__ = (
         "hass",
         "_enabled",
+        "_find_tracker_entity_id",
         "_keywords",
         "_spam_tracking",
         "_spam_threshold",
@@ -124,20 +130,27 @@ class GoogleHomeFilter:
     )
 
     def __init__(
-        self, hass: HomeAssistant, config_like: Mapping[str, Any] | ConfigEntry
+        self,
+        hass: HomeAssistant,
+        config_like: Mapping[str, Any] | ConfigEntry,
+        *,
+        find_tracker_entity_id: Callable[[str], str | None],
     ) -> None:
         """Initialize the Google Home filter.
 
         Args:
             hass: Home Assistant instance.
             config_like: Either a `ConfigEntry` (preferred) or a Mapping (legacy).
+            find_tracker_entity_id: Returns the tracker's entity_id for a
+                device id. Called on every matching report: must not write.
         """
         self.hass = hass
+        self._find_tracker_entity_id = find_tracker_entity_id
         self._enabled: bool = True
         self._keywords: list[str] = []
         # Debounce tracking: device_id -> last_seen_monotonic
         self._spam_tracking: dict[str, float] = {}
-        self._spam_threshold: float = float(GOOGLE_HOME_SPAM_THRESHOLD_MINUTES) * 60.0
+        self._spam_threshold: float = 0.0  # seconds, set from the config below
 
         # Cached Home-zone facts (kept fresh by a state-change listener)
         # Example: {"latitude": float, "longitude": float, "radius": float?}
@@ -167,6 +180,7 @@ class GoogleHomeFilter:
           * Iterable[str] (list/tuple/set)
         """
         enabled: bool = True
+        stale: Any
         keywords_raw: Any = DEFAULT_GOOGLE_HOME_FILTER_KEYWORDS
 
         if isinstance(source, ConfigEntry):
@@ -183,7 +197,9 @@ class GoogleHomeFilter:
                     OPT_GOOGLE_HOME_FILTER_KEYWORDS, DEFAULT_GOOGLE_HOME_FILTER_KEYWORDS
                 ),
             )
+            stale = source.options.get(OPT_STALE_THRESHOLD)
         else:
+            stale = source.get(OPT_STALE_THRESHOLD)
             enabled = bool(source.get(OPT_GOOGLE_HOME_FILTER_ENABLED, True))
             keywords_raw = source.get(
                 OPT_GOOGLE_HOME_FILTER_KEYWORDS, DEFAULT_GOOGLE_HOME_FILTER_KEYWORDS
@@ -191,6 +207,14 @@ class GoogleHomeFilter:
 
         self._enabled = bool(enabled)
         self._keywords = self._normalize_keywords(keywords_raw)
+        # A dropped report does not refresh the position. Half the stale
+        # threshold leaves time for the next accepted report before the position
+        # expires. The window counts from arrival and the expiry from the
+        # report's own time, so rare or late reports can still miss it.
+        self._spam_threshold = min(
+            GOOGLE_HOME_SPAM_THRESHOLD_MINUTES * 60.0,
+            coerce_stale_threshold(stale, DEFAULT_STALE_THRESHOLD) / 2,
+        )
 
         _LOGGER.debug(
             "GoogleHomeFilter loaded (enabled=%s, keywords=%s)",
@@ -342,42 +366,31 @@ class GoogleHomeFilter:
         location_lower = location_name.lower()
         return any(keyword in location_lower for keyword in self._keywords)
 
-    def _find_tracker_entity_id(self, device_id: str) -> str | None:
-        """Resolve the device_tracker entity_id for a given Find My device ID.
+    def is_device_at_home(self, device_id: str) -> bool:
+        """Return True if the recorded position keeps the tracker ``home``.
 
-        Uses the unique_id shape: f"{DOMAIN}_{device_id}" via registry shortcut.
+        Recorded is the position behind the state, whatever Bluetooth shows: a
+        fix, or the Home circle an earlier report was replaced with.
+
+        It has to be at least as good as the substitute, the Home circle: inside
+        it, and no less accurate than its radius. The state alone is not enough,
+        as ``home`` may come from a coarse fix or from another source, and a
+        debounced report keeps the cached position.
         """
         try:
-            reg: EntityRegistry = er.async_get(self.hass)
-            unique_id = f"{DOMAIN}_{device_id}"
-            entity_id: str | None = reg.async_get_entity_id(
-                "device_tracker", DOMAIN, unique_id
-            )
-            if entity_id is not None:
-                return entity_id
-        except Exception as err:  # noqa: BLE001
-            _LOGGER.debug("Entity registry lookup failed for %s: %s", device_id, err)
-
-        # Backward-compatible guesses as a last resort (best effort)
-        guess = f"device_tracker.{device_id.lower().replace(' ', '_')}"
-        if self.hass.states.get(guess):
-            return guess
-        guess2 = f"device_tracker.{DOMAIN}_{device_id}"
-        if self.hass.states.get(guess2):
-            return guess2
-        return None
-
-    def is_device_at_home(self, device_id: str) -> bool:
-        """Return True if the device is currently in the Home zone (state == 'home')."""
-        try:
             entity_id = self._find_tracker_entity_id(device_id)
-            if not entity_id:
-                _LOGGER.debug("No device_tracker entity found for %s", device_id)
+            state = self.hass.states.get(entity_id) if entity_id else None
+            home = self.hass.states.get(ENTITY_ID_HOME)
+            if state is None or state.state != STATE_HOME or home is None:
                 return False
-            st = self.hass.states.get(entity_id)
-            if not st:
+            latitude, longitude = recorded_position(state.attributes)
+            accuracy, _estimated = recorded_accuracy_pair(state.attributes)
+            if latitude is None or longitude is None or accuracy is None:
                 return False
-            return str(st.state).lower() == "home"
+            return bool(
+                in_zone(home, latitude, longitude)
+                and accuracy <= home.attributes[ZONE_ATTR_RADIUS]
+            )
         except Exception as err:  # noqa: BLE001
             _LOGGER.debug("Error checking if device %s is at home: %s", device_id, err)
             return False
@@ -418,8 +431,8 @@ class GoogleHomeFilter:
           1) If `location_name` is literally the Home zone ("home" or its friendly name):
              - Apply debounce only (never substitute).
           2) Else, if `location_name` matches Google-Home keywords:
-             - If device already 'home' → debounce only.
-             - If not 'home' → substitute Home zone **coordinates** (if available & zone not passive).
+             - If `is_device_at_home` → debounce only.
+             - Otherwise → substitute Home zone **coordinates** (if available & zone not passive).
           3) Otherwise → pass through unchanged.
           4) If `zone.home` is *passive*, never substitute coordinates (warn once per call).
 

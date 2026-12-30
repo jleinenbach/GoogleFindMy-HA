@@ -3213,7 +3213,9 @@ class PollingOperations(_MixinBase):
                                         )
                                     else:
                                         if should_filter:
-                                            _LOGGER.warning(
+                                            # Expected for a tracker at home and
+                                            # repeated unattended: not a warning.
+                                            _LOGGER.info(
                                                 "Filtering out Google Home spam detection for %s",
                                                 dev_id,
                                             )

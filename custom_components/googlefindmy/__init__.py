@@ -9392,7 +9392,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: MyConfigEntry) -> bool:
     if filter_cls is not None:
         try:
             google_home_filter_instance = cast(
-                GoogleHomeFilterProtocol, filter_cls(hass, _effective_config(entry))
+                GoogleHomeFilterProtocol,
+                filter_cls(
+                    hass,
+                    _effective_config(entry),
+                    find_tracker_entity_id=coordinator.get_tracker_entity_id,
+                ),
             )
             _LOGGER.debug("Initialized Google Home filter (options-first)")
         except Exception as err:

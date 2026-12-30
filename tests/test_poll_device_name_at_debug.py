@@ -236,6 +236,13 @@ async def test_google_home_spam_filter_names_device_by_id(
         monkeypatch, caplog, api, google_home_filter=_SpamFilter()
     )
     _assert_id_above_debug_and_name_at_debug(records, "Google Home spam detection")
+    # A tracker at home is filtered again and again: normal, so no warning.
+    assert {
+        rec.levelno
+        for rec in records
+        if "Google Home spam detection" in rec.getMessage()
+        and rec.levelno > logging.DEBUG
+    } == {logging.INFO}
 
 
 async def test_update_without_location_names_device_by_id(

@@ -556,6 +556,14 @@ def location_age_seconds(row: Mapping[str, Any] | None, now: float) -> float | N
         return None
 
 
+def coerce_stale_threshold(value: Any, default: int) -> int:
+    """Return ``value`` as seconds, or ``default`` for a missing or malformed one."""
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
 def resolve_stale_threshold(coordinator: Any) -> int:
     """Return the configured stale threshold in seconds for ``coordinator``.
 
@@ -571,11 +579,9 @@ def resolve_stale_threshold(coordinator: Any) -> int:
     options = getattr(entry, "options", {})
     if not isinstance(options, Mapping):
         return DEFAULT_STALE_THRESHOLD
-    threshold = options.get(OPT_STALE_THRESHOLD, DEFAULT_STALE_THRESHOLD)
-    try:
-        return int(threshold)
-    except (TypeError, ValueError):
-        return DEFAULT_STALE_THRESHOLD
+    return coerce_stale_threshold(
+        options.get(OPT_STALE_THRESHOLD), DEFAULT_STALE_THRESHOLD
+    )
 
 
 # Entity-facing location status values in age order. ``unknown`` (no age) is

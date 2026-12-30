@@ -414,6 +414,11 @@ class _MixinBase:
     def purge_device(self, device_id: str) -> None:
         raise NotImplementedError
 
+    def stable_subentry_identifier(
+        self, *, key: str | None = None, feature: str | None = None
+    ) -> str:
+        raise NotImplementedError
+
     def _find_tracker_entity_entry(self, device_id: str) -> Any:
         raise NotImplementedError
 
