@@ -4,7 +4,8 @@
 Turning the switch *Automatic location polling* on shows one Home Assistant
 notification that explains what the requests do on the device: a phone listed
 without a canonical ID gets the phone text, a phone listed with a canonical ID
-gets nothing, every other device gets the tracker text. Turning the switch off
+gets the text on passive polls if it offers the phone locate action and nothing
+otherwise, every other device gets the tracker text. Turning the switch off
 and removing the device (``purge_device``) remove it, and unloading the entry
 cancels one that is still loading its text. Neither a restart nor the setup of
 the switch creates one: the coordinator's setter is the only place that shows
@@ -77,6 +78,7 @@ _RINGING_LEAD_IN = (
 _KEYS = (
     "automatic_polling_notice_title",
     "automatic_polling_notice_phone",
+    "automatic_polling_notice_phone_passive",
     "automatic_polling_notice_tracker",
 )
 _EN = json.loads(
@@ -279,21 +281,39 @@ async def test_switch_on_phone_without_canonic_id_gets_phone_text(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("way", ["phone_route", "device_type"])
-async def test_switch_on_phone_with_canonic_id_creates_nothing(
-    monkeypatch: pytest.MonkeyPatch, way: str
+@pytest.mark.parametrize("rows", [{}, {_CANONIC_PHONE: {"device_type": 20}}])
+async def test_switch_on_phone_with_locate_action_gets_passive_text(
+    monkeypatch: pytest.MonkeyPatch, rows: dict[str, Any]
 ) -> None:
-    """A phone listed with a canonical ID gets no notice.
+    """A phone with a canonical ID and the phone locate action: the passive text.
 
-    ``phone_route``: the device list offers the phone locate action.
-    ``device_type``: the current row carries ``device_type`` 20 (phone).
+    Automatic polls and "Locate now" differ only for this device. A stored row
+    with ``device_type`` 20 (phone) must not take the notice away again.
     """
     notices = _Notices(monkeypatch)
     _english_texts(monkeypatch)
-    if way == "phone_route":
-        coord = _bare_coordinator(phone_route=frozenset({_CANONIC_PHONE}))
-    else:
-        coord = _bare_coordinator(rows={_CANONIC_PHONE: {"device_type": 20}})
+    coord = _bare_coordinator(phone_route=frozenset({_CANONIC_PHONE}), rows=rows)
+
+    await _set(coord, _CANONIC_PHONE, True)
+
+    assert [c["message"] for c in notices.created] == [
+        _EN["automatic_polling_notice_phone_passive"]
+    ]
+    assert notices.created[0]["notification_id"] == _notice_id(_CANONIC_PHONE)
+
+
+@pytest.mark.asyncio
+async def test_switch_on_phone_without_locate_action_creates_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A phone known only by ``device_type`` 20 gets no notice.
+
+    Without the phone locate action "Locate now" does not ask it directly
+    either, so the passive text would be wrong for it.
+    """
+    notices = _Notices(monkeypatch)
+    _english_texts(monkeypatch)
+    coord = _bare_coordinator(rows={_CANONIC_PHONE: {"device_type": 20}})
 
     await _set(coord, _CANONIC_PHONE, True)
 
@@ -908,7 +928,7 @@ async def test_choice_stored_off_elsewhere_while_text_loads_leaves_no_notice(
 
 
 def test_notice_texts_in_all_languages_without_interval_values() -> None:
-    """Eleven files, three keys each, ``{device}`` in the title, no digit."""
+    """Eleven files, four keys each, ``{device}`` in the title, no digit."""
     files = [_INTEGRATION_ROOT / "strings.json"] + sorted(
         (_INTEGRATION_ROOT / "translations").glob("*.json")
     )

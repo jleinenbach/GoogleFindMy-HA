@@ -342,16 +342,19 @@ Turning the switch on shows a Home Assistant notification for that device,
 which explains what the automatic requests do on it. A phone that Google lists
 without a canonical ID shows a message on the phone each time it is located.
 For a tracker, it is not known whether frequent requests trigger Google's
-warning about unknown trackers, and it cannot be ruled out. A phone that Google
-lists with a canonical ID gets no notification when Google marks it as a phone,
-by its device type or by a locate action for phones; a device with a canonical
-ID without that mark (a tablet, for example) gets the tracker text. Turning the
-switch off, deleting the device in Home Assistant, or Google no longer listing
-it removes the notification. After removing the whole integration entry, or
-one of its subentries, it stays until it is dismissed or Home Assistant
-restarts. A restart or reload never creates one. The integration does not send
-it to a phone: to get it there, create an automation with a
-`persistent_notification` trigger and a `notify.mobile_app_<device>` action.
+warning about unknown trackers, and it cannot be ruled out. For a phone that
+Google lists with a canonical ID and a locate action for phones, the
+notification explains how automatic requests and **Locate now** differ (see
+[Android phones: automatic polling and Locate now](#android-phones-automatic-polling-and-locate-now)).
+A device with a canonical ID that Google marks as a phone only by its device
+type gets no notification; one without either mark (a tablet, for example) gets
+the tracker text. Turning the switch off, deleting the device in Home
+Assistant, or Google no longer listing it removes the notification. After
+removing the whole integration entry, or one of its subentries, it stays until
+it is dismissed or Home Assistant restarts. A restart or reload never creates
+one. The integration does not send it to a phone: to get it there, create an
+automation with a `persistent_notification` trigger and a
+`notify.mobile_app_<device>` action.
 
 Every choice is stored: turning a tracker on puts it into
 `automatic_polling_enabled`, turning it off puts it into
@@ -380,6 +383,51 @@ the last change, in the integration's options. Removing a tracker from Home
 Assistant does not remove its id from them: if the same tracker comes back, its
 switch keeps its last setting. The ids are deleted together with the integration
 entry.
+
+#### Android phones: automatic polling and Locate now
+
+For some Android phones, an automatic request and a press of **Locate now** do
+different things. This applies only to Android phones. For trackers there is no
+difference, so an automation that presses **Locate now** gives a tracker nothing
+more than automatic polling at the same interval.
+
+| Device | Automatic location polling | **Locate now** |
+| --- | --- | --- |
+| Tracker | Asks Google for the latest report. | The same request. |
+| Android phone that Google lists with a canonical ID and a locate action for phones | *Passive:* reads the last location the phone reported by itself. It can be some time old. No message is expected on the phone. | *Active:* asks the phone for its location now. The phone shows a message each time. |
+| Android phone that Google lists without a canonical ID | *Active:* asks the phone. The phone shows a message each time. | *Active:* the same request. |
+
+For a phone in the second or third row, the notification shown when you turn the
+switch on describes its case. A phone that Google lists with a canonical ID but
+without a locate action gets no notification or the tracker text; both ways read
+its last reported location.
+
+If you regularly need a fresh location of a phone in the second row, let an
+automation press its **Locate now** button. It works with *Automatic location
+polling* on or off:
+
+```yaml
+triggers:
+  - trigger: time_pattern
+    minutes: "/30"
+actions:
+  - action: button.press
+    target:
+      entity_id: button.my_phone_locate_now
+    continue_on_error: true
+```
+
+- The phone shows a message for every press, so choose the longest interval that
+  is enough for you.
+- Leave at least 5 minutes between two presses, or the time set in
+  `min_poll_interval` if that is longer. A press from an automation that comes
+  sooner after the last request for this phone, automatic requests included, ends
+  with an error and sends nothing; `continue_on_error: true` lets the automation
+  go on (see **Locate now** under
+  [Location poll interval per tracker](#location-poll-interval-per-tracker-tracker_poll_intervals)).
+- If automatic polling is on for this phone with a short *Location poll interval*,
+  most presses fall into that time and are refused. Set a longer interval or turn
+  automatic polling off for it.
 
 #### Trackers that ring by themselves
 
