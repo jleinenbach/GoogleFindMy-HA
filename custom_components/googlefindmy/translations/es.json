@@ -327,6 +327,7 @@
           "accuracy_gate_enabled": "Descartar una posición imprecisa que desplazaría a una mejor",
           "outlier_hold_enabled": "Retener un informe impreciso aislado que haría salir de una zona",
           "zone_snap_enabled": "Mantener la posición mostrada dentro de la zona en la que está el rastreador",
+          "ha_ble_location_enabled": "Mostrar en casa los rastreadores que Home Assistant recibe por Bluetooth",
           "google_home_filter_enabled": "Filtrar dispositivos Google Home",
           "google_home_filter_keywords": "Palabras clave del filtro (separadas por comas)",
           "enable_stats_entities": "Crear entidades de estadísticas",
@@ -346,6 +347,7 @@
           "accuracy_gate_enabled": "Cuando está activado (predeterminado), se descarta una posición entrante si queda claramente fuera del círculo de incertidumbre de la posición almacenada, es al menos cuatro veces menos precisa que ella, tiene al menos 200 m de imprecisión y esa posición almacenada es a la vez fiable y reciente. Nunca se descarta nada sin una alternativa mejor: una posición imprecisa siempre se acepta en un arranque en frío, o cuando la posición almacenada no es fiable o está obsoleta. Esto evita que un informe amplio de la red desplace el rastreador y que, dado que Home Assistant usa el radio de precisión como tolerancia de zona, lo indique erróneamente como en casa. Desactívalo solo si sospechas que esta comprobación es la causa de un problema. El sensor 'Posición imprecisa descartada' del dispositivo muestra la posición descartada hasta que se acepta una posición igual de reciente o más reciente, la posición descartada supera el umbral de obsolescencia o la integración se recarga (como al reiniciar Home Assistant); el resto del tiempo ese sensor muestra desconocido, lo cual es normal.",
           "outlier_hold_enabled": "Cuando está activado (predeterminado), un informe aislado de la red se retiene en lugar de mostrarse si es más impreciso que 75 m, al menos cuatro veces menos preciso que la posición actual, no está más lejos que diez veces su propia imprecisión y sacaría el rastreador de la zona en la que se encuentra. El siguiente informe decide: si también está fuera de esa zona, se muestra y el informe retenido se descarta; si vuelve a estar en la zona, el informe retenido se descarta. Si no llega ningún informe en 30 minutos, se muestra el informe retenido y el sensor 'Estado de retención' del dispositivo lo marca como no confirmado hasta el siguiente informe. Los informes del propio dispositivo nunca se retienen, y la opción 'Descartar una posición imprecisa que desplazaría a una mejor' no se ve afectada. Si cambias cualquier ajuste, incluido desactivar esta opción, se descarta un informe retenido.",
           "zone_snap_enabled": "Cuando está activado (predeterminado), la posición mostrada permanece dentro de la zona a la que Home Assistant asigna el rastreador. Solo se aplica cuando el punto medido está fuera del círculo de esa zona y en ninguna otra zona (las zonas pasivas no cuentan), y solo a posiciones medidas con una precisión medida, no a precisiones estimadas ni a lugares que hayas definido tú. El punto se desplaza como máximo tanto como su precisión, hasta el lugar de la zona más cercano al último punto mostrado. El estado y la precisión no cambian, y la medición sigue disponible en los atributos measured_latitude y measured_longitude. Cuando el rastreador sale de la zona, se muestra la posición medida.",
+          "ha_ble_location_enabled": "Activado de forma predeterminada. Mientras un adaptador o proxy Bluetooth de Home Assistant recibe un rastreador, este se muestra en la zona de casa, con el estado HA_BLE y el área del receptor como etiqueta semántica. Cada receptor cuenta como casa; desactiva la opción si alguno está en otro lugar. Gana la detección más reciente: si Google detecta el rastreador fuera de la zona de casa después de la última señal, se muestra la posición de Google. Cuando la señal termina, el rastreador sigue en casa hasta que Google lo detecta en otro lugar o vence el umbral de obsolescencia; el rastreador «Última ubicación» lo conserva más tiempo. Mientras está al alcance, una persona que lo tenga asignado cuenta como en casa aunque su teléfono esté en otro lugar. No hagas depender cerraduras ni alarmas solo de esto, porque una señal Bluetooth puede retransmitirse. Requiere la resolución local por Bluetooth. Los rastreadores caseros con identificador fijo quedan excluidos.",
           "delete_caches_on_remove": "Borra los tokens almacenados en caché y los metadatos de los dispositivos cuando se elimina esta entrada. Esto no anula el token en Google; puede seguir siendo válido allí.",
           "automatic_clock_search": "Si está activada (desactivada de forma predeterminada), la integración realiza una búsqueda breve (unos 60 segundos) del reloj de baliza de un rastreador después de que Google informe de una nueva fecha de emparejamiento para él y de que no se atribuya por Bluetooth. Si no encuentra nada mientras un informe de ubicación reciente sitúa el rastreador en casa (para ello debe estar activado su interruptor *Sondeo automático de ubicación*), una reparación te pide que lo coloques junto a un escáner Bluetooth; solo tu confirmación inicia la búsqueda completa, que puede cargar un núcleo de CPU varias horas, según el sistema y el dispositivo; la reparación indica la estimación. Ninguna búsqueda envía nada ni se repite por sí sola. Si está desactivada, solo busca la acción googlefindmy.recover_beacon_clock. Al desactivarla también se cierran sus reparaciones abiertas. La búsqueda necesita la resolución local por Bluetooth activada en al menos una cuenta; mientras esté desactivada en todas las cuentas, no se ejecuta ninguna búsqueda y sus reparaciones se eliminan hasta que la resolución vuelva a activarse.",
           "map_view_token_expiration": "Solo se aplica a los enlaces públicos copiados de una versión anterior. Si está activado, caducan entre una y dos semanas después de copiarlos. Si está desactivado, funcionan hasta que los revoques. Los enlaces nuevos tienen su propia caducidad, que se elige en el diálogo Compartir del mapa.",
@@ -742,6 +744,9 @@
           "measured_longitude": {
             "name": "Longitud medida"
           },
+          "ha_ble_last_seen": {
+            "name": "Última recepción por Bluetooth"
+          },
           "plus_code": {
             "name": "Plus Code"
           }
@@ -806,6 +811,9 @@
           },
           "measured_longitude": {
             "name": "Longitud medida"
+          },
+          "ha_ble_last_seen": {
+            "name": "Última recepción por Bluetooth"
           },
           "plus_code": {
             "name": "Plus Code"

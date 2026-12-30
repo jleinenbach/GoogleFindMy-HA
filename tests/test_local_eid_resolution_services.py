@@ -200,8 +200,20 @@ async def test_diagnostics_fields_carry_no_identifier(
     """Dumps are pasted into public issues: only truth values and a count."""
     hass, entry = _diagnostics_hass(monkeypatch, scanners=2, resolver=True)
     block = diagnostics._local_eid_resolution_block(hass, entry)
-    assert len(block) == 4
+    assert len(block) == 5
     assert {type(value) for value in block.values()} <= {bool, int, type(None)}
+
+
+@pytest.mark.parametrize("on", [None, True, False])
+async def test_diagnostics_show_the_ha_ble_option(
+    monkeypatch: pytest.MonkeyPatch, on: bool | None
+) -> None:
+    """On unless switched off; the sightings themselves are not in the dump."""
+    hass, entry = _diagnostics_hass(monkeypatch, scanners=1, resolver=True)
+    options = {} if on is None else {"ha_ble_location_enabled": on}
+    entry.options = {**entry.options, **options}
+    block = diagnostics._local_eid_resolution_block(hass, entry)
+    assert block["ha_ble_location_enabled"] is (on is not False)
 
 
 async def test_smoke_setup_platforms_and_diagnostics_when_disabled(

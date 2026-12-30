@@ -327,6 +327,7 @@
           "accuracy_gate_enabled": "Discard a coarse fix that would displace a better one",
           "outlier_hold_enabled": "Hold back a single coarse report that leaves a zone",
           "zone_snap_enabled": "Keep the shown position inside the zone the tracker is in",
+          "ha_ble_location_enabled": "Show trackers that Home Assistant hears over Bluetooth at home",
           "google_home_filter_enabled": "Filter Google Home devices",
           "google_home_filter_keywords": "Filter keywords (comma-separated)",
           "enable_stats_entities": "Create statistics entities",
@@ -346,6 +347,7 @@
           "accuracy_gate_enabled": "When enabled (default), an incoming location fix is discarded if it lies clearly outside the uncertainty circle of the cached position, is at least four times less accurate than it, at least 200 m coarse, and that cached position is both reliable and still fresh. Nothing is ever discarded without a better alternative: a coarse fix is always accepted on a cold start, or when the cached position is unreliable or stale. This stops a wide crowd-sourced report from moving the tracker and - because Home Assistant uses the accuracy radius as the zone tolerance - from falsely reporting it as home. Disable only if you suspect this gate itself is causing a problem. A discarded fix is shown by the device's 'Discarded coarse fix' sensor until a fix that is as new or newer is accepted, the discarded fix is older than the stale threshold, or the integration is reloaded (as on a Home Assistant restart); the rest of the time that sensor shows unknown, which is normal.",
           "outlier_hold_enabled": "When enabled (default), a single crowd-sourced report is held back instead of shown when it is coarser than 75 m, at least four times less accurate than the current position, no farther away than ten times its own accuracy, and would take the tracker out of the zone it is in. The next report decides: if it is outside that zone as well, it is shown and the held report is dropped; if it is back in the zone, the held report is dropped. If no report arrives within 30 minutes, the held report is shown, and the device's 'Hold state' sensor marks it as unconfirmed until the next report. The device's own reports are never held, and the 'Discard a coarse fix that would displace a better one' option is not affected. Changing any setting, including turning this off, drops a held report.",
           "zone_snap_enabled": "When enabled (default), the shown position stays inside the zone Home Assistant assigns the tracker to. This applies only when the measured point lies outside that zone's circle and in no other zone (passive zones do not count), and only to measured positions with a measured accuracy, not to estimated accuracies or to places you have set yourself. The point moves by no more than its accuracy, to the spot in the zone closest to the point shown last. State and accuracy stay unchanged, and the measurement remains available in the attributes measured_latitude and measured_longitude. When the tracker leaves the zone, the measured position is shown.",
+          "ha_ble_location_enabled": "Enabled by default. While a Bluetooth adapter or proxy of Home Assistant receives a tracker, the tracker is shown in the home zone, with the status HA_BLE and the area of the receiver as its semantic label. Every receiver counts as home, so switch this off if one of them is somewhere else. The later detection wins: if Google detects the tracker outside the home zone after the last signal, Google's position is shown. After the signal ends, the tracker stays home until Google detects it somewhere else or the stale threshold has passed; the Last Location tracker keeps it longer. While it is in range, a person that uses it counts as home even if their phone is somewhere else. Do not make locks or alarms depend on it alone, because a Bluetooth signal can be relayed. Requires local Bluetooth resolution. DIY trackers with a fixed identifier are left out.",
           "delete_caches_on_remove": "Remove cached tokens and device metadata when this entry is deleted. This does not end the token at Google; it may stay valid there.",
           "automatic_clock_search": "When enabled (off by default), the integration runs a short search (about 60 seconds) for a tracker's beacon clock after Google reports a new pairing date for it and it is not attributed over Bluetooth. If that finds nothing while a recent location report places the tracker at home (this needs the tracker's *Automatic location polling* switch on), a repair entry asks you to place it next to a Bluetooth scanner; only your confirmation starts the full search, which may load one CPU core for several hours, depending on the system and the device; the repair entry names the estimate. No search sends anything or repeats on its own. When disabled, only the action googlefindmy.recover_beacon_clock searches. Turning it off also closes its open repair entries. It needs Local Bluetooth resolution on for at least one account; while that is off for all accounts, no search runs and its repair entries are removed until it is on again.",
           "map_view_token_expiration": "Applies only to public links copied from an earlier version. When enabled, they expire one to two weeks after they were copied. When disabled, they work until you revoke them. New links have their own expiry, set in the share dialog of the map.",
@@ -742,6 +744,9 @@
           "measured_longitude": {
             "name": "Measured longitude"
           },
+          "ha_ble_last_seen": {
+            "name": "Last heard over Bluetooth"
+          },
           "plus_code": {
             "name": "Plus Code"
           }
@@ -806,6 +811,9 @@
           },
           "measured_longitude": {
             "name": "Measured longitude"
+          },
+          "ha_ble_last_seen": {
+            "name": "Last heard over Bluetooth"
           },
           "plus_code": {
             "name": "Plus Code"

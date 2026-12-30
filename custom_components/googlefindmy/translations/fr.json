@@ -327,6 +327,7 @@
           "accuracy_gate_enabled": "Rejeter une position imprécise qui remplacerait une meilleure",
           "outlier_hold_enabled": "Retenir un signalement imprécis isolé qui sortirait d'une zone",
           "zone_snap_enabled": "Garder la position affichée dans la zone où se trouve le traceur",
+          "ha_ble_location_enabled": "Afficher à la maison les traceurs que Home Assistant capte en Bluetooth",
           "google_home_filter_enabled": "Filtrer les appareils Google Home",
           "google_home_filter_keywords": "Mots-clés du filtre (séparés par des virgules)",
           "enable_stats_entities": "Créer des entités de statistiques",
@@ -346,6 +347,7 @@
           "accuracy_gate_enabled": "Lorsque cette option est activée (par défaut), une position entrante est rejetée si elle se situe nettement en dehors du cercle d'incertitude de la position en cache, si elle est au moins quatre fois moins précise qu'elle, si son imprécision atteint au moins 200 m et si cette position en cache est à la fois fiable et récente. Rien n'est jamais rejeté sans meilleure solution de rechange : une position imprécise est toujours acceptée au démarrage à froid, ou lorsque la position en cache n'est pas fiable ou est périmée. Cela empêche un signalement large du réseau de déplacer le traceur et, comme Home Assistant utilise le rayon de précision comme tolérance de zone, de le signaler à tort comme étant à la maison. À désactiver uniquement si vous soupçonnez que ce filtre est lui-même à l'origine d'un problème. Le capteur 'Position imprécise rejetée' de l'appareil affiche la position rejetée jusqu'à ce qu'une position aussi récente ou plus récente soit acceptée, que la position rejetée dépasse le seuil d'obsolescence ou que l'intégration soit rechargée (comme lors d'un redémarrage de Home Assistant) ; le reste du temps, ce capteur affiche inconnu, ce qui est normal.",
           "outlier_hold_enabled": "Lorsque cette option est activée (par défaut), un signalement isolé provenant du réseau est retenu au lieu d'être affiché s'il est plus imprécis que 75 m, au moins quatre fois moins précis que la position actuelle, pas plus éloigné que dix fois sa propre imprécision et s'il faisait sortir le traceur de la zone dans laquelle il se trouve. Le signalement suivant tranche : s'il se trouve lui aussi en dehors de cette zone, il est affiché et le signalement retenu est abandonné ; s'il est de nouveau dans la zone, le signalement retenu est abandonné. Si aucun signalement n'arrive dans les 30 minutes, le signalement retenu est affiché, et le capteur 'État de la rétention' de l'appareil l'indique comme non confirmé jusqu'au signalement suivant. Les signalements de l'appareil lui-même ne sont jamais retenus, et l'option 'Rejeter une position imprécise qui remplacerait une meilleure' n'est pas concernée. Modifier un réglage, y compris désactiver cette option, abandonne un signalement retenu.",
           "zone_snap_enabled": "Lorsque cette option est activée (par défaut), la position affichée reste dans la zone à laquelle Home Assistant rattache le traceur. Cela ne s'applique que si le point mesuré se trouve en dehors du cercle de cette zone et dans aucune autre zone (les zones passives ne comptent pas), et uniquement aux positions mesurées avec une précision mesurée, pas aux précisions estimées ni aux lieux que vous avez définis. Le point est déplacé au maximum de sa précision, vers l'endroit de la zone le plus proche du dernier point affiché. L'état et la précision restent inchangés, et la mesure reste disponible dans les attributs measured_latitude et measured_longitude. Lorsque le traceur quitte la zone, la position mesurée est affichée.",
+          "ha_ble_location_enabled": "Activé par défaut. Tant qu'un adaptateur ou proxy Bluetooth de Home Assistant capte un traceur, celui-ci est affiché dans la zone domicile, avec le statut HA_BLE et la pièce du récepteur comme libellé sémantique. Chaque récepteur compte comme étant à la maison ; désactivez cette option si l'un d'eux se trouve ailleurs. La détection la plus récente l'emporte : si Google détecte le traceur hors de la zone domicile après le dernier signal, la position de Google est affichée. Quand le signal s'arrête, le traceur reste à la maison jusqu'à ce que Google le détecte ailleurs ou que le seuil d'obsolescence soit dépassé ; le traceur « Dernière position » le conserve plus longtemps. Tant qu'il est à portée, une personne qui l'utilise est considérée comme étant à la maison, même si son téléphone est ailleurs. Ne faites pas dépendre des serrures ou des alarmes de cette seule information, car un signal Bluetooth peut être relayé. Nécessite la résolution Bluetooth locale. Les traceurs artisanaux à identifiant fixe sont exclus.",
           "delete_caches_on_remove": "Supprime les jetons mis en cache et les métadonnées des appareils lors de la suppression de cette entrée. Cela ne révoque pas le jeton chez Google ; il peut y rester valide.",
           "automatic_clock_search": "Si activée (désactivée par défaut), l'intégration effectue une courte recherche (environ 60 secondes) de l'horloge de balise d'un traceur après que Google a signalé une nouvelle date d'appairage pour lui et qu'il n'est pas attribué par Bluetooth. Si elle ne trouve rien alors qu'un rapport de position récent place le traceur à la maison (cela exige que son interrupteur *Interrogation automatique de position* soit activé), une réparation vous demande de le placer à côté d'un scanner Bluetooth ; seule votre confirmation lance la recherche complète, qui peut charger un cœur de processeur plusieurs heures, selon le système et l'appareil ; la réparation indique l'estimation. Aucune recherche n'envoie quoi que ce soit ni ne se répète d'elle-même. Si désactivée, seule l'action googlefindmy.recover_beacon_clock effectue une recherche. La désactiver ferme aussi ses réparations ouvertes. La recherche nécessite que la résolution Bluetooth locale soit activée pour au moins un compte ; tant qu'elle est désactivée pour tous les comptes, aucune recherche ne s'exécute et ses réparations sont supprimées jusqu'à ce que la résolution soit réactivée.",
           "map_view_token_expiration": "Ne concerne que les liens publics copiés depuis une version antérieure. Si activée, ils expirent une à deux semaines après avoir été copiés. Si désactivée, ils fonctionnent jusqu'à leur révocation. Les nouveaux liens ont leur propre expiration, choisie dans la fenêtre Partager de la carte.",
@@ -742,6 +744,9 @@
           "measured_longitude": {
             "name": "Longitude mesurée"
           },
+          "ha_ble_last_seen": {
+            "name": "Dernière réception Bluetooth"
+          },
           "plus_code": {
             "name": "Plus Code"
           }
@@ -806,6 +811,9 @@
           },
           "measured_longitude": {
             "name": "Longitude mesurée"
+          },
+          "ha_ble_last_seen": {
+            "name": "Dernière réception Bluetooth"
           },
           "plus_code": {
             "name": "Plus Code"

@@ -1515,6 +1515,16 @@ def _stub_homeassistant() -> None:
         async def async_get_last_state(self):  # pragma: no cover - stub behaviour
             return None
 
+        async def async_get_last_extra_data(self):  # pragma: no cover - stub behaviour
+            return None
+
+    class RestoredExtraData:  # pragma: no cover - stub behaviour
+        def __init__(self, json_dict: dict[str, Any]) -> None:
+            self.json_dict = json_dict
+
+        def as_dict(self) -> dict[str, Any]:
+            return self.json_dict
+
     class RestoreStateData:  # pragma: no cover - storage shim
         def __init__(self) -> None:
             self.last_states: list[Any] | None = None
@@ -1546,6 +1556,7 @@ def _stub_homeassistant() -> None:
             return None
 
     restore_state_module.RestoreEntity = RestoreEntity
+    restore_state_module.RestoredExtraData = RestoredExtraData
     restore_state_module.RestoreStateData = RestoreStateData
 
     async def _restore_state_start(*_args: Any, **_kwargs: Any) -> RestoreStateData:
@@ -2417,11 +2428,16 @@ def _stub_homeassistant() -> None:
 
     class SourceType:
         GPS = "gps"
+        BLUETOOTH_LE = "bluetooth_le"
 
     class TrackerEntity:  # pragma: no cover - stub behaviour
+        hass = None  # Core's ``Entity`` has the same default.
         _attr_has_entity_name = True
 
         def __init__(self, *_args, **_kwargs) -> None:
+            pass
+
+        def async_on_remove(self, _func) -> None:
             pass
 
     device_tracker_module.DOMAIN = "device_tracker"

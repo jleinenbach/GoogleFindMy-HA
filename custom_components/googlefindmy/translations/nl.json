@@ -327,6 +327,7 @@
           "accuracy_gate_enabled": "Onnauwkeurige locatie negeren die een betere zou verdringen",
           "outlier_hold_enabled": "Een enkele onnauwkeurige melding die een zone zou verlaten vasthouden",
           "zone_snap_enabled": "De getoonde positie binnen de zone houden waarin de tracker zich bevindt",
+          "ha_ble_location_enabled": "Trackers die Home Assistant via Bluetooth ontvangt thuis tonen",
           "google_home_filter_enabled": "Google Home-apparaten filteren",
           "google_home_filter_keywords": "Filtertrefwoorden (kommagescheiden)",
           "enable_stats_entities": "Statistiekentiteiten aanmaken",
@@ -346,6 +347,7 @@
           "accuracy_gate_enabled": "Wanneer dit is ingeschakeld (standaard), wordt een binnenkomende locatie genegeerd als die duidelijk buiten de onzekerheidscirkel van de opgeslagen positie valt, minstens vier keer onnauwkeuriger is dan die, minstens 200 m onnauwkeurig is en die opgeslagen positie zowel betrouwbaar als recent is. Er wordt nooit iets genegeerd zonder een beter alternatief: een onnauwkeurige locatie wordt altijd geaccepteerd bij een koude start, of wanneer de opgeslagen positie onbetrouwbaar of verouderd is. Zo verplaatst een ruime melding uit het netwerk de tracker niet en meldt Home Assistant hem niet ten onrechte als thuis, doordat het de nauwkeurigheidsstraal als zonetolerantie gebruikt. Schakel dit alleen uit als je vermoedt dat deze controle zelf een probleem veroorzaakt. De sensor 'Genegeerde onnauwkeurige locatie' van het apparaat toont de genegeerde locatie totdat een even recente of nieuwere locatie wordt geaccepteerd, de genegeerde locatie ouder is dan de verouderingsdrempel of de integratie opnieuw wordt geladen (zoals bij een herstart van Home Assistant); de rest van de tijd toont deze sensor 'onbekend', en dat is normaal.",
           "outlier_hold_enabled": "Wanneer dit is ingeschakeld (standaard), wordt een enkele melding uit het netwerk vastgehouden in plaats van getoond als die onnauwkeuriger is dan 75 m, minstens vier keer onnauwkeuriger dan de huidige positie, niet verder weg ligt dan tien keer de eigen onnauwkeurigheid en de tracker uit de zone zou halen waarin hij zich bevindt. De volgende melding beslist: ligt die ook buiten die zone, dan wordt die getoond en de vastgehouden melding verworpen; ligt die weer in de zone, dan wordt de vastgehouden melding verworpen. Komt er binnen 30 minuten geen melding, dan wordt de vastgehouden melding getoond en markeert de sensor 'Vasthoudstatus' van het apparaat die als onbevestigd tot de volgende melding. Meldingen van het apparaat zelf worden nooit vastgehouden en de optie 'Onnauwkeurige locatie negeren die een betere zou verdringen' blijft ongemoeid. Als je een instelling wijzigt, ook als je deze optie uitschakelt, wordt een vastgehouden melding verworpen.",
           "zone_snap_enabled": "Wanneer dit is ingeschakeld (standaard), blijft de getoonde positie binnen de zone waaraan Home Assistant de tracker toewijst. Dit geldt alleen als het gemeten punt buiten de cirkel van die zone en in geen enkele andere zone ligt (passieve zones tellen niet mee), en alleen voor gemeten posities met een gemeten nauwkeurigheid, niet voor geschatte nauwkeurigheden of plaatsen die je zelf hebt ingesteld. Het punt verschuift hoogstens met zijn nauwkeurigheid, naar de plek in de zone die het dichtst bij het laatst getoonde punt ligt. Status en nauwkeurigheid blijven ongewijzigd en de meting blijft beschikbaar in de attributen measured_latitude en measured_longitude. Verlaat de tracker de zone, dan wordt de gemeten positie getoond.",
+          "ha_ble_location_enabled": "Standaard ingeschakeld. Zolang een Bluetooth-adapter of -proxy van Home Assistant een tracker ontvangt, wordt de tracker in de thuiszone getoond, met de status HA_BLE en de ruimte van de ontvanger als semantisch label. Elke ontvanger telt als thuis; schakel dit uit als er een ergens anders staat. De latere detectie wint: detecteert Google de tracker na het laatste signaal buiten de thuiszone, dan wordt de positie van Google getoond. Stopt het signaal, dan blijft de tracker thuis totdat Google hem elders detecteert of de verouderingsdrempel is verstreken; de tracker \"Laatste locatie\" bewaart hem langer. Zolang hij binnen bereik is, geldt een persoon aan wie hij is toegewezen als thuis, ook als de telefoon van die persoon ergens anders is. Laat sloten of alarmen niet alleen hiervan afhangen, want een Bluetooth-signaal kan worden doorgestuurd. Vereist lokale Bluetooth-herkenning. Zelfbouwtrackers met een vaste identificatie zijn uitgezonderd.",
           "delete_caches_on_remove": "Verwijder gecachete tokens en apparaatmetadata wanneer dit item wordt verwijderd. Dit beëindigt het token bij Google niet; het kan daar geldig blijven.",
           "automatic_clock_search": "Indien ingeschakeld (standaard uitgeschakeld) zoekt de integratie kort (ongeveer 60 seconden) naar de beaconklok van een tracker nadat Google een nieuwe koppelingsdatum voor hem meldt en hij niet via Bluetooth wordt toegewezen. Als dat niets oplevert terwijl een recent locatierapport de tracker thuis plaatst (daarvoor moet zijn schakelaar *Automatische locatie-polling* aan staan), vraagt een reparatie om hem naast een Bluetooth-scanner te leggen; pas jouw bevestiging start de volledige zoekactie, die één CPU-kern enkele uren kan belasten, afhankelijk van het systeem en het apparaat; de reparatie noemt de schatting. Geen enkele zoekactie verzendt iets of herhaalt zichzelf. Indien uitgeschakeld zoekt alleen de actie googlefindmy.recover_beacon_clock. Uitschakelen sluit ook de openstaande reparaties ervan. Het zoeken vereist dat lokale Bluetooth-herkenning voor minstens één account is ingeschakeld; zolang die voor alle accounts is uitgeschakeld, loopt er geen zoekactie en worden de reparaties ervan verwijderd tot de herkenning weer is ingeschakeld.",
           "map_view_token_expiration": "Geldt alleen voor openbare links die uit een eerdere versie zijn gekopieerd. Indien ingeschakeld, verlopen ze één tot twee weken na het kopiëren. Indien uitgeschakeld, werken ze tot je ze intrekt. Nieuwe links hebben een eigen vervaltijd, die je kiest in het venster Delen van de kaart.",
@@ -742,6 +744,9 @@
           "measured_longitude": {
             "name": "Gemeten lengtegraad"
           },
+          "ha_ble_last_seen": {
+            "name": "Laatst ontvangen via Bluetooth"
+          },
           "plus_code": {
             "name": "Plus Code"
           }
@@ -806,6 +811,9 @@
           },
           "measured_longitude": {
             "name": "Gemeten lengtegraad"
+          },
+          "ha_ble_last_seen": {
+            "name": "Laatst ontvangen via Bluetooth"
           },
           "plus_code": {
             "name": "Plus Code"

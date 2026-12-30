@@ -38,6 +38,14 @@ POSITION_REUSED_KEY = "_position_reused"
 # the row, so a restart keeps it.
 POSITION_SEEN_KEY = "position_seen"
 
+# The circle as it was reported, ``(last_seen, latitude, longitude, accuracy)``,
+# before the fusion averaged it or a trusted anchor took its place. The row's own
+# position answers "where is the tracker shown", this one "where did the latest
+# measurement see it", which is what a comparison with another source needs. Valid
+# only while its stamp equals ``geometry_seen(row)``. In memory only: it is neither
+# published nor restored.
+REPORTED_FIX_KEY = "reported_fix"
+
 
 def geometry_seen(row: Mapping[str, Any]) -> Any:
     """The stamp of the measurement behind ``row``'s geometry, as stored."""

@@ -107,6 +107,7 @@ def _expected_settings_keys(*, older_links: bool = True) -> set[str]:
         config_flow.OPT_ACCURACY_GATE_ENABLED,
         config_flow.OPT_OUTLIER_HOLD_ENABLED,
         config_flow.OPT_ZONE_SNAP_ENABLED,
+        config_flow.OPT_HA_BLE_LOCATION_ENABLED,
         config_flow.SECRETS_EXTRA_WATCH_PATHS,
     }
     for optional in (
@@ -422,6 +423,7 @@ _SETTINGS_DESCRIPTIONS = {
     "automatic_clock_search",
     "contributor_mode",
     "delete_caches_on_remove",
+    "ha_ble_location_enabled",
     "local_eid_resolution_enabled",
     "location_poll_interval",
     "map_view_enabled",

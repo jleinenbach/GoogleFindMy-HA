@@ -47,6 +47,7 @@ from ..const import (
 from ..location_row_markers import (
     POSITION_REUSED_KEY,
     POSITION_SEEN_KEY,
+    REPORTED_FIX_KEY,
     geometry_seen,
 )
 from ..proto3_defaults import drop_proto3_defaults, is_proto3_default
@@ -79,6 +80,7 @@ from .helpers.geo import (
     location_age_seconds,
     outlier_hold_criteria_met,
     resolve_stale_threshold,
+    safe_accuracy,
     select_display_row,
 )
 from .helpers.geo import (
@@ -2902,6 +2904,12 @@ class CacheOperations(_MixinBase):
             # reference fix (FUSION-INV-15), so a copy of a row that has moved
             # off that fix would look like a position of its own there.
             return True
+        if (own_point := _point_of(raw)) is not None:
+            new_data[REPORTED_FIX_KEY] = (
+                _normalize_epoch_seconds(raw.get("last_seen")),
+                *own_point,
+                safe_accuracy(_coerce_float_impl(raw.get("accuracy"))),
+            )
         try:
             held = _outlier_hold_intercepts(
                 self,

@@ -12,7 +12,7 @@ The callback piggybacks on HA's existing scanner — no additional BLE scanning
 overhead is introduced.  If the ``bluetooth`` integration is not loaded, setup
 is silently skipped (``after_dependencies`` ensures correct load order).
 
-All data is fed into the existing EID Resolver via ``resolve_eid()`` with the
+All data is fed into the existing EID Resolver via ``resolve_eid_all()`` with the
 ``ble_address`` kwarg, populating ``BLEScanInfo`` for each resolved device.
 
 This module is independent of the FMDN Finder (location upload) feature and
@@ -25,8 +25,9 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any
 
-from ..const import DATA_EID_RESOLVER, DOMAIN
-from ..eid_resolver import FMDN_FRAME_TYPE, MODERN_FRAME_TYPE
+from ..const import DATA_EID_RESOLVER, DATA_HA_BLE_SIGHTINGS, DOMAIN
+from ..eid_resolver import FMDN_FRAME_TYPE, MODERN_FRAME_TYPE, best_match
+from ..ha_ble import HaBleSightings
 from .location_uploader import _mask_address_for_logs
 
 if TYPE_CHECKING:
@@ -107,6 +108,8 @@ async def async_setup_ble_scanner(
         _LOGGER.debug("FMDN BLE scanner already registered; keeping it")
         return True
 
+    sightings = domain_bucket.setdefault(DATA_HA_BLE_SIGHTINGS, HaBleSightings(hass))
+
     # Track last log time for unresolved EIDs (keyed by 4-byte prefix).
     unresolved_log_at: dict[str, float] = {}
 
@@ -140,12 +143,14 @@ async def async_setup_ble_scanner(
         # resolver would date every replayed sighting "now".
         # The signal strength is only remembered with the heard EID, for the
         # report of a beacon clock recovery.
-        match = resolver.resolve_eid(
+        matches = resolver.resolve_eid_all(
             payload,
             ble_address=ble_address,
             observed_at=service_info.time,
             rssi=rssi,
         )
+        match = best_match(matches)
+        sightings.async_note(matches, service_info)
 
         if match is not None:
             # The user's own tracker: its MAC rotates with the EID, class (a),
@@ -260,6 +265,7 @@ async def async_unload_ble_scanner(hass: HomeAssistant) -> bool:
     if not isinstance(domain_bucket, dict):
         return True
 
+    domain_bucket.pop(DATA_HA_BLE_SIGHTINGS, None)
     unsub = domain_bucket.pop(DATA_BLE_SCANNER_UNSUB, None)
     if callable(unsub):
         unsub()

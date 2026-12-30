@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import inspect
 import logging
+import math
 import time
 from collections.abc import Callable, Coroutine, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -31,7 +32,9 @@ from typing import Any, cast
 # imports, ALLOWED_USED_COMPONENTS). Imported at module level because Home
 # Assistant imports this platform in the executor; a lazy import inside the
 # start callback would load the modules on the event loop.
+from homeassistant.components import zone as ha_zone
 from homeassistant.components.automation import automations_with_entity
+from homeassistant.components.device_tracker import SourceType
 from homeassistant.components.script import scripts_with_entity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
@@ -57,9 +60,12 @@ from . import (
     discard_registry_selfheal_reload,
 )
 from .const import (
+    DEFAULT_HA_BLE_LOCATION_ENABLED,
     DEFAULT_SHOW_LOCATION_AGE,
     DEFAULT_ZONE_SNAP_ENABLED,
     DOMAIN,
+    HA_BLE_STATUS,
+    OPT_HA_BLE_LOCATION_ENABLED,
     OPT_SHOW_LOCATION_AGE,
     OPT_ZONE_SNAP_ENABLED,
     TRACKER_ATTRS_BREAKS_IN_HA_VERSION,
@@ -86,17 +92,30 @@ from .coordinator.helpers.geo import (
     has_complete_position,
     recorded_position,
 )
+from .coordinator.helpers.subentry import format_epoch_utc
 from .entity import (
     GoogleFindMyDeviceEntity,
+    PublishedSighting,
     ensure_config_subentry_id,
     ensure_dispatcher_dependencies,
+    hold_sighting,
     known_config_subentry_ids,
     resolve_coordinator,
     schedule_add_entities,
 )
 from .entry_reload_gate import entry_reload_is_hopeless
-from .ha_typing import RestoreEntity, TrackerEntity, callback
-from .location_row_markers import POSITION_SEEN_KEY, geometry_seen
+from .ha_ble import (
+    Sighting,
+    async_current_sighting,
+    ha_ble_signal,
+)
+from .ha_typing import RestoredExtraData, RestoreEntity, TrackerEntity, callback
+from .local_eid_resolution import _is_local_eid_resolution_enabled_for_entry
+from .location_row_markers import (
+    POSITION_SEEN_KEY,
+    REPORTED_FIX_KEY,
+    geometry_seen,
+)
 from .ProtoDecoders.decoder import is_allowed_image_url
 from .zone_snap import SnapResult, is_assigned_position, snap_into_active_zone
 
@@ -108,6 +127,20 @@ _LOGGER = logging.getLogger(__name__)
 # would silently fall back to the internal lookup and reintroduce a second
 # source of truth for the published age/status (Codex #202).
 _ROW_UNSET: Any = object()
+HOME_ZONE = "zone.home"
+
+
+def _stored_sighting(extra: Any) -> Sighting | None:
+    """Return the sighting stored before the restart, None if there is none.
+
+    It never comes back fresh: only a signal received now proves presence.
+    """
+    stored = extra.as_dict() if extra is not None else {}
+    wall = coerce_float(stored.get("ha_ble_wall"))
+    if wall is None:
+        return None
+    return Sighting(-math.inf, wall, stored.get("ha_ble_area"))
+
 
 # Read-only mirror of coordinator state; no I/O performed per-entity.
 PARALLEL_UPDATES = 0
@@ -1270,8 +1303,17 @@ class GoogleFindMyDeviceTracker(GoogleFindMyDeviceEntity, TrackerEntity, Restore
         ``super().async_added_to_hass()`` so the single state publish that call
         triggers already reflects the restored fix.
         """
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass,
+                ha_ble_signal(self.device_id),
+                self._handle_coordinator_update,
+            )
+        )
         try:
             last_state = await self.async_get_last_state()
+            self._ha_ble_last = _stored_sighting(await self.async_get_last_extra_data())
+            self._ha_ble_restored = time.monotonic()
         except (RuntimeError, AttributeError) as err:
             _LOGGER.debug("Failed to get last state for %s: %s", self.entity_id, err)
             last_state = None
@@ -1442,7 +1484,10 @@ class GoogleFindMyDeviceTracker(GoogleFindMyDeviceEntity, TrackerEntity, Restore
                 and device_data.get("longitude") is not None
             ) or device_data.get("semantic_name") is not None:
                 return True
-        return self._last_good_accuracy_data is not None
+        return (
+            self._last_good_accuracy_data is not None
+            or self._ha_ble_sighting() is not None
+        )
 
     def _is_stale_threshold_enabled(self) -> bool:
         """Return True - stale threshold is always enabled.
@@ -1579,6 +1624,130 @@ class GoogleFindMyDeviceTracker(GoogleFindMyDeviceEntity, TrackerEntity, Restore
             self._zone_snap_last = None
             return None
         return result if result is not None and result.snapped else None
+
+    _keeps_ha_ble = False
+    _ha_ble_last: Sighting | None = None
+    _ha_ble_restored: float = 0.0
+    _ha_ble_published: PublishedSighting | None = None
+    _ha_ble_area: str | None = None
+    _attr_in_zones: list[str] | None = None
+
+    @property
+    def extra_restore_state_data(self) -> RestoredExtraData | None:
+        """Keep the last sighting across a restart, outside the recorder."""
+        last = self._ha_ble_last
+        if last is None:
+            return None
+        return RestoredExtraData({"ha_ble_wall": last.wall, "ha_ble_area": last.area})
+
+    def _ha_ble_sighting(self) -> Sighting | None:
+        """Return the sighting to show instead of the Google row, or None.
+
+        The later detection wins, whoever made it. A Google report counts against
+        a fresh sighting only if it was detected after the last signal and Home
+        Assistant's zone test puts it outside the home; arrival time never counts.
+        A sighting that is no longer fresh stays until Google detects the tracker
+        later. Silence is no departure, and the Google row it would give way to is
+        older still. The main tracker drops it at the stale threshold, where it
+        drops any position; the last-location tracker keeps it.
+        """
+        entry = self.coordinator.config_entry
+        if not _opt(
+            entry, OPT_HA_BLE_LOCATION_ENABLED, DEFAULT_HA_BLE_LOCATION_ENABLED
+        ) or not _is_local_eid_resolution_enabled_for_entry(entry):
+            self._ha_ble_last = None
+            return None
+        sighting = async_current_sighting(self.hass, self.device_id)
+        last = self._ha_ble_last
+        if last is not None and (
+            sighting is None or (not sighting.is_fresh() and sighting.wall < last.wall)
+        ):
+            # After a restart HA may replay a signal older than the restored one.
+            sighting = last
+        self._ha_ble_last = sighting
+        if sighting is None or self.hass.states.get(HOME_ZONE) is None:
+            return None
+        # The age, not the stored wall time: the clock may have been set since. A
+        # restored sighting has only the wall time, but it is at least as old as
+        # the restore, whichever way the clock was wrong. A Google stamp ahead of
+        # the clock is no detection to compare with.
+        now, mono = time.time(), time.monotonic()
+        age = mono - sighting.mono
+        if math.isinf(age):
+            age = max(now - sighting.wall, mono - self._ha_ble_restored)
+        fresh = sighting.is_fresh()
+        if not (fresh or self._keeps_ha_ble) and age > self._get_stale_threshold():
+            return None
+        row = self._select_display_row() or {}
+        measured = coerce_float(geometry_seen(row))
+        if measured is None or not now - age < measured <= now:
+            return sighting
+        return sighting if fresh and self._touches_home(row) else None
+
+    def _touches_home(self, row: dict[str, Any]) -> bool:
+        """Return True if Home Assistant's zone test finds the row at home.
+
+        A trusted anchor keeps its own point under the stamp of a newer report, so
+        the circle of that report (``REPORTED_FIX_KEY``) counts as well.
+        """
+        home = self.hass.states.get(HOME_ZONE)
+        circles = [(row.get("latitude"), row.get("longitude"), row.get("accuracy"))]
+        seen, *circle = row.get(REPORTED_FIX_KEY) or (None,)
+        if seen is not None and seen == coerce_float(geometry_seen(row)):
+            circles.append(tuple(circle))
+        for latitude, longitude, accuracy in circles:
+            lat, lon = coerce_float(latitude), coerce_float(longitude)
+            if home is None or lat is None or lon is None:
+                return True
+            if ha_zone.in_zone(home, lat, lon, coerce_float(accuracy) or 0.0):
+                return True
+        return False
+
+    def _publish_ha_ble(self, attributes: dict[str, Any], sighting: Sighting) -> None:
+        """Show the home zone; the Google measurement stays under its own keys.
+
+        No running time stamp: it would write a row every 15 minutes for as long
+        as the tracker is in range. The time is published once the signal has
+        ended. The room follows the receiver at most every 15 minutes.
+
+        ``bluetooth_le`` only while the tracker is heard. Home Assistant's person
+        puts such a source before every GPS tracker, as proof of presence; a place
+        that is merely the last known one proves nothing against a phone.
+        """
+        home = self.hass.states.get(HOME_ZONE)
+        assert home is not None
+        held = hold_sighting(self._ha_ble_published, (), sighting.wall)
+        if held is not self._ha_ble_published:
+            self._ha_ble_published, self._ha_ble_area = held, sighting.area
+        self._attr_latitude = home.attributes[ATTR_LATITUDE]
+        self._attr_longitude = home.attributes[ATTR_LONGITUDE]
+        self._attr_location_accuracy = home.attributes["radius"]
+        self._attr_location_name = None
+        self._zone_snap_last = None
+        enclosing = getattr(ha_zone, "async_get_enclosing_zones", None)
+        self._attr_in_zones = [
+            HOME_ZONE,
+            *(enclosing(self.hass, HOME_ZONE) if enclosing else ()),
+        ]
+        row = self._select_display_row() or {}
+        for key in ("last_latitude", "last_longitude", "location_age"):
+            attributes.pop(key, None)
+        attributes.update(
+            {
+                "measured_latitude": row.get("latitude"),
+                "measured_longitude": row.get("longitude"),
+                ATTR_LATITUDE: self._attr_latitude,
+                ATTR_LONGITUDE: self._attr_longitude,
+                "status": HA_BLE_STATUS,
+                "semantic_name": self._ha_ble_area,
+                "location_status": "current",
+            }
+        )
+        if sighting.is_fresh():
+            self._attr_source_type = SourceType.BLUETOOTH_LE
+        else:
+            attributes["location_status"] = "last_known"
+            attributes["ha_ble_last_seen"] = format_epoch_utc(sighting.wall)
 
     def _sync_location_attrs(self) -> None:
         """Recompute and publish every TrackerEntity attribute via _attr_*.
@@ -1780,6 +1949,12 @@ class GoogleFindMyDeviceTracker(GoogleFindMyDeviceEntity, TrackerEntity, Restore
             # reads like a real one.
             attributes["coarse_last_seen"] = coarse["last_seen"]
 
+        self._attr_source_type = SourceType.GPS
+        self._attr_in_zones = None
+        if (sighting := self._ha_ble_sighting()) is not None:
+            self._publish_ha_ble(attributes, sighting)
+        else:
+            self._ha_ble_published = None
         self._attr_extra_state_attributes = attributes
         self._hold_observation_attributes(attributes)
 
@@ -1931,6 +2106,7 @@ class GoogleFindMyLastLocationTracker(GoogleFindMyDeviceTracker):
     # Never stale, so an expiring coarse fix would be a timestamp move on a
     # tracker that otherwise holds still; the coarse-fix sensor carries it.
     _publishes_coarse_fix = False
+    _keeps_ha_ble = True
     # No product image: it would make this tracker look like the main one.
     _publishes_entity_picture = False
 

@@ -573,10 +573,31 @@ Home Assistant and holds no rule of its own, in parity with `_zone_verdict` in `
 
 Whoever reads a published position back as a location uses `recorded_position` (`coordinator/helpers/geo.py`), which returns one
 whole pair from one source and the measured one first. Its readers are the tracker's restore, the history and the current-state
-fallback in `coordinator/main.py`, and `location_recorder.py`. The map view shows published points on purpose. Reading `latitude`
+fallback in `coordinator/main.py`, and `location_recorder.py`. The map view shows moved points on purpose, but not the home zone's
+centre of an `HA_BLE` state: there it plots the measurement (`test_map_shows_the_google_fix_only`). Reading `latitude`
 from a tracker state anywhere else would let a moved point into the cache. The `plus_code` attribute stays the code of the
 measurement, equal to the Plus Code sensor, so it can name another place than the moved point next to it. Where the fusion
 invariants above say "shown position", they mean the cached row, before snapping.
+
+**Heard at home (`HA_BLE`).** `ha_ble.py` keeps the last signal per tracker, and `_publish_ha_ble` in `device_tracker.py` shows the
+home zone for it. This is the second published point that is no measurement, and display only like the first: nothing of it reaches
+the cache, `measured_*` is always set next to it (also as `None`), and `recorded_accuracy_pair` ignores the zone radius then
+(`test_no_google_row_is_available_and_not_read_back`, `test_published_radius_is_no_measured_accuracy`). Rules:
+
+- The later **detection** wins, never the later arrival. A fresh sighting yields only to a later report that Home Assistant's zone
+  test puts outside the home, an older sighting to any later one (`test_later_detection_wins`,
+  `test_late_arrival_of_an_earlier_detection_changes_nothing`).
+- The report is judged by the circle it brought (`REPORTED_FIX_KEY`), not only by the row: a trusted anchor keeps its own place under
+  the newer stamp (`test_the_report_counts_not_the_place_it_was_moved_to`).
+- Silence is no departure. Bringing back the older Google position would report one that nobody saw
+  (`test_silence_does_not_bring_an_earlier_detection_back`).
+- Ages come from the monotonic clock; only a restored sighting has none, and it is never fresh.
+- A static EID is never a sighting (`EIDMatch.static_eid`): it can be replayed for good. `HA_BLE_ADDRESS_TRUST_S` limits how long an
+  address stands in for a resolved EID.
+- `source_type` is `bluetooth_le` only while the tracker is heard, because Home Assistant's `person` puts it before every phone
+  (`test_only_a_heard_tracker_outranks_the_phone_of_a_person`).
+- No Bluetooth address of a tracker or receiver in an attribute or the diagnostics; log lines follow the address classes in the
+  root `AGENTS.md`.
 
 ### Authentication failure propagation
 
