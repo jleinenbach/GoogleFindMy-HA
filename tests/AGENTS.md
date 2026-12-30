@@ -1510,6 +1510,12 @@ Assistant wording that `AGENTS.md` sets as the yardstick (*One language variant
 per file*). A word with two correct meanings goes into `EUROPEAN_SENSES`, where
 the English text decides; a text whose English has both words is not checked, so
 read it yourself.
+The name of Google's app comes from Google Play in that country, not from this
+comparison: *Localizador da Google* in `pt.json`, *Localizador do Google* in
+`pt-BR.json`. A name that is wrong in both files goes into `WRONG_APP_NAMES`. When
+the name changes, update every *Localizador* pattern, replacement and example in
+this test, and `_APP_NAMES` in `tests/test_credential_risk_notice.py`. The test does
+not report a text that keeps *Google Find My Device*.
 
 ## Docstring semantics guards
 

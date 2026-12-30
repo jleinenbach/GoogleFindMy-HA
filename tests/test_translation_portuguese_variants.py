@@ -11,11 +11,17 @@ The word lists name forms that belong to the other variant. They were compared
 with the translations Home Assistant ships: a pattern has a lower rate per word
 in its wrong variant than in its own. Two kinds are exempt: the terms for
 *feature group* are this integration's own, and a native reader's decision goes
-before the comparison (*Localizador da Google*, *conta Google*). Some listed
-words have a second meaning that is correct in both variants (*excluir* is also
-"to leave out"); this integration has no use for it, so reword such a text or
-narrow the pattern. The lists are not a spell checker. A text can pass and still
-be poor Portuguese, so a new text needs a reader of that variant.
+before the comparison (*conta Google*). Some listed words have a second meaning
+that is correct in both variants (*excluir* is also "to leave out"); this
+integration has no use for it, so reword such a text or narrow the pattern. The
+lists are not a spell checker. A text can pass and still be poor Portuguese, so
+a new text needs a reader of that variant.
+
+The name of Google's app is no word of a variant. Each file uses the name Google
+Play shows in that country, *Localizador da Google* or *Localizador do Google*,
+and neither file uses one of ``WRONG_APP_NAMES``. *Google Find My Device* is not
+one of them: a text may keep that name, and the test does not report it. A longer
+text still equal to the English one is skipped, so *Find Hub* in it is not reported.
 """
 
 from __future__ import annotations
@@ -63,7 +69,7 @@ BRAZILIAN_FORMS: Mapping[str, str] = {
     r"salvar|salvou|salv[oa]s": "guardar",
     r"em uma?": "num, numa",
     r"grupos? de recursos": "grupo de funcionalidades",
-    r"encontre (?:o )?meu|localizador do google": "Localizador da Google",
+    r"localizador do google": "Localizador da Google",
     r"contas? do google": "conta Google",
 }
 
@@ -82,10 +88,24 @@ EUROPEAN_FORMS: Mapping[str, str] = {
     r"contactos?": "contato",
     r"controlos?": "controle",
     r"grupos? de funcionalidades": "grupo de recursos",
+    r"localizador da google": "Localizador do Google",
+}
+
+# Names Google's app has in neither country (regular expressions, whole words).
+WRONG_APP_NAMES = (r"find hub", r"encontr(?:e|ar) (?:o )?meu")
+
+# Everything that is wrong in a file -> the wording of that file.
+PT_FORMS: Mapping[str, str] = {
+    **BRAZILIAN_FORMS,
+    **dict.fromkeys(WRONG_APP_NAMES, "Localizador da Google"),
+}
+PT_BR_FORMS: Mapping[str, str] = {
+    **EUROPEAN_FORMS,
+    **dict.fromkeys(WRONG_APP_NAMES, "Localizador do Google"),
 }
 # codespell:ignore-end
 
-VARIANTS = (("pt.json", BRAZILIAN_FORMS), ("pt-BR.json", EUROPEAN_FORMS))
+VARIANTS = (("pt.json", PT_FORMS), ("pt-BR.json", PT_BR_FORMS))
 
 # European words with two meanings: the English text decides which one is right.
 # An English text with both words (polling and search) is not checked.
@@ -126,7 +146,7 @@ def _load(path: Path) -> dict[str, str]:
 def variant_findings(
     texts: Mapping[str, str], forms: Mapping[str, str], english: Mapping[str, str]
 ) -> list[str]:
-    """Return ``<key>: <word> -> <replacement>`` for each form of the other variant.
+    """Return ``<key>: <word> -> <replacement>`` for each match of ``forms``.
 
     A longer text equal to the English one is not Portuguese and is skipped. A
     label is not: *Status* is English and Brazilian, but not European.
@@ -178,7 +198,7 @@ def cut_off_findings(texts: Mapping[str, str], english: Mapping[str, str]) -> li
 
 @pytest.mark.parametrize(("name", "forms"), VARIANTS)
 def test_portuguese_file_keeps_its_variant(name: str, forms: Mapping[str, str]) -> None:
-    """Neither Portuguese file uses a listed word of the other variant."""
+    """Neither file uses a word of the other variant or a wrong app name."""
     english = _load(_TRANSLATIONS / "en.json")
     findings = variant_findings(_load(_TRANSLATIONS / name), forms, english)
     assert not findings, f"{name}:\n" + "\n".join(findings)
@@ -217,12 +237,12 @@ def test_no_text_is_cut_off(path: Path) -> None:
         (BRAZILIAN_FORMS, "Não é possível excluí-lo; a configuração mantém-se", []),
         (BRAZILIAN_FORMS, "Uma conta do Google", ["conta do Google"]),
         (BRAZILIAN_FORMS, "As contas do Google", ["contas do Google"]),
-        (BRAZILIAN_FORMS, "Encontre o meu dispositivo", ["Encontre o meu"]),
         (BRAZILIAN_FORMS, "Localizador do Google", ["Localizador do Google"]),
         (BRAZILIAN_FORMS, "Localizador da Google, conta Google", []),
         (BRAZILIAN_FORMS, "O hub do Google Find My. Inicie sessão no Google", []),
         (EUROPEAN_FORMS, "O ficheiro foi detetado", ["ficheiro", "detetado"]),
         (EUROPEAN_FORMS, "O arquivo foi detectado por um detetive", []),
+        (EUROPEAN_FORMS, "Localizador da Google", ["Localizador da Google"]),
     ],
 )
 def test_variant_predicate(
@@ -233,6 +253,21 @@ def test_variant_predicate(
     assert sorted(line.split(": ", 1)[1].split(" -> ")[0] for line in found) == sorted(
         words
     )
+
+
+@pytest.mark.parametrize(
+    ("name", "app"),
+    [("pt.json", "Localizador da Google"), ("pt-BR.json", "Localizador do Google")],
+)
+def test_app_name_predicate(name: str, app: str) -> None:
+    """A wrong app name is reported with the right one; other names are not."""
+    forms = dict(VARIANTS)[name]
+    for wrong in ("Find Hub", "Encontre Meu", "Encontrar meu", "Encontre o meu"):
+        assert variant_findings({"key": f"No {wrong} Dispositivo"}, forms, {}) == [
+            f"key: {wrong} -> {app}"
+        ]
+    right = f"{app}; Google Find My Device; Google Find My Device sign-in; hub Find My"
+    assert variant_findings({"key": right}, forms, {}) == []
 
 
 @pytest.mark.parametrize(
@@ -268,18 +303,33 @@ BRAZILIAN_EXAMPLES = (
     "arquivos senha conexões conectado excluída registro configurações reparo "
     "detecção;por padrão;status solicitações desenvolvedor eletrônico faltando "
     "gerenciar revise usuário tela celular aplicativo compartilhar você contato "
-    "rastreamento criptografia salvar;em um;grupo de recursos;encontre meu;"
+    "rastreamento criptografia salvar;em um;grupo de recursos;localizador do google;"
     "conta do Google"
 )
 EUROPEAN_EXAMPLES = (
     "ficheiro palavra-passe registo definições deteção eletrónico utilizador ecrã "
-    "telemóvel partilhar contacto controlo;grupo de funcionalidades"
+    "telemóvel partilhar contacto controlo;grupo de funcionalidades;"
+    "localizador da google"
+)
+APP_NAME_EXAMPLES = ";find hub;encontre meu"
+# An example that starts like this is one phrase, not a list of words.
+PHRASE_STARTS = (
+    "por ",
+    "em ",
+    "grupo ",
+    "localizador ",
+    "conta ",
+    "find ",
+    "encontre ",
 )
 
 
 @pytest.mark.parametrize(
     ("forms", "examples"),
-    [(BRAZILIAN_FORMS, BRAZILIAN_EXAMPLES), (EUROPEAN_FORMS, EUROPEAN_EXAMPLES)],
+    [
+        (PT_FORMS, BRAZILIAN_EXAMPLES + APP_NAME_EXAMPLES),
+        (PT_BR_FORMS, EUROPEAN_EXAMPLES + APP_NAME_EXAMPLES),
+    ],
 )
 def test_every_pattern_matches_its_example(
     forms: Mapping[str, str], examples: str
@@ -288,11 +338,7 @@ def test_every_pattern_matches_its_example(
     phrases = [
         phrase
         for part in examples.split(";")
-        for phrase in (
-            [part]
-            if part.startswith(("por ", "em ", "grupo ", "encontre ", "conta "))
-            else part.split()
-        )
+        for phrase in ([part] if part.startswith(PHRASE_STARTS) else part.split())
     ]
     assert len(phrases) == len(forms)
     for (form, replacement), phrase in zip(forms.items(), phrases, strict=True):

@@ -25,7 +25,12 @@ _ENGLISH_NOTICE = (
     "separate Google account",
 )
 _ENGLISH_REMOVAL = "This does not end the token at Google"
-_NAMES = ("Google", "Find Hub", "Home Assistant")
+_NAMES = ("Google", "Home Assistant")
+# The name of Google's app in the languages where the texts do not say Find Hub.
+_APP_NAMES = {
+    "pt.json": "Localizador da Google",
+    "pt-BR.json": "Localizador do Google",
+}
 _MIN_CHARS = 150
 _ENGLISH_FILES = ("strings.json", "en.json")
 
@@ -61,9 +66,10 @@ def notice_findings(files: dict[str, dict[str, Any]]) -> list[str]:
         notices = {text.rsplit("\n\n", 1)[-1] for text in _dialogs(data).values()}
         notice = max(notices, key=len)
         removal = _removal(data)
+        names = (*_NAMES, _APP_NAMES.get(name, "Find Hub"))
         if len(notices) != 1:
             findings.append(f"DIFFERENT {name}")
-        if len(notice) < _MIN_CHARS or any(part not in notice for part in _NAMES):
+        if len(notice) < _MIN_CHARS or any(part not in notice for part in names):
             findings.append(f"INCOMPLETE {name}")
         if "Google" not in removal:
             findings.append(f"REMOVAL {name}")
@@ -111,6 +117,17 @@ def test_predicate_reports_each_defect() -> None:
     copied = copy.deepcopy(good)
     copied["fr.json"] = copied["de.json"]
     assert notice_findings(copied) == ["COPIED fr.json", "COPIED fr.json"]
+
+
+@pytest.mark.parametrize("name", ["de.json", "pt.json", "pt-BR.json"])
+def test_predicate_reports_a_missing_app_name(name: str) -> None:
+    files = _load_all()
+    app = _APP_NAMES.get(name, "Find Hub")
+    for dialog in _dialogs(files[name]):
+        area, step = dialog.split(".")
+        body = files[name][area]["step"][step]
+        body["description"] = body["description"].replace(app, "App")
+    assert notice_findings(files) == [f"INCOMPLETE {name}"]
 
 
 @pytest.mark.parametrize(
