@@ -63,6 +63,7 @@ NEW_KEYS: tuple[str, ...] = (
     "config.flow_title",
     "config.progress.automatic_polling_notice_title",
     "config.progress.automatic_polling_notice_phone",
+    "config.progress.automatic_polling_notice_phone_passive",
     "config.progress.automatic_polling_notice_tracker",
     "exceptions.stop_sound_unknown_outcome.message",
     "services.stop_sound.fields.request_uuid.description",

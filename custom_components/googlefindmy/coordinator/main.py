@@ -2226,13 +2226,17 @@ class GoogleFindMyCoordinator(
 
         ``"phone"``: a phone listed without a canonical ID. It can only be found
         with a fresh locate, and every locate shows "Device found" on it.
-        ``None``: a phone listed with a canonical ID; it is located without a
-        message on the phone. ``"tracker"``: every other device.
+        ``"phone_passive"``: a phone listed with a canonical ID that offers the
+        phone locate action. Automatic polls read its own last report without a
+        message on the phone; only a manual locate ("Locate now" or one of the
+        locate actions) asks the phone itself.
+        ``None``: any other device marked as a phone by its type; both kinds of
+        request read its last report. ``"tracker"``: every other device.
         """
         if is_phone_id(device_id):
             return "phone"
         if self.is_on_phone_route(device_id):
-            return None
+            return "phone_passive"
         slots = getattr(self, "_device_location_data", None) or {}
         slot = slots.get(device_id) or {}
         if slot.get("device_type") == _DEVICE_TYPE_PHONE:
