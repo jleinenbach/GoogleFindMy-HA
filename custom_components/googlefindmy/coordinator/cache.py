@@ -26,6 +26,7 @@ from collections.abc import Mapping
 from typing import Any, NamedTuple
 
 from homeassistant.components import zone as ha_zone
+from homeassistant.components.zone import ENTITY_ID_HOME
 
 from ..const import (
     _EID_REFRESH_DEBOUNCE_S,
@@ -267,6 +268,83 @@ def _geometry_age(row: Mapping[str, Any], now: float) -> float | None:
     return location_age_seconds({"last_seen": geometry_seen(row)}, now)
 
 
+def _is_at_home(coord: Any, row: Mapping[str, Any]) -> bool:
+    """Whether ``row``'s position is at home.
+
+    Home Assistant puts it into the Home zone, or its centre lies in the Home
+    circle and the active zone is one inside Home, like a garden. A zone next
+    door is not, even where the two circles overlap.
+    """
+    point = _point_of(row)
+    if point is None:
+        return False
+    try:
+        radius = _coerce_float_impl(row.get("accuracy")) or 0.0
+        active = _zone_verdict(coord.hass, *point, radius)
+        if active == ENTITY_ID_HOME:
+            return True
+        states = coord.hass.states
+        home = states.get(ENTITY_ID_HOME)
+        inner = states.get(active) if active is not None else None
+        centre = _point_of(inner.attributes) if inner is not None else None
+        return (
+            home is not None
+            and centre is not None
+            and bool(ha_zone.in_zone(home, *point, 0.0))
+            and bool(ha_zone.in_zone(home, *centre, 0.0))
+        )
+    except Exception as err:  # noqa: BLE001 - no verdict: judged as before
+        _LOGGER.debug("Home check of a position failed (%s)", type(err).__name__)
+        return False
+
+
+def _home_report_seen(
+    coord: Any, device_id: str, fix: Mapping[str, Any]
+) -> float | None:
+    """Stamp of the last report that named home, for a ``fix`` that is there.
+
+    Such a report is dropped or carries no position, so the row does not show
+    it. It is still newer evidence for a position at home, and says nothing
+    about any other (FUSION-INV-24).
+    """
+    store = getattr(coord, "_device_home_report", None)
+    seen = store.get(device_id) if isinstance(store, dict) else None
+    if seen is None or not _is_at_home(coord, fix):
+        return None
+    return float(seen)
+
+
+def _guard_age(
+    coord: Any, device_id: str, fix: Mapping[str, Any], now: float
+) -> float | None:
+    """Age at which the protective checks take ``fix``.
+
+    The age of the measurement or, for a ``fix`` at home, of a later report that
+    named home. An unknown or negative age stays what it is.
+    """
+    age = _geometry_age(fix, now)
+    if age is None or age < 0:
+        return age
+    home_seen = _home_report_seen(coord, device_id, fix)
+    return age if home_seen is None else min(age, now - home_seen)
+
+
+def _predates_home_report(
+    coord: Any, device_id: str, report: Mapping[str, Any]
+) -> bool:
+    """Whether ``report`` leads out of Home but is older than a report from there.
+
+    The report from home left no ``last_seen`` on the row when it was dropped, so
+    the forward-order rule alone would let a late report move the tracker out.
+    """
+    seen = _normalize_epoch_seconds(report.get("last_seen"))
+    row = (getattr(coord, "_device_location_data", None) or {}).get(device_id)
+    if seen is None or not row or _point_of(report) is None:
+        return False
+    home_seen = _home_report_seen(coord, device_id, row)
+    return home_seen is not None and seen < home_seen and not _is_at_home(coord, report)
+
+
 def _fusion_accuracy_valid(acc: float | None) -> bool:
     """Return True for a radius the overlap fusion weighs as a measurement.
 
@@ -460,8 +538,9 @@ def _stamp_verdict(
     its freshness test reads as "very fresh"). ``_accuracy_gate_rejects`` asks
     something narrower: may it CLAIM this drop? It may not, for the three
     classes ``_is_significant_update`` rejects by itself (pre-Y2K, too far in
-    the future, older than the published row) - those are dropped one step later
-    anyway, and only there are they sorted into ``invalid_ts_drop_count`` /
+    the future, out of order: older than the published row or, leading out of
+    Home, than a report from there) - those are dropped one step later anyway,
+    and only there are they sorted into ``invalid_ts_drop_count`` /
     ``future_ts_drop_count``. Booking them as ``accuracy_gate_rejects`` would
     silence those counters and fill the one counter that exists to judge this
     gate's thresholds with drops that say nothing about accuracy.
@@ -499,6 +578,10 @@ def _stamp_verdict(
                 True,
                 None,
             )
+    if _predates_home_report(coord, device_id, row):
+        return _StampVerdict(
+            f"timestamp {seen} predates a report from home", True, None
+        )
     return _StampVerdict(None, False, seen)
 
 
@@ -574,7 +657,7 @@ def _accuracy_gate_rejects(
         and is_reliable_fix(existing)
     ):
         return False
-    existing_age = _geometry_age(existing, time.time())
+    existing_age = _guard_age(coord, device_id, existing, time.time())
     threshold = resolve_stale_threshold(coord)
     # A NEGATIVE age means the cached row is stamped in the future - clock skew
     # on the reporting device, tolerated up to
@@ -635,9 +718,9 @@ def _accuracy_gate_rejects(
     return True
 
 
-def _fresh_fix(coord: Any, fix: Mapping[str, Any], now: float) -> bool:
+def _fresh_fix(coord: Any, device_id: str, fix: Mapping[str, Any], now: float) -> bool:
     """Whether ``fix`` counts as fresh, judged as the accuracy gate judges a row."""
-    age = _geometry_age(fix, now)
+    age = _guard_age(coord, device_id, fix, now)
     return age is not None and 0 <= age <= resolve_stale_threshold(coord)
 
 
@@ -698,7 +781,7 @@ def _reference_view(
             return row
         now = time.time()
         row_age = _geometry_age(row, now)
-        if row_age is None or row_age < 0 or not _fresh_fix(coord, ref, now):
+        if row_age is None or row_age < 0 or not _fresh_fix(coord, device_id, ref, now):
             return row
         if _reference_released(ref, row):
             return row
@@ -816,13 +899,13 @@ def _advance_reference_fix(
     now = time.time()
     candidates: list[dict[str, Any]] = []
     current = store.get(device_id)
-    if current is not None and _fresh_fix(coord, current, now):
+    if current is not None and _fresh_fix(coord, device_id, current, now):
         candidates.append(_fix_of(current))
     elif (
         previous is not None
         and previous.get("location_type") != "trusted"
         and _is_reference_candidate(previous)
-        and _fresh_fix(coord, previous, now)
+        and _fresh_fix(coord, device_id, previous, now)
     ):
         candidates.append(_fix_of(previous))
     if step.get("reliable") and _is_reference_candidate(step):
@@ -1056,6 +1139,31 @@ def _settle_outlier_hold(  # noqa: PLR0913
         entry[note] = seen
 
 
+def _discard_outlier_hold(coord: Any, device_id: str) -> None:
+    """Drop a held report that a report from home has refuted, and count it."""
+    store = getattr(coord, "_device_outlier_hold", None) or {}
+    entry = store.get(device_id)
+    if (
+        entry is None
+        or entry.get("state") != _HOLD_HELD
+        or not _predates_home_report(coord, device_id, entry["row"])
+    ):
+        return
+    del store[device_id]
+    _restore_unconfirmed_note(store, device_id, entry)
+    coord.increment_stat("outlier_hold_discards")
+    _LOGGER.debug("Outlier hold discarded for %s: reported at home", device_id)
+
+
+def _restore_unconfirmed_note(
+    store: dict[str, dict[str, Any]], device_id: str, entry: Mapping[str, Any]
+) -> None:
+    """Keep the note of a published row that is still the unconfirmed one."""
+    carried = entry.get("unconfirmed_last_seen")
+    if carried is not None and device_id not in store:
+        store[device_id] = {"state": _HOLD_UNCONFIRMED, "last_seen": carried}
+
+
 def _mirror_unconfirmed_note(
     coord: Any, source_id: str, target_id: str, adopted: Mapping[str, Any]
 ) -> None:
@@ -1217,12 +1325,7 @@ def _outlier_hold_intercepts(
         or not is_reliable_fix(existing)
     ):
         return False
-    existing_age = _geometry_age(existing, time.time())
-    if (
-        existing_age is None
-        or existing_age < 0
-        or existing_age > resolve_stale_threshold(coord)
-    ):
+    if not _fresh_fix(coord, device_id, existing, time.time()):
         return False
     # A stamp the significance gate drops by itself stays its drop: holding
     # it would count a hold for a report that could never commit.
@@ -1870,10 +1973,40 @@ class CacheOperations(_MixinBase):
             if landed:
                 continue
             self.increment_stat("outlier_hold_discards")  # superseded
-            carried = entry.get("unconfirmed_last_seen")
-            if carried is not None and device_id not in store:
-                # the published row is still the unconfirmed one: keep the note
-                store[device_id] = {"state": _HOLD_UNCONFIRMED, "last_seen": carried}
+            _restore_unconfirmed_note(store, device_id, entry)
+
+    def note_home_report(
+        self, google_home_filter: Any, device_id: str, report: Mapping[str, Any]
+    ) -> None:
+        """Remember when a report named home.
+
+        Called on every path before the Google Home filter decides, because a
+        report it drops never reaches the cache. Only the stamp is kept (RAM
+        only): position, radius, ``last_seen`` and ``position_seen`` stay, since
+        a name measures nothing (FUSION-INV-24). It counts only for a position
+        at home, also for the devices that share the tracker; a held report from
+        before is then refuted and dropped. A missing stamp says nothing about
+        the order, and one in the future is no authority on it.
+        """
+        names_home = getattr(google_home_filter, "names_home", None)
+        seen = _normalize_epoch_seconds(report.get("last_seen"))
+        if (
+            seen is None
+            or seen > time.time()
+            or not callable(names_home)
+            or names_home(report.get("semantic_name")) is not True
+        ):
+            return
+        row = self._device_location_data.get(device_id) or {}
+        identity = self._normalize_identity_key(row.get("identity_key"))
+        sharing = (getattr(self, "_identity_key_to_devices", None) or {}).get(identity)
+        store = getattr(self, "_device_home_report", None)
+        if store is None:
+            store = {}
+            self._device_home_report = store
+        for target_id in {device_id, *(sharing or ())}:
+            store[target_id] = max(seen, store.get(target_id, seen))
+            _discard_outlier_hold(self, target_id)
 
     def get_outlier_hold_state(self, device_id: str) -> str:
         """Return ``none``, ``held`` or ``unconfirmed`` for the device."""
@@ -1925,6 +2058,10 @@ class CacheOperations(_MixinBase):
         ref_store = getattr(self, "_device_reference_fix", None)
         if ref_store is not None:
             ref_store.pop(device_id, None)
+        # A report from home spoke about the row that was replaced.
+        home_store = getattr(self, "_device_home_report", None)
+        if home_store is not None:
+            home_store.pop(device_id, None)
         self._record_last_good_location(device_id, data)
 
     def seed_device_last_seen(self, device_id: str, timestamp: float) -> None:
@@ -2586,6 +2723,10 @@ class CacheOperations(_MixinBase):
                 if incoming_ts <= target_ts:
                     continue
 
+            # A report from home the target was given later is fresher as well.
+            if _predates_home_report(self, target_id, location):
+                continue
+
             # Create propagated location
             propagated = dict(location)
             propagated["_propagated_from"] = source_device_id
@@ -2789,6 +2930,17 @@ class CacheOperations(_MixinBase):
                 device_id,
                 n_seen_norm,
                 e_seen_norm,
+            )
+            return False
+        if _predates_home_report(self, device_id, new_data):
+            # Out of order as well, only against a report the row does not show.
+            self.increment_stat("invalid_ts_drop_count")
+            self.increment_stat("drop_reason_invalid_ts")
+            self.increment_stat("invalid_ts_drop_benign")
+            _LOGGER.debug(
+                "Rejecting update for %s: older than a report from home (%s)",
+                device_id,
+                n_seen_norm,
             )
             return False
 

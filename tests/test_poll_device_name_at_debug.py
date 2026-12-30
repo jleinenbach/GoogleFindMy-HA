@@ -253,3 +253,33 @@ async def test_update_without_location_names_device_by_id(
     api = _LocationAPI({"last_seen": time.time()})
     records = await _run_cycle(monkeypatch, caplog, api)
     _assert_id_above_debug_and_name_at_debug(records, "No location data")
+
+
+async def test_dropped_home_report_hands_its_date_to_the_cache(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The poll drops the report before the cache, but not when it was made."""
+
+    class _AtHomeFilter(_SpamFilter):
+        def names_home(self, name: str) -> bool:
+            return name == "Living Room Speaker"
+
+    seen = time.time() - 60
+    api = _LocationAPI({"semantic_name": "Living Room Speaker", "last_seen": seen})
+    coordinator = _make_coordinator(
+        monkeypatch,
+        asyncio.get_running_loop(),
+        api,
+        google_home_filter=_AtHomeFilter(),
+    )
+    try:
+        await coordinator._async_start_poll_cycle(
+            [{"id": DEVICE_ID, "name": DEVICE_NAME}], force=True
+        )
+    finally:
+        for task in coordinator.hass.tasks:
+            task.cancel()
+        await asyncio.gather(*coordinator.hass.tasks, return_exceptions=True)
+
+    assert coordinator._device_home_report == {DEVICE_ID: pytest.approx(seen)}
+    assert DEVICE_ID not in coordinator._device_location_data

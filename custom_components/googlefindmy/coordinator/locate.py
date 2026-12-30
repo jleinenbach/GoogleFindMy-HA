@@ -621,6 +621,9 @@ class LocateOperations(_MixinBase):
                         and google_home_filter is not None
                     ):
                         try:
+                            self.note_home_report(
+                                google_home_filter, device_id, location_data
+                            )
                             (should_filter, replacement_attrs) = (
                                 google_home_filter.should_filter_detection(
                                     device_id, semantic_name

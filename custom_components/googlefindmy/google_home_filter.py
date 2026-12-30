@@ -22,6 +22,7 @@ Public API (stable)
 - `get_home_zone_name() -> str | None`                      # kept for compatibility
 - `get_home_zone_attributes() -> dict[str, float] | None`   # latitude/longitude[/radius]
 - `is_device_at_home(device_id) -> bool`
+- `names_home(location_name) -> bool`
 - `reset_spam_tracking(device_id) -> None`
 - `should_filter_detection(device_id, location_name) -> tuple[bool, dict[str, float] | None]`
 
@@ -422,6 +423,24 @@ class GoogleHomeFilter:
     # Filter decision
     # ---------------------------------------------------------------------
 
+    def _names_home_zone(self, location_name: str | None) -> bool:
+        """Return True if the name is "home" or the name of the Home zone."""
+        home_name = str(self.get_home_zone_name() or "Home").strip().casefold()
+        return bool(location_name) and (
+            str(location_name).strip().casefold() in {"home", home_name}
+        )
+
+    def names_home(self, location_name: str | None) -> bool:
+        """Return True if the filter takes the name for the home: "Home" or a speaker.
+
+        Whether the report is suppressed or not, it says when the tracker was
+        there (``CacheOperations.note_home_report``).
+        """
+        return self._enabled and (
+            self._names_home_zone(location_name)
+            or self.is_google_home_device(location_name)
+        )
+
     def should_filter_detection(
         self, device_id: str, location_name: str | None
     ) -> tuple[bool, dict[str, float] | None]:
@@ -444,19 +463,16 @@ class GoogleHomeFilter:
             return False, None
 
         # 1) Early: literal 'Home' handling (debounce-only, no substitution).
-        if location_name:
-            loc_cf = str(location_name).strip().casefold()
-            home_name_cf = str(self.get_home_zone_name() or "Home").strip().casefold()
-            if loc_cf in {"home", home_name_cf}:
-                if self._should_prevent_spam(device_id):
-                    _LOGGER.debug(
-                        "Filtering 'home' spam for %s (location_name=%r)",
-                        device_id,
-                        location_name,
-                    )
-                    return True, None
-                self._update_spam_tracking(device_id)
-                return False, None
+        if self._names_home_zone(location_name):
+            if self._should_prevent_spam(device_id):
+                _LOGGER.debug(
+                    "Filtering 'home' spam for %s (location_name=%r)",
+                    device_id,
+                    location_name,
+                )
+                return True, None
+            self._update_spam_tracking(device_id)
+            return False, None
 
         # 2) Google Home semantic device?
         if not self.is_google_home_device(location_name):

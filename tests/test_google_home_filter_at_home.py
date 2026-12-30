@@ -27,17 +27,23 @@ from custom_components.googlefindmy import google_home_filter as filter_module
 from custom_components.googlefindmy.Auth.fcm_receiver_ha import FcmReceiverHA
 from custom_components.googlefindmy.const import (
     DOMAIN,
+    OPT_GOOGLE_HOME_FILTER_ENABLED,
     OPT_GOOGLE_HOME_FILTER_KEYWORDS,
     OPT_SEMANTIC_LOCATIONS,
     OPT_STALE_THRESHOLD,
     TRACKER_SUBENTRY_KEY,
 )
 from custom_components.googlefindmy.coordinator import registry as coordinator_registry
+from custom_components.googlefindmy.coordinator.cache import (
+    _guard_age,
+    _is_at_home,
+)
 from custom_components.googlefindmy.coordinator.helpers.geo import (
     recorded_position,
 )
 from custom_components.googlefindmy.coordinator.subentry import SubentryMetadata
 from custom_components.googlefindmy.ha_ble import Sighting
+from custom_components.googlefindmy.location_row_markers import geometry_seen
 from tests.test_cache_outlier_hold import _coordinator
 from tests.test_device_tracker_zone_snap import (
     DEVICE,
@@ -57,6 +63,8 @@ HOME_RADIUS_M = 100.0
 FIX = (30.0, 20.0, 8.0)  # east, north, accuracy: at home, 36 m from the centre
 EDGE = (110.0, 0.0, 30.0)  # outside the circle, but home within its accuracy
 AWAY = (3000.0, 0.0, 8.0)
+OUTLIER = (600.0, 0.0, 100.0)  # held back at home
+COARSE = (2000.0, 0.0, 450.0)  # refused at home by its accuracy
 SPEAKER = "Nest Hub"
 
 
@@ -338,6 +346,390 @@ async def test_debounced_reports_do_not_let_the_position_expire(
     for seconds in range(240, 3600, 240):
         await acc.push_label(seconds, label)
         assert (await acc.state_at(seconds + 239)).state == "home", seconds
+
+
+def _hold_counts(acc: _Account) -> tuple[int, ...]:
+    return tuple(
+        acc.coord.stat_counts[f"outlier_hold{name}"]
+        for name in ("s", "_confirms", "_discards", "_timeouts")
+    )
+
+
+async def _after_hold_timeout(acc: _Account, seconds: float) -> Any:
+    """Run the release step of a coordinator tick and return the state."""
+    acc.uptime = seconds
+    _wall(acc.freezer, acc.start + seconds)
+    acc.coord._release_due_outlier_holds()
+    return await acc.state_at(seconds)
+
+
+@pytest.mark.parametrize(
+    ("label", "fix", "dropped"),
+    [
+        (SPEAKER, FIX, True),
+        (SPEAKER, FIX, False),
+        ("Home", FIX, True),
+        ("Home", FIX, False),
+        # home by its accuracy: "Home" replaces no position there
+        ("Home", (110.0, 0.0, 25.0), True),
+    ],
+)
+@pytest.mark.asyncio
+async def test_home_report_refutes_a_held_outlier(
+    account: Callable[..., _Account],
+    label: str,
+    fix: tuple[float, float, float],
+    dropped: bool,
+) -> None:
+    """Heard at home after the outlier, the tracker never left (FUSION-INV-24)."""
+    acc = account()
+    measured = await acc.push_fix(0, fix)
+    if dropped:
+        await acc.push_label(100, label)
+    assert (await acc.push_fix(300, OUTLIER)).state == "home"
+    assert acc.coord.get_outlier_hold_state(DEVICE) == "held"
+
+    await acc.push_label(600, label)
+
+    assert acc.coord.get_outlier_hold_state(DEVICE) == "none"
+    state = await _after_hold_timeout(acc, 2200)
+    assert (state.state, shown(state)) == ("home", shown(measured))
+    assert _hold_counts(acc) == (1, 0, 1, 0)
+    # The next poll delivers the refuted report again: it stays refuted.
+    state = await acc.push(2300, _report(*OUTLIER, acc.start + 300))
+    assert state.state == "home"
+    assert _hold_counts(acc) == (1, 0, 1, 0)
+
+
+@pytest.mark.parametrize("stamp", [200.0, None, 5000.0])
+@pytest.mark.asyncio
+async def test_home_report_of_no_later_date_leaves_the_hold(
+    account: Callable[..., _Account], stamp: float | None
+) -> None:
+    """Older, undated or dated ahead, it does not say what came last."""
+    acc = account()
+    await acc.push_fix(0, FIX)
+    await acc.push_label(100, SPEAKER)
+    await acc.push_fix(300, OUTLIER)
+    await acc.push(
+        600,
+        {
+            "semantic_name": SPEAKER,
+            "latitude": None,
+            "longitude": None,
+            "last_seen": None if stamp is None else acc.start + stamp,
+        },
+    )
+
+    assert acc.coord.get_outlier_hold_state(DEVICE) == "held"
+    assert (await _after_hold_timeout(acc, 2200)).state == "not_home"
+    assert _hold_counts(acc) == (1, 0, 0, 1)
+
+
+@pytest.mark.parametrize("fix", [OUTLIER, COARSE, AWAY])
+@pytest.mark.asyncio
+async def test_late_report_from_before_a_home_report_moves_nothing(
+    account: Callable[..., _Account], fix: tuple[float, float, float]
+) -> None:
+    """The dropped home report left no ``last_seen``, but it came later."""
+    acc = account()
+    measured = await acc.push_fix(0, FIX)
+    await acc.push_label(100, SPEAKER)
+    await acc.push_label(600, SPEAKER)
+
+    state = await acc.push(700, _report(*fix, acc.start + 300))
+
+    assert (state.state, shown(state)) == ("home", shown(measured))
+    assert acc.coord.stat_counts["invalid_ts_drop_benign"] == 1
+    assert (await _after_hold_timeout(acc, 2600)).state == "home"
+    assert _hold_counts(acc) == (0, 0, 0, 0)
+
+
+@pytest.mark.parametrize(
+    ("school", "held", "late"),
+    [(170.0, (170.0, 0.0, 80.0), 72.0), (120.0, (95.0, 0.0, 80.0), 10.0)],
+)
+@pytest.mark.asyncio
+async def test_report_into_the_zone_next_door_is_refuted_as_well(
+    hass: HomeAssistant,
+    account: Callable[..., _Account],
+    school: float,
+    held: tuple[float, float, float],
+    late: float,
+) -> None:
+    """Touching or overlapping Home is not being there: the school is shown."""
+    acc = account()
+    set_zone(hass, "school", at(school, 0.0), 60.0)
+    await hass.async_block_till_done()
+    await acc.push_fix(0, FIX)
+    await acc.push_label(100, SPEAKER)
+    await acc.push_fix(300, held)
+    assert acc.coord.get_outlier_hold_state(DEVICE) == "held"
+
+    await acc.push_label(600, SPEAKER)
+    assert acc.coord.get_outlier_hold_state(DEVICE) == "none"
+    state = await acc.push(700, _report(*held[:2], late, acc.start + 300))
+
+    assert state.state == "home"
+
+
+@pytest.mark.parametrize(
+    ("fix", "last_seen"), [((-60.0, 0.0, 5.0), 300), ((-105.0, 0.0, 30.0), 100)]
+)
+@pytest.mark.asyncio
+async def test_late_report_from_a_zone_inside_home_is_taken(
+    hass: HomeAssistant,
+    account: Callable[..., _Account],
+    fix: tuple[float, float, float],
+    last_seen: int,
+) -> None:
+    """The garden is at home, a point outside that only touches it is not."""
+    acc = account()
+    set_zone(hass, "garden", at(-60.0, 0.0), 20.0)
+    await hass.async_block_till_done()
+    await acc.push_fix(0, FIX)
+    await acc.push_label(100, SPEAKER)
+    await acc.push_label(600, SPEAKER)
+
+    await acc.push(700, _report(*fix, acc.start + 300))
+
+    row = acc.coord.get_device_location_data(DEVICE)
+    assert row is not None and row["last_seen"] == acc.start + last_seen
+
+
+@pytest.mark.asyncio
+async def test_late_report_from_home_is_still_taken(
+    account: Callable[..., _Account],
+) -> None:
+    """Only a way out of Home contradicts the home report."""
+    acc = account()
+    await acc.push_fix(0, FIX)
+    await acc.push_label(100, SPEAKER)
+    await acc.push_label(600, SPEAKER)
+
+    state = await acc.push(700, _report(*EDGE, acc.start + 300))
+
+    assert state.attributes["last_seen_utc"] is not None
+    assert acc.coord.stat_counts["invalid_ts_drop_benign"] == 0
+    row = acc.coord.get_device_location_data(DEVICE)
+    assert row is not None and row["last_seen"] == acc.start + 300
+
+
+@pytest.mark.parametrize("label", [SPEAKER, "Home"])
+@pytest.mark.parametrize("fix", [COARSE, OUTLIER])
+@pytest.mark.asyncio
+async def test_home_reports_keep_the_checks_awake(
+    account: Callable[..., _Account], label: str, fix: tuple[float, float, float]
+) -> None:
+    """Heard only by speakers for two hours, a coarse report moves nothing.
+
+    FUSION-INV-24.
+    """
+    acc = account()
+    measured = await acc.push_fix(0, FIX)
+    for seconds in range(300, 7200, 300):
+        await acc.push_label(seconds, label)
+
+    state = await acc.push_fix(7200, fix)
+
+    assert (state.state, shown(state)) == ("home", shown(measured))
+    # The name measured nothing: the position keeps its own date.
+    row = acc.coord.get_device_location_data(DEVICE)
+    assert row is not None and geometry_seen(row) == acc.start
+
+
+@pytest.mark.asyncio
+async def test_home_reports_keep_the_better_fix_as_reference(
+    account: Callable[..., _Account],
+) -> None:
+    """The precise fix still judges when later, weaker ones were averaged in.
+
+    Against the 90 m fixes alone, 300 m would not be coarse enough to refuse.
+    """
+    acc = account()
+    await acc.push_fix(0, FIX)
+    await acc.push_fix(3000, (*FIX[:2], 90.0))
+    await acc.push_label(3950, SPEAKER)
+    await acc.push_fix(4000, (*FIX[:2], 90.0))
+
+    state = await acc.push_fix(4300, (2000.0, 0.0, 300.0))
+
+    assert state.state == "home"
+    assert acc.coord.stat_counts["accuracy_gate_rejects"] == 1
+
+
+@pytest.mark.asyncio
+async def test_measurement_after_the_last_home_report_counts_by_its_own_age(
+    account: Callable[..., _Account],
+) -> None:
+    """The younger of the two protects, not the report from home alone."""
+    acc = account()
+    await acc.push_fix(0, FIX)
+    await acc.push_label(300, SPEAKER)
+    await acc.push_fix(5000, FIX)
+
+    assert (await acc.push_fix(5300, COARSE)).state == "home"
+
+
+@pytest.mark.parametrize("label", [SPEAKER, "Home"])
+@pytest.mark.asyncio
+async def test_tracker_that_leaves_after_home_reports_is_away(
+    account: Callable[..., _Account], label: str
+) -> None:
+    """A good fix counts at once, a coarse one when home is long ago."""
+    acc = account()
+    await acc.push_fix(0, FIX)
+    for seconds in range(300, 7200, 300):
+        await acc.push_label(seconds, label)
+    assert (await acc.push_fix(7200, AWAY)).state == "not_home"
+
+    acc = account()
+    await acc.push_fix(8000, FIX)
+    await acc.push_label(8300, label)
+    await acc.push_label(8600, label)
+    # 8600 counts, dropped or not: one second more than the stale threshold.
+    assert (await acc.push_fix(8600 + 3900, COARSE)).state != "not_home"
+    assert (await acc.push_fix(8600 + 3901, COARSE)).state == "not_home"
+
+
+@pytest.mark.asyncio
+async def test_home_reports_do_not_vouch_for_a_position_elsewhere(
+    account: Callable[..., _Account],
+) -> None:
+    """Once the tracker has left, an old home report protects no other place."""
+    acc = account()
+    await acc.push_fix(0, FIX)
+    for seconds in range(300, 3000, 300):
+        await acc.push_label(seconds, SPEAKER)
+    await acc.push_fix(3000, AWAY)
+    far = (AWAY[0] + 2000.0, 0.0, 450.0)
+
+    state = await acc.push_fix(3000 + 3901, far)
+
+    assert from_centre(shown(state)) == pytest.approx(5000.0, abs=1.0)
+
+
+@pytest.mark.asyncio
+async def test_home_report_counts_for_an_unconfirmed_note_and_a_sharing_device(
+    account: Callable[..., _Account],
+) -> None:
+    """A refuted hold keeps the older note; the same tracker shares the stamp."""
+    acc = account()
+    coord = acc.coord
+    await acc.push_fix(0, FIX)
+    await acc.push_label(100, SPEAKER)  # the next one is dropped
+    key = b"k" * 32
+    row = coord._device_location_data[DEVICE]
+    row["identity_key"] = key
+    coord._identity_key_to_devices = {key: {DEVICE, "sibling", "elsewhere"}}
+    coord._device_location_data["sibling"] = dict(row)
+    away = _report(*AWAY, acc.start)
+    coord._device_location_data["elsewhere"] = away
+    held = {
+        "state": "held",
+        "row": _report(*OUTLIER, acc.start + 300),
+        "held_at": acc.start + 300,
+    }
+    coord._device_outlier_hold = {
+        DEVICE: {**held, "unconfirmed_last_seen": acc.start},
+        "sibling": dict(held),
+        "elsewhere": dict(held),
+    }
+
+    await acc.push_label(600, SPEAKER)
+
+    assert coord.get_outlier_hold_state(DEVICE) == "unconfirmed"
+    assert coord.get_outlier_hold_state("sibling") == "none"
+    assert coord.get_outlier_hold_state("elsewhere") == "held"
+
+
+@pytest.mark.asyncio
+async def test_sharing_device_at_home_adopts_no_older_row_from_elsewhere(
+    account: Callable[..., _Account],
+) -> None:
+    """The order counts for a row taken over from a sharing device, too."""
+    acc = account()
+    coord = acc.coord
+    await acc.push_fix(0, FIX)
+    await acc.push_label(100, SPEAKER)
+    await acc.push_label(600, SPEAKER)
+    key = b"k" * 32
+    coord._identity_key_to_devices = {key: {DEVICE, "sibling"}}
+    kept = dict(coord._device_location_data[DEVICE])
+
+    late = {**_report(*AWAY, acc.start + 300), "identity_key": key}
+    coord._propagate_location_to_shared_devices("sibling", late)
+    assert coord._device_location_data[DEVICE] == kept
+
+    late["last_seen"] = acc.start + 601
+    coord._propagate_location_to_shared_devices("sibling", late)
+    assert coord._device_location_data[DEVICE]["last_seen"] == acc.start + 601
+
+
+@pytest.mark.asyncio
+async def test_home_report_is_forgotten_with_the_position(
+    account: Callable[..., _Account],
+) -> None:
+    """A restored position is judged by its own date, a dropped one not at all."""
+    acc = account()
+    for forget in (
+        lambda: acc.coord.prime_device_location_cache(DEVICE, _report(*FIX, acc.start)),
+        lambda: acc.coord._forget_device_positions(DEVICE),
+    ):
+        await acc.push_fix(0, FIX)
+        await acc.push_label(100, SPEAKER)
+        assert acc.coord._device_home_report == {DEVICE: acc.start + 100}
+        forget()
+        assert acc.coord._device_home_report == {}
+
+
+@pytest.mark.asyncio
+async def test_home_report_does_not_date_a_fix_without_a_valid_age(
+    account: Callable[..., _Account],
+) -> None:
+    """No date, or one ahead of the clock, stays unusable; no position is nowhere."""
+    acc = account()
+    await acc.push_fix(0, FIX)
+    await acc.push_label(300, SPEAKER)
+    now = acc.start + 400
+
+    for seen, age in ((now + 60, -60.0), (None, None), (acc.start, 100.0)):
+        fix = {**_report(*FIX, acc.start), "last_seen": seen}
+        assert _guard_age(acc.coord, DEVICE, fix, now) == age
+    assert _is_at_home(acc.coord, {}) is False
+
+
+@pytest.mark.asyncio
+async def test_only_the_latest_home_report_of_an_active_filter_counts(
+    account: Callable[..., _Account],
+) -> None:
+    """An older one delivered later changes nothing, nor does a switched-off filter."""
+    acc = account()
+    await acc.push_fix(0, FIX)
+    await acc.push_label(600, SPEAKER)
+    late = {"semantic_name": SPEAKER, "latitude": None, "longitude": None}
+    await acc.push(700, {**late, "last_seen": acc.start + 300})
+    assert acc.coord._device_home_report == {DEVICE: acc.start + 600}
+
+    acc.filter.update_config({OPT_GOOGLE_HOME_FILTER_ENABLED: False})
+    await acc.push_label(800, "Home")
+    assert acc.coord._device_home_report == {DEVICE: acc.start + 600}
+
+
+@pytest.mark.asyncio
+async def test_missing_home_zone_vouches_for_nothing(
+    hass: HomeAssistant, account: Callable[..., _Account]
+) -> None:
+    """Without a usable Home zone the checks judge by the measurement alone."""
+    acc = account()
+    await acc.push_fix(0, FIX)
+    await acc.push_label(3000, SPEAKER)
+    hass.states.async_remove("zone.home")
+    assert _is_at_home(SimpleNamespace(hass=None), _report(*FIX, 0.0)) is False
+
+    state = await acc.push_fix(3901, COARSE)
+
+    assert from_centre(shown(state)) == pytest.approx(COARSE[0], abs=1.0)
 
 
 @pytest.mark.asyncio

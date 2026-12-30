@@ -106,6 +106,7 @@ class LocateStub(LocateOperations):
         self._apply_semantic_mapping = MagicMock(return_value=False)
         self._get_google_home_filter = MagicMock(return_value=None)
         self._should_preserve_precise_home_coordinates = MagicMock(return_value=False)
+        self.note_home_report = MagicMock(return_value=None)
         self.update_device_cache = MagicMock(return_value=None)
         self._apply_weighted_location_fusion = MagicMock(return_value=True)
         # The manual locate tallies the accuracy class right before the fusion

@@ -3009,6 +3009,9 @@ class FcmReceiverHA:
             and not (callable(mapped_place) and mapped_place(semantic_name))
         ):
             try:
+                note_home = getattr(coordinator, "note_home_report", None)
+                if callable(note_home):
+                    note_home(ghf, key[1], coordinator_payload)
                 should_filter, replacement_attrs = ghf.should_filter_detection(
                     key[1], semantic_name
                 )

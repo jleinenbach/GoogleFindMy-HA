@@ -85,6 +85,8 @@ class _MixinBase:
     _device_outlier_hold: dict[str, dict[str, Any]]
     # Unaged reference fix the protective checks judge against (R17).
     _device_reference_fix: dict[str, dict[str, Any]]
+    # Stamp of the last report that found the tracker at home.
+    _device_home_report: dict[str, float]
     _present_last_seen: dict[str, float]
     # Subentry ids already reported as holding an allow-list that selects
     # nothing. Unlike its neighbours here this one is created lazily on first
@@ -500,6 +502,11 @@ class _MixinBase:
         raise NotImplementedError
 
     def get_display_location_data(self, device_id: str) -> dict[str, Any] | None:
+        raise NotImplementedError
+
+    def note_home_report(
+        self, google_home_filter: Any, device_id: str, report: Mapping[str, Any]
+    ) -> None:
         raise NotImplementedError
 
     def update_device_cache(

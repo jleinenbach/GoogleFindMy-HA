@@ -2159,6 +2159,8 @@ _HOLD_STORE_INVENTORY = {
     ("coordinator/cache.py", "_is_unconfirmed_row"),
     ("coordinator/cache.py", "_settle_outlier_hold"),
     ("coordinator/cache.py", "_mirror_unconfirmed_note"),
+    # a report from home refutes an older held one (FUSION-INV-24)
+    ("coordinator/cache.py", "_discard_outlier_hold"),
     ("coordinator/cache.py", "_outlier_hold_intercepts"),
     ("coordinator/cache.py", "_release_due_outlier_holds"),
     ("coordinator/cache.py", "get_outlier_hold_state"),

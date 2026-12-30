@@ -846,6 +846,9 @@ class GoogleFindMyCoordinator(
         # Measurement behind the published row that the protective checks judge
         # against (``_reference_view``); RAM-only, a restart judges the row.
         self._device_reference_fix: dict[str, dict[str, Any]] = {}
+        # Stamp of the last report that found a tracker at home (``note_home_report``);
+        # RAM-only, a restart judges by the age of the measurement.
+        self._device_home_report: dict[str, float] = {}
         self._device_names: dict[str, str] = {}  # device_id -> human name
         self._device_caps: dict[
             str, dict[str, Any]
@@ -3303,6 +3306,8 @@ class GoogleFindMyCoordinator(
             # The measurement behind the dropped row: a device listed again under
             # the same id must not have its first report judged against it.
             "_device_reference_fix",
+            # Spoke about the dropped row.
+            "_device_home_report",
             # A device listed again under the same id must fuse its first report,
             # not refuse it as a repeat.
             "_fused_report_ids",

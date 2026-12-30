@@ -1617,7 +1617,7 @@ class TestAsyncLocateDeviceResultBranches:
     async def test_home_filter_spam_anchors_and_publishes_without_commit(
         self, coord: LocateStub
     ) -> None:
-        self._home_filter(coord, (True, None))
+        home = self._home_filter(coord, (True, None))
         coord.api.async_get_device_location.return_value = {
             "semantic_name": "Kitchen display",
             "last_seen": 1234567890,
@@ -1629,6 +1629,11 @@ class TestAsyncLocateDeviceResultBranches:
         coord.update_device_cache.assert_not_called()
         coord._reanchor_poll_schedule.assert_called_once()
         coord.push_updated.assert_called_once_with(["dev-1"], reset_baseline=False)
+        # The dropped report never reaches the cache, so its date is handed over.
+        coord.note_home_report.assert_called_once()
+        noted = coord.note_home_report.call_args.args
+        assert noted[:2] == (home, "dev-1")
+        assert noted[2]["last_seen"] == 1234567890
 
     async def test_home_filter_error_keeps_the_report(self, coord: LocateStub) -> None:
         home = self._home_filter(coord, RuntimeError("filter broke"))
