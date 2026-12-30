@@ -1194,6 +1194,30 @@
     "locate_device_absent": {
       "message": "To urządzenie jest w tej chwili niedostępne: Google od pewnego czasu nie podaje go na liście albo nie udało się wczytać listy urządzeń. Nie wysłano żądania lokalizacji. Jeśli problem dotyczy też innych urządzeń, sprawdź połączenie integracji; w przeciwnym razie sprawdź w aplikacji Find Hub od Google, czy urządzenie nadal należy do tego konta."
     },
+    "sound_device_absent": {
+      "message": "To urządzenie jest w tej chwili niedostępne: Google od pewnego czasu nie podaje go na liście albo nie udało się wczytać listy urządzeń. Nie wysłano polecenia dźwiękowego. Jeśli problem dotyczy też innych urządzeń, sprawdź połączenie integracji; w przeciwnym razie sprawdź w aplikacji Find Hub od Google, czy urządzenie nadal należy do tego konta."
+    },
+    "token_refresh_cooldown": {
+      "message": "Token został odnowiony przed chwilą. Ponownie można go odnowić za {seconds} s."
+    },
+    "token_refresh_failed": {
+      "message": "Nie udało się odnowić tokenu. Wpis w dzienniku dla tej próby podaje przyczynę."
+    },
+    "stats_reset_failed": {
+      "message": "Nie udało się zresetować statystyk. Dziennik podaje przyczynę."
+    },
+    "stats_reset_incomplete": {
+      "message": "Statystyki zresetowano, ale kolejny krok się nie powiódł. Po ponownym uruchomieniu mogą wrócić stare wartości albo może pozostać stare powiadomienie o naprawie. Dziennik podaje ten krok; naciśnij przycisk jeszcze raz."
+    },
+    "rebuild_registry_invalid_mode": {
+      "message": "Nieznany tryb {mode}. Użyj rebuild albo migrate. Niczego nie zmieniono."
+    },
+    "rebuild_registry_unknown_target": {
+      "message": "To nie jest wpis konfiguracji ani urządzenie tej integracji: {ids}. Niczego nie zmieniono."
+    },
+    "rebuild_registry_failed": {
+      "message": "Konserwacja nie powiodła się dla tych wpisów konfiguracji: {entry_ids}. Dziennik podaje przyczynę dla każdego z nich."
+    },
     "play_sound_failed": {
       "message": "Nie udało się odtworzyć dźwięku na {device_id}: {error}"
     },

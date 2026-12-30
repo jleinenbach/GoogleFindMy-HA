@@ -1194,6 +1194,30 @@
     "locate_device_absent": {
       "message": "Este dispositivo no está disponible en este momento: Google no lo incluye en la lista desde hace un tiempo, o no se pudo cargar la lista de dispositivos. No se envió ninguna solicitud de localización. Si también hay otros dispositivos afectados, comprueba la conexión de la integración; si no, comprueba en la aplicación Find Hub de Google si el dispositivo sigue perteneciendo a esta cuenta."
     },
+    "sound_device_absent": {
+      "message": "Este dispositivo no está disponible en este momento: Google no lo incluye en la lista desde hace un tiempo, o no se pudo cargar la lista de dispositivos. No se envió ninguna orden de sonido. Si también hay otros dispositivos afectados, comprueba la conexión de la integración; si no, comprueba en la aplicación Find Hub de Google si el dispositivo sigue perteneciendo a esta cuenta."
+    },
+    "token_refresh_cooldown": {
+      "message": "El token se renovó hace un momento. Se puede volver a renovar en {seconds} s."
+    },
+    "token_refresh_failed": {
+      "message": "No se pudo renovar el token. La entrada del registro de este intento indica el motivo."
+    },
+    "stats_reset_failed": {
+      "message": "No se pudieron restablecer las estadísticas. El registro indica el motivo."
+    },
+    "stats_reset_incomplete": {
+      "message": "Las estadísticas se restablecieron, pero falló un paso posterior. Tras un reinicio pueden volver valores antiguos, o puede quedar un aviso de reparación antiguo. El registro indica el paso; vuelve a pulsar el botón."
+    },
+    "rebuild_registry_invalid_mode": {
+      "message": "Modo desconocido: {mode}. Usa rebuild o migrate. No se cambió nada."
+    },
+    "rebuild_registry_unknown_target": {
+      "message": "No es una entrada de configuración ni un dispositivo de esta integración: {ids}. No se cambió nada."
+    },
+    "rebuild_registry_failed": {
+      "message": "El mantenimiento no se completó para estas entradas de configuración: {entry_ids}. El registro indica el motivo de cada una."
+    },
     "play_sound_failed": {
       "message": "No se pudo reproducir sonido en {device_id}: {error}"
     },

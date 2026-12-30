@@ -1194,6 +1194,30 @@
     "locate_device_absent": {
       "message": "Questo dispositivo al momento non è disponibile: Google non lo elenca da un po' di tempo, oppure non è stato possibile caricare l'elenco dei dispositivi. Non è stata inviata alcuna richiesta di localizzazione. Se sono interessati anche altri dispositivi, controlla la connessione dell'integrazione; altrimenti controlla nell'app Find Hub di Google se il dispositivo appartiene ancora a questo account."
     },
+    "sound_device_absent": {
+      "message": "Questo dispositivo al momento non è disponibile: Google non lo elenca da un po' di tempo, oppure non è stato possibile caricare l'elenco dei dispositivi. Non è stato inviato alcun comando sonoro. Se sono interessati anche altri dispositivi, controlla la connessione dell'integrazione; altrimenti controlla nell'app Find Hub di Google se il dispositivo appartiene ancora a questo account."
+    },
+    "token_refresh_cooldown": {
+      "message": "Il token è stato rinnovato poco fa. Potrà essere rinnovato di nuovo tra {seconds} s."
+    },
+    "token_refresh_failed": {
+      "message": "Non è stato possibile rinnovare il token. La voce di log di questo tentativo ne indica il motivo."
+    },
+    "stats_reset_failed": {
+      "message": "Non è stato possibile reimpostare le statistiche. Il log ne indica il motivo."
+    },
+    "stats_reset_incomplete": {
+      "message": "Le statistiche sono state reimpostate, ma un passaggio successivo non è riuscito. Dopo un riavvio possono tornare vecchi valori, oppure può restare un vecchio avviso di riparazione. Il log indica il passaggio; premi di nuovo il pulsante."
+    },
+    "rebuild_registry_invalid_mode": {
+      "message": "Modalità sconosciuta: {mode}. Usa rebuild o migrate. Non è stato modificato nulla."
+    },
+    "rebuild_registry_unknown_target": {
+      "message": "Non è una voce di configurazione né un dispositivo di questa integrazione: {ids}. Non è stato modificato nulla."
+    },
+    "rebuild_registry_failed": {
+      "message": "La manutenzione non è riuscita per queste voci di configurazione: {entry_ids}. Il log indica il motivo per ciascuna."
+    },
     "play_sound_failed": {
       "message": "Impossibile riprodurre il suono su {device_id}: {error}"
     },

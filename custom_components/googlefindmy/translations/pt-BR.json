@@ -1194,6 +1194,30 @@
     "locate_device_absent": {
       "message": "Este dispositivo não está disponível no momento: o Google não o lista há algum tempo, ou não foi possível carregar a lista de dispositivos. Nenhuma solicitação de localização foi enviada. Se outros dispositivos também forem afetados, verifique a conexão da integração; caso contrário, verifique no app Localizador do Google se o dispositivo ainda pertence a esta conta."
     },
+    "sound_device_absent": {
+      "message": "Este dispositivo não está disponível no momento: o Google não o lista há algum tempo, ou não foi possível carregar a lista de dispositivos. Nenhum comando de som foi enviado. Se outros dispositivos também forem afetados, verifique a conexão da integração; caso contrário, verifique no app Localizador do Google se o dispositivo ainda pertence a esta conta."
+    },
+    "token_refresh_cooldown": {
+      "message": "O token acabou de ser renovado. Ele poderá ser renovado novamente em {seconds} s."
+    },
+    "token_refresh_failed": {
+      "message": "Não foi possível renovar o token. A entrada de log desta tentativa indica o motivo."
+    },
+    "stats_reset_failed": {
+      "message": "Não foi possível redefinir as estatísticas. O log indica o motivo."
+    },
+    "stats_reset_incomplete": {
+      "message": "As estatísticas foram redefinidas, mas uma etapa seguinte falhou. Valores antigos podem voltar após uma reinicialização, ou um aviso de reparo antigo pode permanecer. O log indica a etapa; pressione o botão novamente."
+    },
+    "rebuild_registry_invalid_mode": {
+      "message": "Modo desconhecido: {mode}. Use rebuild ou migrate. Nada foi alterado."
+    },
+    "rebuild_registry_unknown_target": {
+      "message": "Não é uma entrada de configuração nem um dispositivo desta integração: {ids}. Nada foi alterado."
+    },
+    "rebuild_registry_failed": {
+      "message": "A manutenção não foi concluída para estas entradas de configuração: {entry_ids}. O log indica o motivo de cada uma."
+    },
     "play_sound_failed": {
       "message": "Falha ao reproduzir som em {device_id}: {error}"
     },
