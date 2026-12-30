@@ -175,7 +175,9 @@ def test_should_filter_detection_when_zone_passive(
         OPT_GOOGLE_HOME_FILTER_KEYWORDS: ["nest"],
     }
 
-    gh_filter = GoogleHomeFilter(hass, filter_config)
+    gh_filter = GoogleHomeFilter(
+        hass, filter_config, find_tracker_entity_id=lambda _id: None
+    )
     caplog.set_level(logging.DEBUG, logger=_FILTER_LOGGER)
     caplog.clear()
 
@@ -239,7 +241,9 @@ def test_should_filter_detection_substitutes_home_coordinates(
         OPT_GOOGLE_HOME_FILTER_KEYWORDS: ["nest"],
     }
 
-    gh_filter = GoogleHomeFilter(hass, filter_config)
+    gh_filter = GoogleHomeFilter(
+        hass, filter_config, find_tracker_entity_id=lambda _id: None
+    )
     caplog.set_level(logging.DEBUG, logger=_FILTER_LOGGER)
     caplog.clear()
 

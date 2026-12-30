@@ -1615,6 +1615,28 @@ class RegistryOperations(_MixinBase):
         """Public wrapper to expose tracker entity lookup to platforms."""
         return self._find_tracker_entity_entry(device_id)
 
+    def get_tracker_entity_id(self, device_id: str) -> str | None:
+        """Return the entity_id of a device's main tracker, or None.
+
+        Read-only, unlike ``find_tracker_entity_entry``, which rewrites the
+        unique_id of what it finds: for callers that only ask, on every report.
+        """
+        unique_id = _build_canonical_unique_id_impl(
+            self._entry_id(),
+            self.stable_subentry_identifier(
+                key=TRACKER_SUBENTRY_KEY, feature="device_tracker"
+            ),
+            device_id,
+        )
+        if unique_id is None:
+            return None
+        return cast(
+            "str | None",
+            er.async_get(self.hass).async_get_entity_id(
+                DEVICE_TRACKER_DOMAIN, DOMAIN, unique_id
+            ),
+        )
+
     @callback  # type: ignore[misc, untyped-decorator, unused-ignore]
     def reindex_poll_targets(self) -> None:
         """Re-derive the poll target sets after entities were registered.

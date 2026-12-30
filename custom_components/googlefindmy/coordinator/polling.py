@@ -3199,6 +3199,9 @@ class PollingOperations(_MixinBase):
                                     and google_home_filter is not None
                                 ):
                                     try:
+                                        self.note_home_report(
+                                            google_home_filter, dev_id, location
+                                        )
                                         (
                                             should_filter,
                                             replacement_attrs,
@@ -3213,7 +3216,9 @@ class PollingOperations(_MixinBase):
                                         )
                                     else:
                                         if should_filter:
-                                            _LOGGER.warning(
+                                            # Expected for a tracker at home and
+                                            # repeated unattended: not a warning.
+                                            _LOGGER.info(
                                                 "Filtering out Google Home spam detection for %s",
                                                 dev_id,
                                             )
