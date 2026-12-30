@@ -394,8 +394,12 @@ more than automatic polling at the same interval.
 | Device | Automatic location polling | **Locate now** |
 | --- | --- | --- |
 | Tracker | Asks Google for the latest report. | The same request. |
-| Android phone that Google lists with a canonical ID and a locate action for phones | *Passive:* reads the last location the phone reported by itself. It can be some time old. No message is expected on the phone. | *Active:* asks the phone for its location now. The phone shows a message each time. |
-| Android phone that Google lists without a canonical ID | *Active:* asks the phone. The phone shows a message each time. | *Active:* the same request. |
+| Android phone that Google lists with a canonical ID and a locate action for phones | *Passive:* reads the last location the phone reported by itself. It can be some time old. No message is expected on the phone. | *Active:* asks the phone for its location now. A message on the phone is expected each time. |
+| Android phone that Google lists without a canonical ID | *Active:* asks the phone. A message on the phone is expected each time. | *Active:* the same request. |
+
+What is said about messages on the phone comes from tests on single phones (see
+*Device coverage* under
+[Supported devices and functions](#supported-devices-and-functions)).
 
 For a phone in the second or third row, the notification shown when you turn the
 switch on describes its case. A phone that Google lists with a canonical ID but
@@ -417,8 +421,10 @@ actions:
     continue_on_error: true
 ```
 
-- The phone shows a message for every press, so choose the longest interval that
-  is enough for you.
+- Pick the button on the phone's device page: its entity ID depends on the device
+  name and the language of your installation.
+- Expect a message on the phone for every press, so choose the longest interval
+  that is enough for you.
 - Leave at least 5 minutes between two presses, or the time set in
   `min_poll_interval` if that is longer. A press from an automation that comes
   sooner after the last request for this phone, automatic requests included, ends

@@ -264,13 +264,17 @@ async def test_switch_on_creates_one_notice_for_a_tracker(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("phone_route", [frozenset({_PHONE}), frozenset()])
 async def test_switch_on_phone_without_canonic_id_gets_phone_text(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, phone_route: frozenset[str]
 ) -> None:
-    """A phone listed without a canonical ID gets the phone text."""
+    """A phone listed without a canonical ID gets the phone text.
+
+    Its ID alone decides, also while the device list holds no target for it.
+    """
     notices = _Notices(monkeypatch)
     _english_texts(monkeypatch)
-    coord = _bare_coordinator(phone_route=frozenset({_PHONE}))
+    coord = _bare_coordinator(phone_route=phone_route)
 
     await _set(coord, _PHONE, True)
 

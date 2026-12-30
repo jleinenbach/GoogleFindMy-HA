@@ -2228,7 +2228,8 @@ class GoogleFindMyCoordinator(
         with a fresh locate, and every locate shows "Device found" on it.
         ``"phone_passive"``: a phone listed with a canonical ID that offers the
         phone locate action. Automatic polls read its own last report without a
-        message on the phone; only "Locate now" asks the phone itself.
+        message on the phone; only a manual locate ("Locate now" or one of the
+        locate actions) asks the phone itself.
         ``None``: any other device marked as a phone by its type; both kinds of
         request read its last report. ``"tracker"``: every other device.
         """
