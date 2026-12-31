@@ -1004,6 +1004,14 @@ class GoogleFindMyStatsResetButton(
 
         return self.service_device_info(include_subentry_identifier=True)
 
+    def _reset_failed_error(self) -> HomeAssistantError:
+        """Return the translated error for counters that were not zeroed."""
+
+        return HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="stats_reset_failed",
+        )
+
     async def async_press(self) -> None:
         """Reset coordinator statistics and refresh listeners."""
 
@@ -1019,16 +1027,27 @@ class GoogleFindMyStatsResetButton(
         # against the persist below does NOT matter - that schedule only creates a
         # task which sleeps first, and the writer reads every half live.
         begin_epoch = getattr(self.coordinator, "begin_new_stats_epoch", None)
-        if callable(begin_epoch):
-            try:
-                if not begin_epoch():
-                    _LOGGER.debug("Stats reset: coordinator stats missing or invalid")
-            except Exception as err:  # pragma: no cover - defensive logging
-                # WARNING, unlike the DEBUG of the neighbours below: their failure
-                # is benign, this one produces exactly the state the reset forbids.
-                _LOGGER.warning("Stats reset: failed to start a new epoch: %s", err)
-        else:
-            _LOGGER.debug("Stats reset skipped: coordinator cannot start an epoch")
+        try:
+            zeroed = callable(begin_epoch) and bool(begin_epoch())
+        except Exception as err:
+            _LOGGER.warning(
+                "Stats reset: starting a new epoch failed (%s)", type(err).__name__
+            )
+            _LOGGER.debug("Stats reset error detail: %s", describe_exception(err))
+            raise self._reset_failed_error() from err
+        if not zeroed:
+            _LOGGER.warning("Stats reset: the coordinator has no usable statistics")
+            raise self._reset_failed_error()
+
+        # The counters are zeroed. A later step that fails does not undo that and
+        # does not keep the remaining steps from running; the press reports it at
+        # the end.
+        failures: list[Exception] = []
+
+        def _note_failure(step: str, err: Exception) -> None:
+            _LOGGER.warning("Stats reset: %s failed (%s)", step, type(err).__name__)
+            _LOGGER.debug("Stats reset error detail: %s", describe_exception(err))
+            failures.append(err)
 
         diag_buffer = getattr(self.coordinator, "_diag", None)
         if diag_buffer is not None:
@@ -1078,24 +1097,26 @@ class GoogleFindMyStatsResetButton(
 
             try:
                 ir.async_delete_issue(hass, DOMAIN, issue_id)
-            except Exception as err:  # pragma: no cover - defensive cleanup
-                _LOGGER.debug(
-                    "Stats reset: failed to delete issue %s: %s", issue_id, err
-                )
+            except Exception as err:
+                _note_failure("deleting a repair issue", err)
 
         schedule_persist = getattr(self.coordinator, "_schedule_stats_persist", None)
         if callable(schedule_persist):
             try:
                 schedule_persist()
-            except Exception as err:  # pragma: no cover - defensive logging
-                _LOGGER.debug(
-                    "Stats persistence scheduling failed after reset: %s", err
-                )
+            except Exception as err:
+                _note_failure("scheduling the save", err)
 
         try:
             self.coordinator.async_update_listeners()
-        except Exception as err:  # pragma: no cover - defensive logging
-            _LOGGER.debug("Stats listener notification failed after reset: %s", err)
+        except Exception as err:
+            _note_failure("updating the entities", err)
+
+        if failures:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="stats_reset_incomplete",
+            ) from failures[0]
 
         entry_id = self.entry_id or getattr(
             getattr(self.coordinator, "config_entry", None), "entry_id", None

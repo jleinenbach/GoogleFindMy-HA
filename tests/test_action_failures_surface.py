@@ -492,3 +492,169 @@ async def test_token_press_success_is_quiet(
 
     renew.assert_awaited_once()
     button._update_last_pressed.assert_called_once_with()
+
+
+# --- Statistics button -------------------------------------------------------
+
+ISSUES = ("issue-1", "issue-2")
+
+
+class _StatsWorld:
+    """The statistics button with a spy for every step of the reset."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        module = _button_module()
+        self.delete_issue = MagicMock()
+        registry = SimpleNamespace(
+            issues={(services.DOMAIN, key): {} for key in ISSUES}
+        )
+        monkeypatch.setattr(
+            module,
+            "ir",
+            SimpleNamespace(
+                async_get=lambda _hass: registry, async_delete_issue=self.delete_issue
+            ),
+        )
+        self.begin_epoch = MagicMock(return_value=True)
+        self.persist = MagicMock()
+        self.listeners = MagicMock()
+        self.diag = SimpleNamespace(warnings={"w": 1}, errors={"e": 1})
+        hass = SimpleNamespace(data={services.DOMAIN: {}})
+
+        class _Pressable(module.GoogleFindMyStatsResetButton):  # type: ignore[misc, name-defined]
+            entry_id = ENTRY_ID
+
+        self.button: Any = _Pressable.__new__(_Pressable)
+        self.button._context = None
+        self.button._update_last_pressed = MagicMock()
+        self.button.hass = hass
+        self.button.coordinator = SimpleNamespace(
+            hass=hass,
+            begin_new_stats_epoch=self.begin_epoch,
+            _diag=self.diag,
+            _schedule_stats_persist=self.persist,
+            async_update_listeners=self.listeners,
+        )
+
+    async def press_error(self) -> HomeAssistantError:
+        """Press the button and return the error it raises."""
+
+        with pytest.raises(HomeAssistantError) as excinfo:
+            await self.button.async_press()
+        assert not isinstance(excinfo.value, ServiceValidationError)
+        error: HomeAssistantError = excinfo.value
+        return error
+
+    def assert_nothing_else_ran(self) -> None:
+        """Check that a reset that did not start left everything alone."""
+
+        assert self.diag.warnings == {"w": 1}
+        assert self.diag.errors == {"e": 1}
+        self.delete_issue.assert_not_called()
+        self.persist.assert_not_called()
+        self.listeners.assert_not_called()
+
+    def assert_every_step_ran(self) -> None:
+        """Check that no step was left out."""
+
+        assert self.diag.warnings == {}
+        assert self.diag.errors == {}
+        assert [call.args[2] for call in self.delete_issue.call_args_list] == [*ISSUES]
+        self.persist.assert_called_once_with()
+        self.listeners.assert_called_once_with()
+
+
+@pytest.mark.asyncio
+async def test_stats_reset_raises_when_the_epoch_fails(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Counters that were not zeroed are not reported as reset."""
+
+    world = _StatsWorld(monkeypatch)
+    boom = RuntimeError("broken for someone@example.com")
+    world.begin_epoch.side_effect = boom
+    caplog.set_level(logging.INFO)
+
+    error = await world.press_error()
+
+    assert error.translation_key == "stats_reset_failed"
+    assert error.__cause__ is boom
+    assert "RuntimeError" in caplog.text
+    assert "someone@example.com" not in caplog.text
+    world.assert_nothing_else_ran()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["false", "missing"])
+async def test_stats_reset_raises_when_nothing_was_zeroed(
+    monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """A coordinator without usable statistics cannot reset them."""
+
+    world = _StatsWorld(monkeypatch)
+    if case == "false":
+        world.begin_epoch.return_value = False
+    else:
+        del world.button.coordinator.begin_new_stats_epoch
+
+    error = await world.press_error()
+
+    assert error.translation_key == "stats_reset_failed"
+    world.assert_nothing_else_ran()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("step", ["issue", "persist", "listeners"])
+async def test_stats_reset_reports_a_failed_step(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, step: str
+) -> None:
+    """One failed step is reported, and it does not stop the others."""
+
+    world = _StatsWorld(monkeypatch)
+    boom = RuntimeError("broken for someone@example.com")
+    if step == "issue":
+        world.delete_issue.side_effect = [boom, None]
+    elif step == "persist":
+        world.persist.side_effect = boom
+    else:
+        world.listeners.side_effect = boom
+    caplog.set_level(logging.INFO)
+
+    error = await world.press_error()
+
+    assert error.translation_key == "stats_reset_incomplete"
+    assert error.__cause__ is boom
+    assert "RuntimeError" in caplog.text
+    assert "someone@example.com" not in caplog.text
+    world.assert_every_step_ran()
+
+
+@pytest.mark.asyncio
+async def test_stats_reset_reports_several_failures_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Three failed steps end in one error that carries the first cause."""
+
+    world = _StatsWorld(monkeypatch)
+    first = RuntimeError("issue")
+    world.delete_issue.side_effect = [first, None]
+    world.persist.side_effect = RuntimeError("persist")
+    world.listeners.side_effect = RuntimeError("listeners")
+
+    error = await world.press_error()
+
+    assert error.translation_key == "stats_reset_incomplete"
+    assert error.__cause__ is first
+    world.assert_every_step_ran()
+
+
+@pytest.mark.asyncio
+async def test_stats_reset_success_is_quiet(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A complete reset raises nothing."""
+
+    world = _StatsWorld(monkeypatch)
+
+    await world.button.async_press()
+
+    world.begin_epoch.assert_called_once_with()
+    world.assert_every_step_ran()
