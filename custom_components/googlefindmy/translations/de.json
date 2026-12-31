@@ -1198,7 +1198,7 @@
       "message": "Dieses Gerät ist im Moment nicht verfügbar: Google hat es seit einer Weile nicht mehr aufgeführt, oder die Geräteliste konnte nicht geladen werden. Es wurde kein Ton-Befehl gesendet. Sind auch andere Geräte betroffen, prüfe die Verbindung der Integration; ist es nur dieses, prüfe in Googles App „Find Hub“, ob das Gerät noch zu diesem Konto gehört."
     },
     "token_refresh_cooldown": {
-      "message": "Das Token wurde gerade erst erneuert. In {seconds} s kannst du es wieder erneuern."
+      "message": "Eine Erneuerung wurde gerade erst gestartet. In {seconds} s kannst du das Token wieder erneuern."
     },
     "token_refresh_failed": {
       "message": "Das Token konnte nicht erneuert werden. Der Log-Eintrag zu diesem Versuch nennt den Grund."
@@ -1207,7 +1207,7 @@
       "message": "Die Statistik konnte nicht zurückgesetzt werden. Das Log nennt den Grund."
     },
     "stats_reset_incomplete": {
-      "message": "Die Statistik wurde zurückgesetzt, aber ein Folgeschritt ist gescheitert. Nach einem Neustart können alte Werte zurückkommen, oder ein alter Reparaturhinweis bleibt stehen. Das Log nennt den Schritt; drücke den Knopf noch einmal."
+      "message": "Die Statistik wurde zurückgesetzt, aber ein Folgeschritt ist gescheitert. Nach einem Neustart können alte Werte zurückkommen, ein alter Reparaturhinweis kann stehen bleiben, oder die Anzeige ist nicht aktuell. Das Log nennt den Schritt; drücke den Knopf noch einmal."
     },
     "rebuild_registry_invalid_mode": {
       "message": "Unbekannter Modus {mode}. Möglich sind rebuild und migrate. Es wurde nichts geändert."

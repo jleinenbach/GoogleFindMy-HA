@@ -1198,7 +1198,7 @@
       "message": "Este dispositivo não está disponível no momento: o Google não o lista há algum tempo, ou não foi possível carregar a lista de dispositivos. Nenhum comando de som foi enviado. Se outros dispositivos também forem afetados, verifique a conexão da integração; caso contrário, verifique no app Localizador do Google se o dispositivo ainda pertence a esta conta."
     },
     "token_refresh_cooldown": {
-      "message": "O token acabou de ser renovado. Ele poderá ser renovado novamente em {seconds} s."
+      "message": "Uma renovação acabou de ser iniciada. O token poderá ser renovado novamente em {seconds} s."
     },
     "token_refresh_failed": {
       "message": "Não foi possível renovar o token. A entrada de log desta tentativa indica o motivo."
@@ -1207,7 +1207,7 @@
       "message": "Não foi possível redefinir as estatísticas. O log indica o motivo."
     },
     "stats_reset_incomplete": {
-      "message": "As estatísticas foram redefinidas, mas uma etapa seguinte falhou. Valores antigos podem voltar após uma reinicialização, ou um aviso de reparo antigo pode permanecer. O log indica a etapa; pressione o botão novamente."
+      "message": "As estatísticas foram redefinidas, mas uma etapa seguinte falhou. Valores antigos podem voltar após uma reinicialização, um aviso de reparo antigo pode permanecer ou a exibição pode estar desatualizada. O log indica a etapa; pressione o botão novamente."
     },
     "rebuild_registry_invalid_mode": {
       "message": "Modo desconhecido: {mode}. Use rebuild ou migrate. Nada foi alterado."

@@ -1675,7 +1675,10 @@ async def async_register_services(hass: HomeAssistant, ctx: dict[str, Any]) -> N
         failed.
         """
 
-        mode = str(call.data.get("mode") or "rebuild").lower()
+        # Only a missing mode means the default: an empty template result must not
+        # start the mode that removes registry entries.
+        raw_mode = call.data.get("mode")
+        mode = "rebuild" if raw_mode is None else str(raw_mode).lower()
         if mode not in {"rebuild", "migrate"}:
             raise _service_validation_error(
                 f"Unknown mode {mode}. Use rebuild or migrate. Nothing was changed.",
@@ -1748,14 +1751,14 @@ async def async_register_services(hass: HomeAssistant, ctx: dict[str, Any]) -> N
             """
             failed[entry_id] = None
             _LOGGER.error(
-                "rebuild_registry: %s failed for config entry %s (%s)",
+                "Registry maintenance: %s failed for config entry %s (%s)",
                 step,
                 entry_id,
                 "no success reported" if err is None else type(err).__name__,
             )
             if err is not None:
                 _LOGGER.debug(
-                    "rebuild_registry error detail for config entry %s: %s",
+                    "Registry maintenance error detail for config entry %s: %s",
                     entry_id,
                     describe_exception(err),
                 )
@@ -1780,6 +1783,10 @@ async def async_register_services(hass: HomeAssistant, ctx: dict[str, Any]) -> N
                         continue
                     try:
                         await step(hass, entry_map[entry_id])
+                    except UnknownEntry:
+                        # Removed since the targets were collected; the reload
+                        # below skips it for the same reason.
+                        break
                     except Exception as err:  # noqa: BLE001 - reported at the end
                         name = getattr(step, "__name__", "unnamed")
                         _note_failure(entry_id, f"migration step {name}", err)
@@ -1834,10 +1841,8 @@ async def async_register_services(hass: HomeAssistant, ctx: dict[str, Any]) -> N
             try:
                 if mode == "rebuild" and callable(purge_entry):
                     await _rebuild_entry(entry_id, purge_entry)
-                elif not await hass.config_entries.async_reload(
-                    entry_id
-                ) and not getattr(entry_map[entry_id], "disabled_by", None):
-                    # A disabled entry stays unloaded, which is no failure.
+                elif not await hass.config_entries.async_reload(entry_id):
+                    # A disabled entry that was unloaded answers True.
                     _note_failure(entry_id, "reloading")
             except UnknownEntry:
                 # Removed since the targets were collected: nothing left to do.

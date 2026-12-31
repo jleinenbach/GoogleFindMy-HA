@@ -1198,7 +1198,7 @@
       "message": "Este dispositivo não está disponível neste momento: a Google não o inclui na lista há algum tempo, ou não foi possível carregar a lista de dispositivos. Não foi enviado nenhum comando de som. Se outros dispositivos também forem afetados, verifique a ligação da integração; caso contrário, verifique na aplicação Localizador da Google se o dispositivo ainda pertence a esta conta."
     },
     "token_refresh_cooldown": {
-      "message": "O token foi renovado há instantes. Poderá ser renovado novamente dentro de {seconds} s."
+      "message": "Uma renovação foi iniciada há instantes. O token poderá ser renovado novamente dentro de {seconds} s."
     },
     "token_refresh_failed": {
       "message": "Não foi possível renovar o token. A entrada de registo desta tentativa indica o motivo."
@@ -1207,7 +1207,7 @@
       "message": "Não foi possível repor as estatísticas. O registo indica o motivo."
     },
     "stats_reset_incomplete": {
-      "message": "As estatísticas foram repostas, mas um passo seguinte falhou. Após um reinício podem voltar valores antigos, ou pode permanecer um aviso de reparação antigo. O registo indica o passo; prima o botão novamente."
+      "message": "As estatísticas foram repostas, mas um passo seguinte falhou. Após um reinício podem voltar valores antigos, pode permanecer um aviso de reparação antigo ou a apresentação pode estar desatualizada. O registo indica o passo; prima o botão novamente."
     },
     "rebuild_registry_invalid_mode": {
       "message": "Modo desconhecido: {mode}. Utilize rebuild ou migrate. Nada foi alterado."

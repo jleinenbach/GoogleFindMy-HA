@@ -1039,9 +1039,8 @@ class GoogleFindMyStatsResetButton(
             _LOGGER.warning("Stats reset: the coordinator has no usable statistics")
             raise self._reset_failed_error()
 
-        # The counters are zeroed. A later step that fails does not undo that and
-        # does not keep the remaining steps from running; the press reports it at
-        # the end.
+        # The counters are zeroed. A later step that fails does not undo that; the
+        # remaining steps still run, and the press reports the failure at the end.
         failures: list[Exception] = []
 
         def _note_failure(step: str, err: Exception) -> None:
@@ -1077,7 +1076,10 @@ class GoogleFindMyStatsResetButton(
                 else []
             )
 
-        self._update_last_pressed()
+        try:
+            self._update_last_pressed()
+        except Exception as err:
+            _note_failure("updating the button", err)
 
         expected_issue_key_size = 2
 
@@ -1684,7 +1686,11 @@ class GoogleFindMyTokenRefreshButtonBase(
         )
 
     async def _async_run_refresh(self, refresh: Callable[[], Awaitable[bool]]) -> None:
-        """Run ``refresh`` and raise unless it renewed the token."""
+        """Run ``refresh`` and raise unless it reports success.
+
+        For ADM success means a new token. For FCM it means that the new
+        registration has started; how that ends is only in the log.
+        """
 
         entry_id = self.entry_id or "default"
         try:
@@ -1716,7 +1722,7 @@ class GoogleFindMyTokenRefreshButtonBase(
             raise self._refresh_failed_error()
         self._update_last_pressed()
         _LOGGER.info(
-            "%s token regeneration completed successfully (entry: %s)",
+            "%s token regeneration completed or started (entry: %s)",
             self._token_type,
             entry_id,
         )

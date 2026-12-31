@@ -1198,7 +1198,7 @@
       "message": "This device is not available at the moment: Google has not listed it for a while, or its device list could not be loaded. No sound command was sent. If other devices are affected too, check the connection of the integration; otherwise check in Google's Find Hub app whether the device still belongs to this account."
     },
     "token_refresh_cooldown": {
-      "message": "The token was renewed only a moment ago. It can be renewed again in {seconds} s."
+      "message": "A renewal was started only a moment ago. The token can be renewed again in {seconds} s."
     },
     "token_refresh_failed": {
       "message": "The token could not be renewed. The log entry for this attempt names the reason."
@@ -1207,7 +1207,7 @@
       "message": "The statistics could not be reset. The log names the reason."
     },
     "stats_reset_incomplete": {
-      "message": "The statistics were reset, but a follow-up step failed. Old values may come back after a restart, or an old repair notice may remain. The log names the step; press the button again."
+      "message": "The statistics were reset, but a follow-up step failed. Old values may come back after a restart, an old repair notice may remain, or the display may be out of date. The log names the step; press the button again."
     },
     "rebuild_registry_invalid_mode": {
       "message": "Unknown mode {mode}. Use rebuild or migrate. Nothing was changed."

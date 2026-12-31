@@ -1444,13 +1444,12 @@ class LocateOperations(_MixinBase):
         # The conditions that keep a play from being sent have opposite
         # remedies, so the cause is told apart here. Permanent, hence FAILED:
         # the device reports no complete sound pair; waiting never makes it
-        # ring. Transient, hence
-        # SUPPRESSED: no device list answers for the sound actions right now
-        # (the next list ends that), or a push cooldown is running (it passes
-        # within ninety seconds). Reading all of them as SUPPRESSED would tell
-        # the owner of a non-ringing tracker to try again in a moment, forever;
-        # reading a missing list as a push cooldown would name a cause that
-        # does not exist.
+        # ring. Transient, hence SUPPRESSED: no device list answers for the
+        # sound actions right now (the next list ends that), or a push cooldown
+        # is running (it passes within ninety seconds). Reading all of them as
+        # SUPPRESSED would tell the owner of a non-ringing tracker to try again
+        # in a moment, forever; reading a missing list as a push cooldown would
+        # name a cause that does not exist.
         # getattr, like the timestamp store below: some tests build the
         # coordinator via __new__ and never run __init__, and a gate that
         # raises AttributeError before the api call would fail them for a

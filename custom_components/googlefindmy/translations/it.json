@@ -1198,7 +1198,7 @@
       "message": "Questo dispositivo al momento non è disponibile: Google non lo elenca da un po' di tempo, oppure non è stato possibile caricare l'elenco dei dispositivi. Non è stato inviato alcun comando sonoro. Se sono interessati anche altri dispositivi, controlla la connessione dell'integrazione; altrimenti controlla nell'app Find Hub di Google se il dispositivo appartiene ancora a questo account."
     },
     "token_refresh_cooldown": {
-      "message": "Il token è stato rinnovato poco fa. Potrà essere rinnovato di nuovo tra {seconds} s."
+      "message": "Un rinnovo è stato avviato poco fa. Il token potrà essere rinnovato di nuovo tra {seconds} s."
     },
     "token_refresh_failed": {
       "message": "Non è stato possibile rinnovare il token. La voce di log di questo tentativo ne indica il motivo."
@@ -1207,7 +1207,7 @@
       "message": "Non è stato possibile reimpostare le statistiche. Il log ne indica il motivo."
     },
     "stats_reset_incomplete": {
-      "message": "Le statistiche sono state reimpostate, ma un passaggio successivo non è riuscito. Dopo un riavvio possono tornare vecchi valori, oppure può restare un vecchio avviso di riparazione. Il log indica il passaggio; premi di nuovo il pulsante."
+      "message": "Le statistiche sono state reimpostate, ma un passaggio successivo non è riuscito. Dopo un riavvio possono tornare vecchi valori, può restare un vecchio avviso di riparazione oppure la visualizzazione può non essere aggiornata. Il log indica il passaggio; premi di nuovo il pulsante."
     },
     "rebuild_registry_invalid_mode": {
       "message": "Modalità sconosciuta: {mode}. Usa rebuild o migrate. Non è stato modificato nulla."

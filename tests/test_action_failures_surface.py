@@ -611,7 +611,7 @@ async def test_stats_reset_raises_when_nothing_was_zeroed(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("step", ["issue", "persist", "listeners"])
+@pytest.mark.parametrize("step", ["button", "issue", "persist", "listeners"])
 async def test_stats_reset_reports_a_failed_step(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, step: str
 ) -> None:
@@ -619,7 +619,9 @@ async def test_stats_reset_reports_a_failed_step(
 
     world = _StatsWorld(monkeypatch)
     boom = RuntimeError("broken for someone@example.com")
-    if step == "issue":
+    if step == "button":
+        world.button._update_last_pressed.side_effect = boom
+    elif step == "issue":
         world.delete_issue.side_effect = [boom, None]
     elif step == "persist":
         world.persist.side_effect = boom
@@ -746,13 +748,32 @@ class _RebuildWorld:
 
 
 @pytest.mark.asyncio
-async def test_rebuild_rejects_an_unknown_mode(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A typing error must not start the mode that removes entities."""
+@pytest.mark.parametrize(
+    ("mode", "shown"), [("rebuidl", "rebuidl"), ("", ""), (False, "false")]
+)
+async def test_rebuild_rejects_an_unknown_mode(
+    monkeypatch: pytest.MonkeyPatch, mode: Any, shown: str
+) -> None:
+    """A typing error or an empty value must not start the removing mode."""
 
-    error = await _RebuildWorld(monkeypatch).rejected(mode="rebuidl")
+    error = await _RebuildWorld(monkeypatch).rejected(mode=mode)
 
     assert error.translation_key == "rebuild_registry_invalid_mode"
-    assert error.translation_placeholders == {"mode": "rebuidl"}
+    assert error.translation_placeholders == {"mode": shown}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("data", [{}, {"mode": None}])
+async def test_rebuild_without_a_mode_uses_the_default(
+    monkeypatch: pytest.MonkeyPatch, data: dict[str, Any]
+) -> None:
+    """A missing mode is the documented default, not wrong input."""
+
+    world = _RebuildWorld(monkeypatch)
+
+    await world.call(entry_id="first", **data)
+
+    world.purge.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -806,22 +827,22 @@ async def test_rebuild_success_is_quiet(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("case", ["rebuild", "migrate", "disabled"])
+@pytest.mark.parametrize(
+    ("mode", "disabled"), [("rebuild", ()), ("migrate", ()), ("migrate", ("first",))]
+)
 async def test_rebuild_reports_an_entry_that_did_not_load(
-    monkeypatch: pytest.MonkeyPatch, case: str
+    monkeypatch: pytest.MonkeyPatch, mode: str, disabled: tuple[str, ...]
 ) -> None:
-    """``False`` from Home Assistant is a failure, except for a disabled entry."""
+    """``False`` from Home Assistant is a failure.
 
-    disabled = ("first",) if case == "disabled" else ()
+    For a disabled entry it means that the entry could not be unloaded.
+    """
+
     world = _RebuildWorld(monkeypatch, disabled=disabled)
     world.setup.return_value = False
     world.reload.return_value = False
 
-    if case == "disabled":
-        await world.call(mode="migrate", entry_id="first")
-        world.reload.assert_awaited_once_with("first")
-        return
-    error = await world.failed(mode=case, entry_id="first")
+    error = await world.failed(mode=mode, entry_id="first")
 
     assert error.translation_placeholders == {"entry_ids": "first"}
 
@@ -892,6 +913,25 @@ async def test_rebuild_skips_an_entry_that_vanished_before_its_turn(
     await world.call(mode=mode, entry_id=["first", "second"])
 
     assert [call.args for call in first_step.await_args_list] == [
+        ("first",),
+        ("second",),
+    ]
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+@pytest.mark.asyncio
+async def test_migrate_skips_an_entry_that_vanished_during_its_migration(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """An entry removed while its migration ran is no failure either."""
+
+    world = _RebuildWorld(monkeypatch)
+    world.migrate.side_effect = [services.UnknownEntry("first"), None]
+    world.reload.side_effect = [services.UnknownEntry("first"), True]
+
+    await world.call(mode="migrate", entry_id=["first", "second"])
+
+    assert [call.args for call in world.reload.await_args_list] == [
         ("first",),
         ("second",),
     ]
