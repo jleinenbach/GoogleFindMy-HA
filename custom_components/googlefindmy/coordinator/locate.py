@@ -1992,14 +1992,21 @@ class LocateOperations(_MixinBase):
         is the turn of the stop: before the answer to a play in flight the
         answer would be "no", and the stop would skip the ring-start hold.
         """
+        my_turn = False
         try:
             async with self._sound_order_for_stop(device_id):
+                my_turn = True
                 return await self._async_send_tracker_stop(
                     device_id, self._stop_would_be_correlated(device_id)
                 )
         except asyncio.CancelledError:
             if not self._closed_by_us():
                 raise
+            if my_turn:
+                # The hold and the send report their own cancellation, so this one
+                # came after the send, in the refresh that follows a refused
+                # sign-in.
+                return StopSoundOutcome.FAILED
             # Unload or HA stop while waiting for the turn: nothing was sent.
             _LOGGER.debug(
                 "Stop Sound for %s not sent: the integration is unloading",

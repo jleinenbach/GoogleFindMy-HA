@@ -22,6 +22,7 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from homeassistant.exceptions import ConfigEntryAuthFailed
 
 from custom_components.googlefindmy.const import (
     NOVA_REQUEST_TOTAL_TIMEOUT_S,
@@ -432,3 +433,33 @@ async def test_unload_settles_a_replaced_stop_on_the_wire(
             "suppressed",
         ]
         assert wire.sent == ["play1", "stop1"]
+
+
+@pytest.mark.asyncio
+async def test_unload_after_the_send_is_not_reported_as_unsent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stop that was refused and still refreshes has left, so it is a failure."""
+    async with asyncio.timeout(_LIMIT_S):
+        h, wire = _wired(monkeypatch)
+        refreshing = asyncio.Event()
+
+        async def _refused(device_id: str, _uuid: str | None) -> SoundDispatchOutcome:
+            wire.sent.append("stop1")
+            raise ConfigEntryAuthFailed("sign-in expired")
+
+        async def _endless_refresh() -> None:
+            refreshing.set()
+            await asyncio.Event().wait()
+
+        monkeypatch.setattr(wire, "async_stop_sound", _refused)
+        monkeypatch.setattr(
+            h.coordinator, "async_request_refresh", _endless_refresh, raising=False
+        )
+        stop = asyncio.create_task(h.coordinator.async_stop_sound(_DEV))
+        await refreshing.wait()
+
+        await h.coordinator._async_on_hass_stop(MagicMock())
+        assert await stop is StopSoundOutcome.FAILED
+        assert wire.sent == ["stop1"]
+        assert not h.coordinator._sound_order_lock(_DEV).locked()

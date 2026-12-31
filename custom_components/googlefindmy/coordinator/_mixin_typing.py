@@ -106,7 +106,7 @@ class _MixinBase:
     _sound_request_uuids: dict[str, str]
     # Created lazily by LocateOperations (_ring_sessions(), _tracker_stops(),
     # _running_stops(), _sound_order_lock(), _pending_plays_of()), because tests
-    # build the coordinator via ``__new__`` (EE-24); declared here so the union
+    # build the coordinator via ``__new__``; declared here so the union
     # stays complete.
     _ring_sessions_store: RingSessions
     _pending_tracker_stops: dict[str, asyncio.Task[StopSoundOutcome]]
