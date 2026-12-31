@@ -1,0 +1,279 @@
+# tests/test_action_failures_surface.py
+"""A button press or an action that fails ends with an error the user sees.
+
+Home Assistant shows an exception raised by ``async_press`` or by a service
+handler to the person who triggered it. A log line reaches nobody who does not
+look for it. ``ServiceValidationError`` is reserved for wrong input (a REST call
+answers 400); a valid call that failed or was held back raises
+``HomeAssistantError`` (500). Each test pins the raised class and the translation
+key, not only that something was raised.
+"""
+
+from __future__ import annotations
+
+import importlib
+from types import ModuleType, SimpleNamespace
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from custom_components.googlefindmy import services
+from custom_components.googlefindmy.const import PlaySoundOutcome, StopSoundOutcome
+from custom_components.googlefindmy.services import (
+    HomeAssistantError,
+    ServiceValidationError,
+)
+from tests.helpers.service_doubles import FakeServiceCall, FakeServiceRegistry
+
+PACKAGE = "custom_components.googlefindmy"
+DEVICE_ID = "device-1"
+SOUND_BUTTONS = {
+    "play": "GoogleFindMyPlaySoundButton",
+    "stop": "GoogleFindMyStopSoundButton",
+}
+
+
+def _button_module() -> ModuleType:
+    return importlib.import_module(f"{PACKAGE}.button")
+
+
+# --- Sound buttons -----------------------------------------------------------
+
+
+def _sound_button(
+    kind: str,
+    *,
+    present: bool = True,
+    capable: bool = True,
+    error: Exception | None = None,
+) -> Any:
+    """Return a pressable sound button in front of a recording service registry."""
+
+    base = getattr(_button_module(), SOUND_BUTTONS[kind])
+
+    # Subclass rather than patch: mutating the production class would leak into
+    # every later test in the session. ``available`` stays the production one.
+    class _Pressable(base):  # type: ignore[misc, valid-type]
+        device_id = DEVICE_ID
+
+        def device_label(self) -> str:
+            return "Device 1"
+
+    button = _Pressable.__new__(_Pressable)
+    button._subentry_key = "tracker"
+    button._context = None
+    button._update_last_pressed = MagicMock()
+    button.coordinator = SimpleNamespace(
+        is_device_visible_in_subentry=lambda _key, _device_id: True,
+        is_device_present=lambda _device_id: present,
+        can_play_sound=lambda _device_id: capable,
+        can_stop_sound=lambda _device_id: capable,
+    )
+    button.hass = SimpleNamespace(
+        services=SimpleNamespace(async_call=AsyncMock(side_effect=error))
+    )
+    return button
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["play", "stop"])
+async def test_sound_button_passes_a_service_error_on(kind: str) -> None:
+    """The translated error of the service reaches the person pressing."""
+
+    error = HomeAssistantError("translated user message")
+    button = _sound_button(kind, error=error)
+
+    with pytest.raises(HomeAssistantError) as excinfo:
+        await button.async_press()
+
+    assert excinfo.value is error
+    button._update_last_pressed.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["play", "stop"])
+async def test_sound_button_passes_an_unexpected_error_on(kind: str) -> None:
+    """An error nobody planned for is not turned into a log line either."""
+
+    error = RuntimeError("boom")
+    button = _sound_button(kind, error=error)
+
+    with pytest.raises(RuntimeError) as excinfo:
+        await button.async_press()
+
+    assert excinfo.value is error
+    button._update_last_pressed.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["play", "stop"])
+async def test_sound_press_on_an_absent_tracker_raises(kind: str) -> None:
+    """A tracker that went absent while the press waited is named as the reason."""
+
+    button = _sound_button(kind, present=False)
+
+    with pytest.raises(HomeAssistantError) as excinfo:
+        await button.async_press()
+
+    assert not isinstance(excinfo.value, ServiceValidationError)
+    assert excinfo.value.translation_key == "sound_device_absent"
+    button.hass.services.async_call.assert_not_awaited()
+    button._update_last_pressed.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["play", "stop"])
+async def test_sound_press_leaves_the_capability_to_the_service(kind: str) -> None:
+    """The button does not repeat the check of the send path.
+
+    The service answers a tracker that cannot ring with its own message; a
+    second check here could only end the press without one.
+    """
+
+    button = _sound_button(kind, capable=False)
+    assert button.available is False
+
+    await button.async_press()
+
+    button.hass.services.async_call.assert_awaited_once()
+    button._update_last_pressed.assert_called_once_with()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["play", "stop"])
+async def test_sound_press_survives_a_broken_presence_check(kind: str) -> None:
+    """A presence check that cannot answer does not block the press."""
+
+    button = _sound_button(kind)
+    button.coordinator.is_device_present = None
+
+    assert button.available is True
+    await button.async_press()
+
+    button.hass.services.async_call.assert_awaited_once()
+
+
+# --- Sound actions -----------------------------------------------------------
+
+
+def _sound_handler(
+    monkeypatch: pytest.MonkeyPatch, kind: str, result: Any
+) -> tuple[Any, AsyncMock]:
+    """Return the registered sound handler and the coordinator call behind it."""
+
+    call = (
+        AsyncMock(side_effect=result)
+        if isinstance(result, Exception)
+        else AsyncMock(return_value=result)
+    )
+    coordinator = SimpleNamespace(
+        async_play_sound=call,
+        async_stop_sound=call,
+        get_device_display_name=MagicMock(return_value="Tag"),
+    )
+    entry = SimpleNamespace(
+        entry_id="e1",
+        title="Account",
+        runtime_data=SimpleNamespace(coordinator=coordinator),
+    )
+    registry = FakeServiceRegistry()
+    hass = SimpleNamespace(
+        services=registry,
+        config_entries=SimpleNamespace(async_entries=lambda _domain: [entry]),
+        data={},
+    )
+    monkeypatch.setattr(
+        services.dr,
+        "async_get",
+        lambda _hass: SimpleNamespace(async_get=lambda _device_id: None),
+    )
+    ctx = {
+        "domain": services.DOMAIN,
+        "resolve_canonical": MagicMock(return_value=("CANON", "Friendly Name")),
+        "is_active_entry": MagicMock(return_value=True),
+        "primary_active_entry": MagicMock(return_value=None),
+    }
+    # Registration performs only synchronous work, so one step completes it.
+    with pytest.raises(StopIteration):
+        services.async_register_services(hass, ctx).send(None)
+    name = (
+        services.SERVICE_PLAY_SOUND if kind == "play" else services.SERVICE_STOP_SOUND
+    )
+    return registry.handlers[(services.DOMAIN, name)], call
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kind", "result", "translation_key"),
+    [
+        ("play", PlaySoundOutcome.SUPPRESSED, "play_sound_suppressed"),
+        ("play", PlaySoundOutcome.FAILED, "play_sound_rejected"),
+        ("play", True, "play_sound_rejected"),
+        ("play", RuntimeError("boom"), "play_sound_failed"),
+        ("stop", StopSoundOutcome.SUPPRESSED, "stop_sound_suppressed"),
+        ("stop", StopSoundOutcome.FAILED, "stop_sound_rejected"),
+        ("stop", True, "stop_sound_unknown_outcome"),
+        ("stop", RuntimeError("boom"), "stop_sound_failed"),
+    ],
+)
+async def test_sound_runtime_failures_are_not_validation_errors(
+    monkeypatch: pytest.MonkeyPatch, kind: str, result: Any, translation_key: str
+) -> None:
+    """The input was fine, so Home Assistant must not call it invalid."""
+
+    handler, _call = _sound_handler(monkeypatch, kind, result)
+
+    with pytest.raises(HomeAssistantError) as excinfo:
+        await handler(FakeServiceCall({"device_id": "dev1"}))
+
+    assert not isinstance(excinfo.value, ServiceValidationError)
+    assert excinfo.value.translation_key == translation_key
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kind", "result"),
+    [
+        ("play", PlaySoundOutcome.SUPPRESSED),
+        ("stop", StopSoundOutcome.SUPPRESSED),
+    ],
+)
+async def test_sound_failure_is_wrapped_once(
+    monkeypatch: pytest.MonkeyPatch, kind: str, result: Any
+) -> None:
+    """The broad handler does not wrap the specific error in the general one."""
+
+    handler, _call = _sound_handler(monkeypatch, kind, result)
+
+    with pytest.raises(HomeAssistantError) as excinfo:
+        await handler(FakeServiceCall({"device_id": "dev1"}))
+
+    assert excinfo.value.translation_key == f"{kind}_sound_suppressed"
+    assert excinfo.value.__cause__ is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kind", "data", "translation_key"),
+    [
+        ("play", {"device_id": ""}, "device_not_found"),
+        ("stop", {"device_id": ""}, "device_not_found"),
+        ("stop", {"device_id": "dev1", "request_uuid": 7}, "stop_sound_invalid_uuid"),
+    ],
+)
+async def test_sound_input_errors_stay_validation_errors(
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+    data: dict[str, Any],
+    translation_key: str,
+) -> None:
+    """Wrong input keeps the class Home Assistant reserves for it."""
+
+    handler, call = _sound_handler(monkeypatch, kind, None)
+
+    with pytest.raises(ServiceValidationError) as excinfo:
+        await handler(FakeServiceCall(data))
+
+    assert excinfo.value.translation_key == translation_key
+    call.assert_not_awaited()

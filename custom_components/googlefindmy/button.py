@@ -31,7 +31,6 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import (
     HomeAssistantError,
-    ServiceValidationError,
     Unauthorized,
     UnknownUser,
 )
@@ -1251,6 +1250,37 @@ class GoogleFindMyButtonEntity(
             return device_id
         return self.device_id
 
+    def _is_present(self) -> bool:
+        """Return True while the tracker is part of the latest Google list.
+
+        A check that cannot answer counts as present: the service then decides
+        and names its own reason.
+        """
+        try:
+            if not self.coordinator_has_device():
+                return False
+            if hasattr(self.coordinator, "is_device_present"):
+                return bool(self.coordinator.is_device_present(self.device_id))
+        except (AttributeError, TypeError) as err:
+            _LOGGER.debug(
+                "%s presence check raised %s; defaulting to True",
+                self.log_prefix,
+                err,
+            )
+        return True
+
+    def _raise_if_absent(self) -> None:
+        """Raise the translated error for a sound press on an absent tracker.
+
+        Home Assistant drops a press on an unavailable button, but the tracker
+        can go absent while the press waits for its turn (PARALLEL_UPDATES).
+        """
+        if not self._is_present():
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="sound_device_absent",
+            )
+
     def _update_last_pressed(self) -> None:
         """Record the current timestamp and push state to Home Assistant."""
 
@@ -1307,14 +1337,9 @@ class GoogleFindMyPlaySoundButton(GoogleFindMyButtonEntity):
         """
         dev_id = self.device_id
         device_label = self.device_label()
+        if not self._is_present():
+            return False
         try:
-            # Presence gate
-            if not self.coordinator_has_device():
-                return False
-            if hasattr(
-                self.coordinator, "is_device_present"
-            ) and not self.coordinator.is_device_present(dev_id):
-                return False
             # Capability / push readiness gate
             return bool(self.coordinator.can_play_sound(dev_id))
         except (AttributeError, TypeError) as err:
@@ -1331,37 +1356,19 @@ class GoogleFindMyPlaySoundButton(GoogleFindMyButtonEntity):
         device_id = self.device_id
         device_name = self.device_label()
 
-        if not self.available:
-            _LOGGER.warning(
-                "Play Sound not available for %s (%s) — push not ready, device not capable, or absent",
-                device_name,
-                device_id,
-            )
-            return
-
+        self._raise_if_absent()
         _LOGGER.debug("Play Sound: attempting on %s (%s)", device_name, device_id)
-        try:
-            await self.hass.services.async_call(
-                DOMAIN,
-                SERVICE_PLAY_SOUND,
-                {"device_id": self._service_target_id()},
-                blocking=True,
-                context=self._context,
-            )
-            self._update_last_pressed()
-            _LOGGER.info(
-                "Successfully submitted Play Sound request for %s", device_name
-            )
-        except (ServiceValidationError, Unauthorized):
-            # The service layer raises this to *tell the user something*, with a
-            # translated message. Swallowing it into a log line is how a
-            # deliberately written explanation never reaches the person pressing
-            # the button. Let HA surface it; it is not an unexpected crash. A
-            # permission rejection is an answer to the person pressing, not a
-            # crash either.
-            raise
-        except Exception as err:  # Avoid crashing the update loop
-            _LOGGER.error("Error playing sound on %s: %s", device_name, err)
+        # No error is caught here: Home Assistant shows it to the person pressing,
+        # a log line reaches nobody. The service words the reason.
+        await self.hass.services.async_call(
+            DOMAIN,
+            SERVICE_PLAY_SOUND,
+            {"device_id": self._service_target_id()},
+            blocking=True,
+            context=self._context,
+        )
+        self._update_last_pressed()
+        _LOGGER.info("Successfully submitted Play Sound request for %s", device_name)
 
 
 # ----------------------------- Stop Sound -----------------------------------
@@ -1411,13 +1418,9 @@ class GoogleFindMyStopSoundButton(GoogleFindMyButtonEntity):
         """
         dev_id = self.device_id
         device_label = self.device_label()
+        if not self._is_present():
+            return False
         try:
-            if not self.coordinator_has_device():
-                return False
-            if hasattr(
-                self.coordinator, "is_device_present"
-            ) and not self.coordinator.is_device_present(dev_id):
-                return False
             can_stop = getattr(self.coordinator, "can_stop_sound", None)
             if callable(can_stop):
                 return bool(can_stop(dev_id))
@@ -1437,37 +1440,19 @@ class GoogleFindMyStopSoundButton(GoogleFindMyButtonEntity):
         device_id = self.device_id
         device_name = self.device_label()
 
-        if not self.available:
-            _LOGGER.warning(
-                "Stop Sound not available for %s (%s) — device absent or not eligible",
-                device_name,
-                device_id,
-            )
-            return
-
+        self._raise_if_absent()
         _LOGGER.debug("Stop Sound: attempting on %s (%s)", device_name, device_id)
-        try:
-            await self.hass.services.async_call(
-                DOMAIN,
-                SERVICE_STOP_SOUND,
-                {"device_id": self._service_target_id()},
-                blocking=True,
-                context=self._context,
-            )
-            self._update_last_pressed()
-            _LOGGER.info(
-                "Successfully submitted Stop Sound request for %s", device_name
-            )
-        except (ServiceValidationError, Unauthorized):
-            # This button is the primary path for BSkando#195: it is where a
-            # user learns that a stop was not sent, was rejected, or ended with
-            # an unexpected internal result. That message exists in ten
-            # languages; a log line reaches none of them. Let HA show it. A
-            # permission rejection is an answer to the person pressing, not a
-            # crash either.
-            raise
-        except Exception as err:
-            _LOGGER.error("Error stopping sound on %s: %s", device_name, err)
+        # No error is caught here: Home Assistant shows it to the person pressing,
+        # a log line reaches nobody. The service words the reason.
+        await self.hass.services.async_call(
+            DOMAIN,
+            SERVICE_STOP_SOUND,
+            {"device_id": self._service_target_id()},
+            blocking=True,
+            context=self._context,
+        )
+        self._update_last_pressed()
+        _LOGGER.info("Successfully submitted Stop Sound request for %s", device_name)
 
 
 # ----------------------------- Locate now -----------------------------------

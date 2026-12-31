@@ -178,10 +178,11 @@ async def test_sound_buttons_surface_service_validation_errors() -> None:
     """
 
     button_module = importlib.import_module("custom_components.googlefindmy.button")
+    services_module = importlib.import_module("custom_components.googlefindmy.services")
 
     class _RaisingServices:
         async def async_call(self, *args: Any, **kwargs: Any) -> None:
-            raise button_module.ServiceValidationError("translated user message")
+            raise services_module.ServiceValidationError("translated user message")
 
     for cls_name in ("GoogleFindMyStopSoundButton", "GoogleFindMyPlaySoundButton"):
         base = getattr(button_module, cls_name)
@@ -195,13 +196,16 @@ async def test_sound_buttons_surface_service_validation_errors() -> None:
             def device_label(self) -> str:
                 return "Device 1"
 
+            def _is_present(self) -> bool:
+                return True
+
             def _update_last_pressed(self) -> None:
                 return None
 
         button = _Pressable.__new__(_Pressable)
         button.hass = SimpleNamespace(services=_RaisingServices())  # type: ignore[attr-defined]
 
-        with pytest.raises(button_module.ServiceValidationError):
+        with pytest.raises(services_module.ServiceValidationError):
             await button.async_press()
 
 
@@ -217,6 +221,9 @@ def _pressable(base: type) -> type:
 
         def device_label(self) -> str:
             return "Device 1"
+
+        def _is_present(self) -> bool:
+            return True
 
         def _update_last_pressed(self) -> None:
             return None

@@ -304,10 +304,11 @@ class TestResolverDispatch:
             lambda _h: SimpleNamespace(async_get=lambda _d: None),
         )
         handlers = _register(hass, full_ctx)
-        with pytest.raises(ServiceValidationError) as excinfo:
+        with pytest.raises(HomeAssistantError) as excinfo:
             await handlers[services.SERVICE_PLAY_SOUND](
                 _FakeCall({"device_id": "dev1"})
             )
+        assert not isinstance(excinfo.value, ServiceValidationError)
         assert excinfo.value.translation_key == "play_sound_suppressed"
 
     @pytest.mark.asyncio
@@ -331,10 +332,11 @@ class TestResolverDispatch:
             lambda _h: SimpleNamespace(async_get=lambda _d: None),
         )
         handlers = _register(hass, full_ctx)
-        with pytest.raises(ServiceValidationError) as excinfo:
+        with pytest.raises(HomeAssistantError) as excinfo:
             await handlers[services.SERVICE_PLAY_SOUND](
                 _FakeCall({"device_id": "dev1"})
             )
+        assert not isinstance(excinfo.value, ServiceValidationError)
         assert excinfo.value.translation_key == "play_sound_rejected"
 
     @pytest.mark.asyncio
@@ -379,10 +381,11 @@ class TestResolverDispatch:
             lambda _h: SimpleNamespace(async_get=lambda _d: None),
         )
         handlers = _register(hass, full_ctx)
-        with caplog.at_level("ERROR"), pytest.raises(ServiceValidationError) as excinfo:
+        with caplog.at_level("ERROR"), pytest.raises(HomeAssistantError) as excinfo:
             await handlers[services.SERVICE_PLAY_SOUND](
                 _FakeCall({"device_id": "dev1"})
             )
+        assert not isinstance(excinfo.value, ServiceValidationError)
         assert excinfo.value.translation_key == "play_sound_rejected"
         assert "not a PlaySoundOutcome" in caplog.text
         # AGENTS.md section 5: no device ids in logs. Pinned rather than trusted,
@@ -394,8 +397,8 @@ class TestResolverDispatch:
         [
             ("SERVICE_LOCATE_DEVICE", "async_locate_device", "locate_failed", False),
             ("SERVICE_LOCATE_EXTERNAL", "async_locate_device", "locate_failed", False),
-            ("SERVICE_PLAY_SOUND", "async_play_sound", "play_sound_failed", True),
-            ("SERVICE_STOP_SOUND", "async_stop_sound", "stop_sound_failed", True),
+            ("SERVICE_PLAY_SOUND", "async_play_sound", "play_sound_failed", False),
+            ("SERVICE_STOP_SOUND", "async_stop_sound", "stop_sound_failed", False),
         ],
     )
     @pytest.mark.asyncio
@@ -582,10 +585,11 @@ class TestResolverDispatch:
             lambda _h: SimpleNamespace(async_get=lambda _d: None),
         )
         handlers = _register(hass, full_ctx)
-        with pytest.raises(ServiceValidationError) as excinfo:
+        with pytest.raises(HomeAssistantError) as excinfo:
             await handlers[services.SERVICE_STOP_SOUND](
                 _FakeCall({"device_id": "dev1"})
             )
+        assert not isinstance(excinfo.value, ServiceValidationError)
         assert excinfo.value.translation_key == "stop_sound_suppressed"
 
     @pytest.mark.asyncio
@@ -626,10 +630,11 @@ class TestResolverDispatch:
         )
         handlers = _register(hass, full_ctx)
         caplog.set_level(logging.DEBUG, logger=services._LOGGER.name)
-        with pytest.raises(ServiceValidationError) as excinfo:
+        with pytest.raises(HomeAssistantError) as excinfo:
             await handlers[services.SERVICE_STOP_SOUND](
                 _FakeCall({"device_id": "dev1"})
             )
+        assert not isinstance(excinfo.value, ServiceValidationError)
         assert excinfo.value.translation_key == "stop_sound_unknown_outcome"
         assert excinfo.value.translation_placeholders == {"device_id": "dev1"}
         # The English fallback equals en.json, and names no outcome.
@@ -668,10 +673,11 @@ class TestResolverDispatch:
             lambda _h: SimpleNamespace(async_get=lambda _d: None),
         )
         handlers = _register(hass, full_ctx)
-        with pytest.raises(ServiceValidationError) as excinfo:
+        with pytest.raises(HomeAssistantError) as excinfo:
             await handlers[services.SERVICE_STOP_SOUND](
                 _FakeCall({"device_id": "dev1"})
             )
+        assert not isinstance(excinfo.value, ServiceValidationError)
         assert excinfo.value.translation_key == "stop_sound_rejected"
 
 
@@ -783,9 +789,13 @@ class TestSoundTranslationPlaceholders:
         )
         handlers = _register(hass, full_ctx)
 
-        with pytest.raises(ServiceValidationError) as excinfo:
+        with pytest.raises(HomeAssistantError) as excinfo:
             await handlers[services.SERVICE_STOP_SOUND](_FakeCall(call_data))
 
+        # Only the malformed UUID is wrong input; the others failed at run time.
+        assert isinstance(excinfo.value, ServiceValidationError) is (
+            translation_key == "stop_sound_invalid_uuid"
+        )
         assert excinfo.value.translation_key == translation_key
         supplied = set(excinfo.value.translation_placeholders or {})
         required = self._template_placeholders(translation_key)
@@ -838,11 +848,12 @@ class TestSoundTranslationPlaceholders:
         )
         handlers = _register(hass, full_ctx)
 
-        with pytest.raises(ServiceValidationError) as excinfo:
+        with pytest.raises(HomeAssistantError) as excinfo:
             await handlers[services.SERVICE_PLAY_SOUND](
                 _FakeCall({"device_id": "dev1"})
             )
 
+        assert not isinstance(excinfo.value, ServiceValidationError)
         assert excinfo.value.translation_key == translation_key
         supplied = set(excinfo.value.translation_placeholders or {})
         required = self._template_placeholders(translation_key)

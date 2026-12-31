@@ -196,6 +196,26 @@ def _locate_failed_error(device_id: str, err: Exception) -> HomeAssistantError:
     )
 
 
+def _action_failed_error(
+    message: str,
+    *,
+    translation_key: str,
+    translation_placeholders: Mapping[str, str],
+) -> HomeAssistantError:
+    """Return the error for a valid action call that failed or was held back.
+
+    Not ``ServiceValidationError``: Home Assistant reserves that class for wrong
+    input, shows it as a validation error and answers a REST call with 400.
+    """
+
+    return HomeAssistantError(
+        message,
+        translation_domain=DOMAIN,
+        translation_key=translation_key,
+        translation_placeholders=dict(translation_placeholders),
+    )
+
+
 def _locate_error(
     device_id: str, err: LocationRequestNotAcceptedError | LocateFailedError
 ) -> HomeAssistantError:
@@ -1394,7 +1414,7 @@ async def async_register_services(hass: HomeAssistant, ctx: dict[str, Any]) -> N
             outcome = await runtime.coordinator.async_play_sound(canonical_id)
             placeholders = {"device_id": str(raw_device_id)}
             if outcome is PlaySoundOutcome.SUPPRESSED:
-                raise _service_validation_error(
+                raise _action_failed_error(
                     "Play sound suppressed for device '{device_id}'".format(
                         **placeholders
                     ),
@@ -1428,19 +1448,19 @@ async def async_register_services(hass: HomeAssistant, ctx: dict[str, Any]) -> N
                         "PlaySoundOutcome; reporting it as a failure",
                         outcome,
                     )
-                raise _service_validation_error(
+                raise _action_failed_error(
                     "Play sound for '{device_id}' was rejected".format(**placeholders),
                     translation_key="play_sound_rejected",
                     translation_placeholders=placeholders,
                 )
-        except ServiceValidationError:
+        except HomeAssistantError:
             raise
         except Exception as err:
             placeholders = {
                 "device_id": str(raw_device_id),
                 "error": str(err),
             }
-            raise _service_validation_error(
+            raise _action_failed_error(
                 "Failed to play sound on device '{device_id}': {error}".format(
                     **placeholders
                 ),
@@ -1489,7 +1509,7 @@ async def async_register_services(hass: HomeAssistant, ctx: dict[str, Any]) -> N
             )
             placeholders = {"device_id": str(raw_device_id)}
             if outcome is StopSoundOutcome.SUPPRESSED:
-                raise _service_validation_error(
+                raise _action_failed_error(
                     "Stop sound suppressed for device '{device_id}'".format(
                         **placeholders
                     ),
@@ -1506,7 +1526,7 @@ async def async_register_services(hass: HomeAssistant, ctx: dict[str, Any]) -> N
                 # StopSoundOutcome.FAILED for the full rule. So this branch
                 # gets its own message and points at the log, which does carry
                 # the specific cause.
-                raise _service_validation_error(
+                raise _action_failed_error(
                     "Stop sound for '{device_id}' was rejected".format(**placeholders),
                     translation_key="stop_sound_rejected",
                     translation_placeholders=placeholders,
@@ -1524,7 +1544,7 @@ async def async_register_services(hass: HomeAssistant, ctx: dict[str, Any]) -> N
                     canonical_id,
                     outcome,
                 )
-                raise _service_validation_error(
+                raise _action_failed_error(
                     "Stop Sound for {device_id} ended with an unexpected internal "
                     "result. Check the Home Assistant log for details.".format(
                         **placeholders
@@ -1532,14 +1552,14 @@ async def async_register_services(hass: HomeAssistant, ctx: dict[str, Any]) -> N
                     translation_key="stop_sound_unknown_outcome",
                     translation_placeholders=placeholders,
                 )
-        except ServiceValidationError:
+        except HomeAssistantError:
             raise
         except Exception as err:
             placeholders = {
                 "device_id": str(raw_device_id),
                 "error": str(err),
             }
-            raise _service_validation_error(
+            raise _action_failed_error(
                 "Failed to stop sound on device '{device_id}': {error}".format(
                     **placeholders
                 ),
