@@ -186,6 +186,12 @@ STOP_SOUND_RING_START_WAIT_MAX_S: Final = 12.0
 # running ring went through. Measurement plus convention, not a protocol value.
 STOP_SOUND_DELAY_AFTER_RING_START_S: Final = 1.5
 
+# Longest wait, in seconds, of a stop for an earlier play of the same device
+# that has not been answered yet. It is the length of one request to Google
+# (``NOVA_REQUEST_TOTAL_TIMEOUT_S``): a play that needs longer is only retrying,
+# which can take minutes. The play is then withdrawn and the stop is sent.
+STOP_SOUND_ORDER_WAIT_MAX_S: Final = 30.0
+
 
 class StopSoundOutcome(StrEnum):
     """Outcome of a Stop Sound attempt.

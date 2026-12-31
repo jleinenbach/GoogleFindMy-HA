@@ -41,7 +41,7 @@ if TYPE_CHECKING:
 
     from .._reauth_reason import ReauthReason, ReauthReasonCode
     from ..api import GoogleFindMyAPI
-    from ..const import StopSoundOutcome
+    from ..const import PlaySoundOutcome, StopSoundOutcome
     from .helpers.locate_clock import LocateCounts
     from .helpers.poll_schedule import RequestSkipped
     from .ring_sessions import RingSessions
@@ -104,11 +104,15 @@ class _MixinBase:
     _locate_request_counts: LocateCounts
     _device_action_locks: dict[str, asyncio.Lock]
     _sound_request_uuids: dict[str, str]
-    # Created lazily by LocateOperations._ring_sessions() and
-    # LocateOperations._tracker_stops(), because tests build the coordinator
-    # via ``__new__`` (EE-24); declared here so the union stays complete.
+    # Created lazily by LocateOperations (_ring_sessions(), _tracker_stops(),
+    # _running_stops(), _sound_order_lock(), _pending_plays_of()), because tests
+    # build the coordinator via ``__new__`` (EE-24); declared here so the union
+    # stays complete.
     _ring_sessions_store: RingSessions
     _pending_tracker_stops: dict[str, asyncio.Task[StopSoundOutcome]]
+    _running_tracker_stops: set[asyncio.Task[StopSoundOutcome]]
+    _sound_order_locks: dict[str, asyncio.Lock]
+    _pending_plays: dict[str, set[asyncio.Task[PlaySoundOutcome]]]
     _device_poll_cooldown_until: dict[str, float]
     _poll_anchor_mono: dict[str, float]
     _poll_last_sent_mono: dict[str, float]

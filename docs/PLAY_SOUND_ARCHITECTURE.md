@@ -490,7 +490,9 @@ event with the measured latency.
   after acceptance, or confirmed and still within the short wait after push 3). A stop the
   readiness gate declines is declined at once rather than after the wait.
 - **Concurrency and unload.** Two stops of one device share one task and put
-  one stop on the wire; every caller waits on it through `asyncio.shield`.
+  one stop on the wire, unless a play was given between them
+  (IRR-CA-SOUND-COMMAND-ORDER); every caller waits on it through
+  `asyncio.shield`.
   Unload and a stopping Home Assistant release every held stop as
   `SUPPRESSED` (never sent).
 - **Deviation from Google.** Google's Find Hub website offers its stop only
@@ -509,6 +511,47 @@ Tests: `tests/test_stop_waits_for_ring_start.py`
 `::test_hold_releases_without_any_state`,
 `::test_parallel_stops_send_once`, `::test_shutdown_releases_waiters`) and
 `tests/test_sound_feedback_push_routing.py`.
+
+**IRR-CA-SOUND-COMMAND-ORDER (sound commands of one device run in the order
+given).** `async_play_sound` and `async_stop_sound` take turns per device
+through one `asyncio.Lock`, which serves its waiters first come, first served.
+Both start their work as an eager task, so the order is the order of the calls,
+also for two calls in the same pass of the event loop. Other devices do not
+wait.
+
+- **Why a stop waits for an earlier play.** A play stores its request UUID and
+  its ring session only with the answer from Google. A stop given before that
+  answer found neither, skipped the ring-start hold and reached Google before
+  the play it was meant to end: both commands were accepted and the device rang
+  on. For the same reason `_stop_would_be_correlated` is asked for the hold only
+  when it is the turn of the stop.
+- **Why a play waits for an earlier stop.** A stop can be held back for up to
+  12 s and more (IRR-CA-STOP-WAITS-FOR-RING-START). A play given in that time
+  used to go out first and was then ended by the older stop. Now the last
+  command decides. A stop after such a play is a stop of its own and does not
+  join the one before it.
+- **The bound, and what happens at it.** A stop waits at most
+  `STOP_SOUND_ORDER_WAIT_MAX_S` (30 s, the length of one request) for an
+  earlier play. After that the play is withdrawn, reports `FAILED` with a
+  warning in the log, and the stop goes out. Only plays given before the stop
+  are withdrawn. The bound is a timer that cancels those plays and not a
+  timeout around the lock, because a stop that gives up waiting would lose its
+  place to a later play.
+- **What the bound costs.** Google may already have accepted the withdrawn
+  request. The stop then follows at once, without the ring-start hold, and may
+  meet the start of the ring.
+- **No bound for a play behind a stop.** Withdrawing a stop could leave the
+  device ringing, so a play waits until the stop is through. With all retries
+  that can take several minutes.
+- **Push cooldown.** The exception for a stop of an own play
+  (IRR-CA-STOP-BREAKS-SELF-INFLICTED-COOLDOWN) also covers a play that is still
+  waiting or on the wire, not one that was declined and never sent.
+- **Phones.** A phone stop waits for earlier commands in the same way, but not
+  for the ring.
+- **Unload.** A command still waiting for its turn is not sent and ends as
+  `SUPPRESSED`. A play already on the wire runs to its end.
+
+Tests: `tests/test_sound_command_order.py`.
 
 **IRR-CA-STOP-FRESH-REQUEST-UUID (every tracker stop carries a fresh request
 UUID, like Google's website).** A tracker stop used to carry the request UUID
