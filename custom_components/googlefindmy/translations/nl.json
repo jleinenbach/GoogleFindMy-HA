@@ -492,7 +492,7 @@
         },
         "device_ids": {
           "name": "Apparaten (optioneel)",
-          "description": "Beperk de operatie tot specifieke apparaten. Laat leeg om alle Google Find My-apparaten te targeten."
+          "description": "Selecteert de configuratie-items waartoe deze apparaten behoren. De bewerking geldt voor elk van deze items met alle bijbehorende apparaten. Als er geen apparaat en geen ID van een configuratie-item is opgegeven, wordt het eerste geconfigureerde item gebruikt."
         }
       }
     },
@@ -1193,6 +1193,30 @@
     },
     "locate_device_absent": {
       "message": "Dit apparaat is op dit moment niet beschikbaar: Google heeft het al een tijdje niet meer vermeld, of de apparatenlijst kon niet worden geladen. Er is geen locatieverzoek verzonden. Hebben andere apparaten er ook last van, controleer dan de verbinding van de integratie; controleer anders in de Find Hub-app van Google of het apparaat nog bij dit account hoort."
+    },
+    "sound_device_absent": {
+      "message": "Dit apparaat is op dit moment niet beschikbaar: Google heeft het al een tijdje niet meer vermeld, of de apparatenlijst kon niet worden geladen. Er is geen geluidsopdracht verzonden. Hebben andere apparaten er ook last van, controleer dan de verbinding van de integratie; controleer anders in de Find Hub-app van Google of het apparaat nog bij dit account hoort."
+    },
+    "token_refresh_cooldown": {
+      "message": "Er is zojuist al een vernieuwing gestart. Over {seconds} s kan het token opnieuw worden vernieuwd."
+    },
+    "token_refresh_failed": {
+      "message": "Het token kon niet worden vernieuwd. De logregel van deze poging noemt de reden."
+    },
+    "stats_reset_failed": {
+      "message": "De statistieken konden niet worden gereset. Het logboek noemt de reden."
+    },
+    "stats_reset_incomplete": {
+      "message": "De statistieken zijn gereset, maar een vervolgstap is mislukt. Na een herstart kunnen oude waarden terugkomen, een oude reparatiemelding kan blijven staan, of de weergave is niet actueel. Het logboek noemt de stap; druk nogmaals op de knop."
+    },
+    "rebuild_registry_invalid_mode": {
+      "message": "Onbekende modus {mode}. Gebruik rebuild of migrate. Er is niets gewijzigd."
+    },
+    "rebuild_registry_unknown_target": {
+      "message": "Geen configuratie-item en geen apparaat van deze integratie: {ids}. Er is niets gewijzigd."
+    },
+    "rebuild_registry_failed": {
+      "message": "Het onderhoud is niet gelukt voor deze configuratie-items: {entry_ids}. Het logboek noemt per item de reden."
     },
     "play_sound_failed": {
       "message": "Kan geluid niet afspelen op {device_id}: {error}"

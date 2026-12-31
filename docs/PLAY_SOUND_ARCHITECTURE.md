@@ -243,7 +243,8 @@ else as one is what let an expired sign-in, a rate limit and a bug of our own
 each produce the same 90-second cooldown and the same `FcmStatus.DEGRADED`, and
 `can_play_sound()` reported the button as unavailable for the duration. This is
 the same failure class as `StopSoundOutcome` one layer up: a bool cannot carry
-the state space.
+the state space. Today the pause no longer greys the button out;
+`async_play_sound` holds the command back.
 
 `PlaySoundResult` pairs that outcome with the cancel key, and the two are
 deliberately independent. The key answers one question only, "may the device be
@@ -353,7 +354,7 @@ the own play like any other stop, because the supplied UUID is ignored
 (V-3, `tests/test_services_handler_contracts.py::test_foreign_uuid_during_cooldown_follows_own_play`,
 `tests/test_stop_waits_for_ring_start.py::test_cooldown_exception_only_for_own_fresh_play`).
 
-The polarity is deliberately the opposite of `can_play_sound()` and the manual
+The polarity is deliberately the opposite of `async_play_sound` and the manual
 locate guard, which treat a running window as the hard block and an unconfirmed
 transport as passable. Two limits keep the exception honest:
 
@@ -366,7 +367,7 @@ transport as passable. Two limits keep the exception honest:
   must not restart the window. `_note_push_transport_problem()` sets
   `_push_cooldown_until` absolutely, and the stop button has no availability
   guard, so an unguarded call would let repeated presses keep Play Sound and
-  manual locate disabled indefinitely. `async_stop_sound` routes both of its
+  manual locate held back indefinitely. `async_stop_sound` routes both of its
   cooldown calls through
   `_note_stop_transport_problem_without_extending()`, which arms a window only
   when none is running.
@@ -593,11 +594,14 @@ Tests: `tests/test_ring_event_entity.py`, `tests/test_ring_sessions.py`,
 #### Follow-up (not in this change)
 
 The play path arms the same cooldown without this guard
-(`coordinator/locate.py`, `async_play_sound`), and `can_play_sound()` refuses
-during a window only while the push transport is not ready, so a play can reach
-the arming call while a window runs. That behaviour predates the
+(`coordinator/locate.py`, `async_play_sound`), and it holds a play back during a
+window only while the push transport is not ready, so a play can reach the arming
+call while a window runs. That behaviour predates the
 stop-path exception and is unchanged by it; guarding it is a separate decision
 with its own tests.
+
+A play or stop that is held back or fails is a `HomeAssistantError` of the action.
+`ServiceValidationError` is left to wrong input.
 
 On the cloud path, **Path B** is now wired as a feed rather than a callback
 (see Path B above): a push 3 for an own request ID becomes a ring event, and

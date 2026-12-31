@@ -121,9 +121,7 @@ async def test_rebuild_registry_reloads_specific_ids(
     handler = await _register_rebuild_service(hass, {})
 
     caplog.set_level(logging.INFO)
-    await handler(
-        ServiceCall({services.ATTR_ENTRY_ID: ["secondary", "missing", "primary"]})
-    )
+    await handler(ServiceCall({services.ATTR_ENTRY_ID: ["secondary", "primary"]}))
 
     assert manager.reload_calls == ["secondary", "primary"]
     assert any(
@@ -194,10 +192,8 @@ async def test_rebuild_registry_accepts_single_entry_id(
 
 
 @pytest.mark.asyncio
-async def test_rebuild_registry_logs_warning_for_invalid_ids(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """Warn and exit when none of the provided entry IDs are valid."""
+async def test_rebuild_registry_rejects_invalid_ids() -> None:
+    """Raise and reload nothing when none of the provided entry IDs are valid."""
 
     manager = FakeConfigEntriesManager(
         [
@@ -208,35 +204,28 @@ async def test_rebuild_registry_logs_warning_for_invalid_ids(
 
     handler = await _register_rebuild_service(hass, {})
 
-    caplog.set_level(logging.INFO)
-    await handler(ServiceCall({services.ATTR_ENTRY_ID: ["missing-1", "missing-2"]}))
+    with pytest.raises(services.ServiceValidationError) as excinfo:
+        await handler(ServiceCall({services.ATTR_ENTRY_ID: ["missing-1", "missing-2"]}))
 
+    assert excinfo.value.translation_key == "rebuild_registry_unknown_target"
+    assert excinfo.value.translation_placeholders == {"ids": "missing-1, missing-2"}
     assert manager.reload_calls == []
-    assert any(
-        "No valid config entries found for IDs" in record.message
-        for record in caplog.records
-    )
 
 
 @pytest.mark.asyncio
-async def test_rebuild_registry_handles_missing_entries(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """Gracefully warn when the integration has no config entries to reload."""
+async def test_rebuild_registry_without_entries_raises() -> None:
+    """Say so when the integration has no config entries to reload."""
 
     manager = FakeConfigEntriesManager([])
     hass = FakeHass(manager)
 
     handler = await _register_rebuild_service(hass, {})
 
-    caplog.set_level(logging.INFO)
-    await handler(ServiceCall({}))
+    with pytest.raises(services.ServiceValidationError) as excinfo:
+        await handler(ServiceCall({}))
 
+    assert excinfo.value.translation_key == "no_active_entry"
     assert manager.reload_calls == []
-    assert any(
-        "No config entries available to reload." in record.message
-        for record in caplog.records
-    )
 
 
 @pytest.mark.asyncio
@@ -609,13 +598,16 @@ async def test_rebuild_registry_keeps_entries_when_unload_fails(
         hass, {"purge_entry_registrations": purge}
     )
     caplog.set_level(logging.ERROR)
-    await handler(ServiceCall({services.ATTR_ENTRY_ID: entry.entry_id}))
+    with pytest.raises(services.HomeAssistantError) as excinfo:
+        await handler(ServiceCall({services.ATTR_ENTRY_ID: entry.entry_id}))
+    assert excinfo.value.translation_key == "rebuild_registry_failed"
 
     purge.assert_not_awaited()
     assert manager.setup_calls == []
     assert manager.reload_calls == []
     assert any(
-        "could not be unloaded" in record.getMessage() for record in caplog.records
+        "unloading failed for config entry stuck-entry" in record.getMessage()
+        for record in caplog.records
     )
 
 
@@ -692,7 +684,9 @@ async def test_failed_purge_still_sets_the_entry_up_again(
         hass, {"purge_entry_registrations": purge}
     )
     caplog.set_level(logging.DEBUG)
-    await handler(ServiceCall({services.ATTR_ENTRY_ID: entry.entry_id}))
+    with pytest.raises(services.HomeAssistantError) as excinfo:
+        await handler(ServiceCall({services.ATTR_ENTRY_ID: entry.entry_id}))
+    assert excinfo.value.translation_key == "rebuild_registry_failed"
 
     purge.assert_awaited_once_with(hass, entry)
     assert manager.setup_calls == ([] if disabled else [entry.entry_id])

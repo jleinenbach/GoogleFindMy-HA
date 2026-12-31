@@ -25,6 +25,7 @@ from typing import Any
 import voluptuous as vol
 from homeassistant.auth.permissions.const import POLICY_CONTROL
 from homeassistant.components.device_tracker import DOMAIN as DEVICE_TRACKER_DOMAIN
+from homeassistant.config_entries import UnknownEntry
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import (
     HomeAssistantError,
@@ -193,6 +194,26 @@ def _locate_failed_error(device_id: str, err: Exception) -> HomeAssistantError:
         translation_domain=DOMAIN,
         translation_key="locate_failed",
         translation_placeholders={"device_id": device_id, "error": str(err)},
+    )
+
+
+def _action_failed_error(
+    message: str,
+    *,
+    translation_key: str,
+    translation_placeholders: Mapping[str, str],
+) -> HomeAssistantError:
+    """Return the error for a valid action call that failed or was held back.
+
+    Not ``ServiceValidationError``: Home Assistant reserves that class for wrong
+    input, shows it as a validation error and answers a REST call with 400.
+    """
+
+    return HomeAssistantError(
+        message,
+        translation_domain=DOMAIN,
+        translation_key=translation_key,
+        translation_placeholders=dict(translation_placeholders),
     )
 
 
@@ -1394,7 +1415,7 @@ async def async_register_services(hass: HomeAssistant, ctx: dict[str, Any]) -> N
             outcome = await runtime.coordinator.async_play_sound(canonical_id)
             placeholders = {"device_id": str(raw_device_id)}
             if outcome is PlaySoundOutcome.SUPPRESSED:
-                raise _service_validation_error(
+                raise _action_failed_error(
                     "Play sound suppressed for device '{device_id}'".format(
                         **placeholders
                     ),
@@ -1428,19 +1449,19 @@ async def async_register_services(hass: HomeAssistant, ctx: dict[str, Any]) -> N
                         "PlaySoundOutcome; reporting it as a failure",
                         outcome,
                     )
-                raise _service_validation_error(
+                raise _action_failed_error(
                     "Play sound for '{device_id}' was rejected".format(**placeholders),
                     translation_key="play_sound_rejected",
                     translation_placeholders=placeholders,
                 )
-        except ServiceValidationError:
+        except HomeAssistantError:
             raise
         except Exception as err:
             placeholders = {
                 "device_id": str(raw_device_id),
                 "error": str(err),
             }
-            raise _service_validation_error(
+            raise _action_failed_error(
                 "Failed to play sound on device '{device_id}': {error}".format(
                     **placeholders
                 ),
@@ -1489,7 +1510,7 @@ async def async_register_services(hass: HomeAssistant, ctx: dict[str, Any]) -> N
             )
             placeholders = {"device_id": str(raw_device_id)}
             if outcome is StopSoundOutcome.SUPPRESSED:
-                raise _service_validation_error(
+                raise _action_failed_error(
                     "Stop sound suppressed for device '{device_id}'".format(
                         **placeholders
                     ),
@@ -1506,7 +1527,7 @@ async def async_register_services(hass: HomeAssistant, ctx: dict[str, Any]) -> N
                 # StopSoundOutcome.FAILED for the full rule. So this branch
                 # gets its own message and points at the log, which does carry
                 # the specific cause.
-                raise _service_validation_error(
+                raise _action_failed_error(
                     "Stop sound for '{device_id}' was rejected".format(**placeholders),
                     translation_key="stop_sound_rejected",
                     translation_placeholders=placeholders,
@@ -1524,7 +1545,7 @@ async def async_register_services(hass: HomeAssistant, ctx: dict[str, Any]) -> N
                     canonical_id,
                     outcome,
                 )
-                raise _service_validation_error(
+                raise _action_failed_error(
                     "Stop Sound for {device_id} ended with an unexpected internal "
                     "result. Check the Home Assistant log for details.".format(
                         **placeholders
@@ -1532,14 +1553,14 @@ async def async_register_services(hass: HomeAssistant, ctx: dict[str, Any]) -> N
                     translation_key="stop_sound_unknown_outcome",
                     translation_placeholders=placeholders,
                 )
-        except ServiceValidationError:
+        except HomeAssistantError:
             raise
         except Exception as err:
             placeholders = {
                 "device_id": str(raw_device_id),
                 "error": str(err),
             }
-            raise _service_validation_error(
+            raise _action_failed_error(
                 "Failed to stop sound on device '{device_id}': {error}".format(
                     **placeholders
                 ),
@@ -1646,89 +1667,101 @@ async def async_register_services(hass: HomeAssistant, ctx: dict[str, Any]) -> N
         await async_rebuild_device_registry(hass, call)
 
     async def async_rebuild_registry_service(call: ServiceCall) -> None:
-        """Handle the service call to migrate or rebuild the integration."""
+        """Handle the service call to migrate or rebuild the integration.
 
-        mode = str(call.data.get("mode") or "rebuild").lower()
+        The input is checked completely before anything runs, because the rebuild
+        removes registry entries. Every target entry is then worked off, also
+        after a failure, and the call ends with one error naming the entries that
+        failed.
+        """
+
+        # Only a missing mode means the default: an empty template result must not
+        # start the mode that removes registry entries.
+        raw_mode = call.data.get("mode")
+        mode = "rebuild" if raw_mode is None else str(raw_mode).lower()
         if mode not in {"rebuild", "migrate"}:
-            _LOGGER.warning(
-                "Unsupported rebuild_registry mode '%s'; defaulting to rebuild", mode
+            raise _service_validation_error(
+                f"Unknown mode {mode}. Use rebuild or migrate. Nothing was changed.",
+                translation_key="rebuild_registry_invalid_mode",
+                translation_placeholders={"mode": mode},
             )
-            mode = "rebuild"
 
-        entry_ids_from_service = call.data.get(ATTR_ENTRY_ID)
-        if isinstance(entry_ids_from_service, str):
-            provided_entry_ids: list[str] = [entry_ids_from_service]
-        elif isinstance(entry_ids_from_service, Iterable):
-            provided_entry_ids = [str(item) for item in entry_ids_from_service]
-        elif entry_ids_from_service is None:
-            provided_entry_ids = []
-        else:
-            _LOGGER.warning(
-                "Invalid %s payload type: %s",
-                ATTR_ENTRY_ID,
-                type(entry_ids_from_service),
-            )
-            return
+        def _requested_ids(raw: Any) -> list[str]:
+            """Return the given IDs; a value of a wrong type stays, as its text."""
+            if raw is None:
+                return []
+            if isinstance(raw, str) or not isinstance(raw, Iterable):
+                return [str(raw)]
+            return [str(item) for item in raw]
 
-        device_ids_raw = call.data.get("device_ids")
-        if isinstance(device_ids_raw, str):
-            requested_device_ids: list[str] = [device_ids_raw]
-        elif isinstance(device_ids_raw, Iterable):
-            requested_device_ids = [str(item) for item in device_ids_raw]
-        elif device_ids_raw is None:
-            requested_device_ids = []
-        else:
-            _LOGGER.warning("Invalid device_ids payload type: %s", type(device_ids_raw))
-            return
+        requested_entry_ids = _requested_ids(call.data.get(ATTR_ENTRY_ID))
+        requested_device_ids = _requested_ids(call.data.get("device_ids"))
 
         entries = hass.config_entries.async_entries(DOMAIN)
         entry_map: dict[str, Any] = {entry.entry_id: entry for entry in entries}
-        target_entry_ids: list[str] = []
+        # Dictionaries as ordered sets.
+        targets: dict[str, None] = {}
+        unknown: dict[str, None] = {}
 
-        def _extend_target_entries(entry_ids: Iterable[str]) -> None:
-            for candidate in entry_ids:
-                if candidate in entry_map and candidate not in target_entry_ids:
-                    target_entry_ids.append(candidate)
-
-        _extend_target_entries(provided_entry_ids)
-
-        if provided_entry_ids and not target_entry_ids:
-            _LOGGER.warning(
-                "No valid config entries found for IDs: %s", provided_entry_ids
-            )
-            return
+        for entry_id in requested_entry_ids:
+            (targets if entry_id in entry_map else unknown)[entry_id] = None
 
         if requested_device_ids:
             dev_reg = dr.async_get(hass)
-            missing_devices: list[str] = []
             for device_id in requested_device_ids:
-                getter = getattr(dev_reg, "async_get", None)
-                device = getter(device_id) if callable(getter) else None
-                if device is None:
-                    missing_devices.append(device_id)
-                    continue
+                owners = [
+                    entry_id
+                    for entry_id in device_owning_entry_ids(
+                        dev_reg.async_get(device_id)
+                    )
+                    if entry_id in entry_map
+                ]
+                if not owners:
+                    unknown[device_id] = None
+                targets.update(dict.fromkeys(owners))
 
-                _extend_target_entries(device_owning_entry_ids(device))
+        if unknown:
+            ids = ", ".join(unknown)
+            raise _service_validation_error(
+                f"Not a config entry or device of this integration: {ids}. "
+                "Nothing was changed.",
+                translation_key="rebuild_registry_unknown_target",
+                translation_placeholders={"ids": ids},
+            )
 
-            if missing_devices:
-                _LOGGER.warning(
-                    "No device registry entries found for device_ids: %s",
-                    missing_devices,
-                )
-
-            if requested_device_ids and not target_entry_ids:
-                _LOGGER.warning(
-                    "No config entries available for the requested device_ids: %s",
-                    requested_device_ids,
-                )
-                return
-
-        if not target_entry_ids:
+        if not targets:
             if not entries:
-                _LOGGER.warning("No config entries available to reload.")
-                return
+                raise _service_validation_error(
+                    "No active Google Find My entries (active 0/0).",
+                    translation_key="no_active_entry",
+                    translation_placeholders={"active_count": "0", "total_count": "0"},
+                )
+            targets[entries[0].entry_id] = None
+        target_entry_ids = list(targets)
 
-            target_entry_ids.append(entries[0].entry_id)
+        failed: dict[str, None] = {}
+
+        def _note_failure(
+            entry_id: str, step: str, err: Exception | None = None
+        ) -> None:
+            """Log a failed step and remember its entry.
+
+            Class only at this level (AGENTS.md section 5): the text of an
+            exception can carry the entry title, which is usually the account.
+            """
+            failed[entry_id] = None
+            _LOGGER.error(
+                "Registry maintenance: %s failed for config entry %s (%s)",
+                step,
+                entry_id,
+                "no success reported" if err is None else type(err).__name__,
+            )
+            if err is not None:
+                _LOGGER.debug(
+                    "Registry maintenance error detail for config entry %s: %s",
+                    entry_id,
+                    describe_exception(err),
+                )
 
         if mode == "migrate":
             migration_log_context = (
@@ -1745,25 +1778,18 @@ async def async_register_services(hass: HomeAssistant, ctx: dict[str, Any]) -> N
             )
 
             for entry_id in target_entry_ids:
-                entry = entry_map.get(entry_id)
-                if entry is None:
-                    _LOGGER.warning(
-                        "Config entry %s no longer available; skipping", entry_id
-                    )
-                    continue
-
                 for step in migration_steps:
                     if not callable(step):
                         continue
                     try:
-                        await step(hass, entry)
-                    except Exception as err:  # noqa: BLE001 - defensive logging
-                        _LOGGER.error(
-                            "Error running migration step %s for entry %s: %s",
-                            getattr(step, "__name__", step),
-                            entry_id,
-                            err,
-                        )
+                        await step(hass, entry_map[entry_id])
+                    except UnknownEntry:
+                        # Removed since the targets were collected; the reload
+                        # below skips it for the same reason.
+                        break
+                    except Exception as err:  # noqa: BLE001 - reported at the end
+                        name = getattr(step, "__name__", "unnamed")
+                        _note_failure(entry_id, f"migration step {name}", err)
         reload_log_context = (
             f"Reloading config entry: {target_entry_ids[0]}"
             if len(target_entry_ids) == 1
@@ -1786,10 +1812,8 @@ async def async_register_services(hass: HomeAssistant, ctx: dict[str, Any]) -> N
             purge: Callable[[HomeAssistant, Any], Awaitable[tuple[int, int]]],
         ) -> None:
             if not await hass.config_entries.async_unload(entry_id):
-                _LOGGER.error(
-                    "Config entry %s could not be unloaded; registry entries kept",
-                    entry_id,
-                )
+                # Nothing was removed: the purge needs an unloaded entry.
+                _note_failure(entry_id, "unloading")
                 return
             entry = hass.config_entries.async_get_entry(entry_id)
             if entry is None:
@@ -1799,18 +1823,8 @@ async def async_register_services(hass: HomeAssistant, ctx: dict[str, Any]) -> N
             except Exception as err:  # noqa: BLE001 - the entry is unloaded already
                 # The unload has happened, so an active entry is set up again
                 # whatever the purge did; otherwise it stays unloaded until a
-                # manual reload or a restart. Class only (AGENTS.md section 5).
-                _LOGGER.error(
-                    "Removing the registry entries of config entry %s failed (%s); "
-                    "setting it up again",
-                    entry_id,
-                    type(err).__name__,
-                )
-                _LOGGER.debug(
-                    "Purge error detail for config entry %s: %s",
-                    entry_id,
-                    describe_exception(err),
-                )
+                # manual reload or a restart.
+                _note_failure(entry_id, "removing the registry entries", err)
             else:
                 _LOGGER.info(
                     "Removed %d entities and %d devices of config entry %s",
@@ -1820,16 +1834,30 @@ async def async_register_services(hass: HomeAssistant, ctx: dict[str, Any]) -> N
                 )
             if getattr(entry, "disabled_by", None):
                 return
-            await hass.config_entries.async_setup(entry_id)
+            if not await hass.config_entries.async_setup(entry_id):
+                _note_failure(entry_id, "setting it up again")
 
         for entry_id in target_entry_ids:
             try:
                 if mode == "rebuild" and callable(purge_entry):
                     await _rebuild_entry(entry_id, purge_entry)
-                else:
-                    await hass.config_entries.async_reload(entry_id)
-            except Exception as err:
-                _LOGGER.error("Error reloading config entry %s: %s", entry_id, err)
+                elif not await hass.config_entries.async_reload(entry_id):
+                    # A disabled entry that was unloaded answers True.
+                    _note_failure(entry_id, "reloading")
+            except UnknownEntry:
+                # Removed since the targets were collected: nothing left to do.
+                _LOGGER.debug("Config entry %s is gone; skipping it", entry_id)
+            except Exception as err:  # noqa: BLE001 - reported at the end
+                _note_failure(entry_id, "reloading", err)
+
+        if failed:
+            entry_ids = ", ".join(failed)
+            raise _action_failed_error(
+                "The maintenance did not succeed for these config entries: "
+                f"{entry_ids}. The log names the reason for each of them.",
+                translation_key="rebuild_registry_failed",
+                translation_placeholders={"entry_ids": entry_ids},
+            )
 
     beacon_lock = asyncio.Lock()
 

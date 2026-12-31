@@ -3,7 +3,7 @@
 
 Tests cover:
 - Button entity creation and unique IDs
-- Button availability based on cooldown
+- Button availability, which a cooldown does not change
 - Button press behavior
 - Entity descriptions and attributes
 - Disabled by default behavior
@@ -19,6 +19,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.googlefindmy import button
 from custom_components.googlefindmy.Auth.token_refresh import clear_all_cooldowns
@@ -262,10 +263,10 @@ class TestTokenRefreshButtonAttributes:
         assert fcm_button.available is True
 
     @pytest.mark.asyncio
-    async def test_button_unavailable_when_on_cooldown(
+    async def test_button_stays_available_when_on_cooldown(
         self, stub_coordinator_factory: Any
     ) -> None:
-        """Button should be unavailable when on cooldown."""
+        """A cooldown does not grey the button out; the press reports it."""
         from custom_components.googlefindmy.Auth.token_refresh import _record_refresh
 
         loop = asyncio.get_running_loop()
@@ -314,17 +315,16 @@ class TestTokenRefreshButtonAttributes:
         )
 
         assert fcm_button is not None
-        assert fcm_button.available is False
+        assert fcm_button.available is True
 
     @pytest.mark.asyncio
-    async def test_fcm_cooldown_does_not_disable_adm_button(
+    async def test_fcm_cooldown_does_not_refuse_the_adm_button(
         self, stub_coordinator_factory: Any
     ) -> None:
-        """A recorded FCM cooldown must not disable the ADM button.
+        """A recorded FCM cooldown must not refuse a press on the ADM button.
 
         Regression guard for the per-token-type cooldown scoping: an FCM
-        refresh previously flipped the sibling ADM button to ``unavailable``,
-        which surfaced in the logbook as an unintended ADM press.
+        refresh once put the sibling ADM button on cooldown as well.
         """
         from custom_components.googlefindmy.Auth.token_refresh import _record_refresh
 
@@ -383,9 +383,17 @@ class TestTokenRefreshButtonAttributes:
         assert fcm_button is not None
         assert adm_button is not None
         # Same-type button is rate-limited...
-        assert fcm_button.available is False
-        # ...but the sibling ADM button stays available (decoupled cooldown).
-        assert adm_button.available is True
+        with pytest.raises(HomeAssistantError) as excinfo:
+            await fcm_button.async_press()
+        assert excinfo.value.translation_key == "token_refresh_cooldown"
+        # ...but the sibling ADM button still renews (decoupled cooldown).
+        with patch(
+            "custom_components.googlefindmy.Auth.token_refresh.async_regenerate_adm_token",
+            new_callable=AsyncMock,
+            return_value=True,
+        ) as mock_regenerate:
+            await adm_button.async_press()
+        mock_regenerate.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_button_extra_state_attributes(
@@ -570,7 +578,7 @@ class TestTokenRefreshButtonPress:
     async def test_button_press_blocked_when_on_cooldown(
         self, stub_coordinator_factory: Any
     ) -> None:
-        """Button press should not call regeneration when on cooldown."""
+        """A press on cooldown names the reason and renews nothing."""
         from custom_components.googlefindmy.Auth.token_refresh import _record_refresh
 
         loop = asyncio.get_running_loop()
@@ -619,7 +627,6 @@ class TestTokenRefreshButtonPress:
         )
 
         assert fcm_button is not None
-        assert fcm_button.available is False
 
         # Mock the regeneration function - should NOT be called
         with patch(
@@ -627,22 +634,26 @@ class TestTokenRefreshButtonPress:
             new_callable=AsyncMock,
             return_value=True,
         ) as mock_regenerate:
-            await fcm_button.async_press()
+            with pytest.raises(HomeAssistantError) as excinfo:
+                await fcm_button.async_press()
 
+        assert excinfo.value.translation_key == "token_refresh_cooldown"
         mock_regenerate.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_press_fallback_key_matches_availability_when_entry_id_none(
+    async def test_press_fallback_key_matches_the_cooldown_check_when_entry_id_none(
         self, stub_coordinator_factory: Any
     ) -> None:
         """entry_id=None must use the SAME cooldown fallback key on press as on read.
 
-        ``available``/``extra_state_attributes``/``__init__`` fall back to
-        "default"; ``async_press`` previously fell back to "unknown", so with a
+        The cooldown check, ``extra_state_attributes`` and ``__init__`` fall back
+        to "default"; ``async_press`` once fell back to "unknown", so with a
         missing entry_id the press recorded its cooldown under a different key
-        than ``available`` reads -- the button could never see its own cooldown.
+        than the check reads -- the button could never see its own cooldown.
         This pins both paths to "default".
         """
+        from custom_components.googlefindmy.Auth.token_refresh import _record_refresh
+
         loop = asyncio.get_running_loop()
         hass = _make_hass(loop)
 
@@ -689,9 +700,6 @@ class TestTokenRefreshButtonPress:
         # missing/empty config-entry id); this makes the fallback observable.
         entry.entry_id = None
         assert fcm_button.entry_id is None
-        # ``available`` derives its cooldown key from the "default" fallback.
-        assert fcm_button.available is True
-
         with patch(
             "custom_components.googlefindmy.Auth.token_refresh.async_regenerate_fcm_token",
             new_callable=AsyncMock,
@@ -700,8 +708,14 @@ class TestTokenRefreshButtonPress:
             await fcm_button.async_press()
 
         # The press must record under the SAME fallback key ("default"), not
-        # a divergent "unknown", so availability and the recorded cooldown agree.
+        # a divergent "unknown", so the check and the recorded cooldown agree.
         mock_regenerate.assert_called_once_with(hass=hass, entry_id="default")
+
+        # And the check of the next press reads that key.
+        _record_refresh("default", "fcm")
+        with pytest.raises(HomeAssistantError) as excinfo:
+            await fcm_button.async_press()
+        assert excinfo.value.translation_key == "token_refresh_cooldown"
 
 
 class TestTokenRefreshButtonUniqueIds:

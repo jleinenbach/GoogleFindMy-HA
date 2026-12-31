@@ -44,6 +44,14 @@ NEW_KEYS: tuple[str, ...] = (
     "exceptions.locate_within_floor.message",
     "exceptions.locate_device_ignored.message",
     "exceptions.locate_device_absent.message",
+    "exceptions.sound_device_absent.message",
+    "exceptions.token_refresh_cooldown.message",
+    "exceptions.token_refresh_failed.message",
+    "exceptions.stats_reset_failed.message",
+    "exceptions.stats_reset_incomplete.message",
+    "exceptions.rebuild_registry_invalid_mode.message",
+    "exceptions.rebuild_registry_unknown_target.message",
+    "exceptions.rebuild_registry_failed.message",
     "entity.button.renew_map_links.name",
     "options.step.settings.data.map_view_token_expiration",
     "options.step.settings.data_description.map_view_token_expiration",
@@ -143,6 +151,7 @@ CHANGED_KEYS: tuple[str, ...] = (
     "config.step.device_selection.description",
     "options.step.settings.description",
     "services.recover_beacon_clock.description",
+    "services.rebuild_registry.fields.device_ids.description",
     "options.step.settings.data_description.delete_caches_on_remove",
 )
 

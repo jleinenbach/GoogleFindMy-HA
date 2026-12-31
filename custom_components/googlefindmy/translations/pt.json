@@ -492,7 +492,7 @@
         },
         "device_ids": {
           "name": "Dispositivos (opcional)",
-          "description": "Limite a operação a dispositivos específicos. Deixe vazio para abranger todos os dispositivos Google Find My."
+          "description": "Seleciona as entradas de configuração a que estes dispositivos pertencem. A operação abrange cada uma dessas entradas com todos os seus dispositivos. Se não for indicado nenhum dispositivo nem ID de entrada de configuração, é usada a primeira entrada configurada."
         }
       }
     },
@@ -1193,6 +1193,30 @@
     },
     "locate_device_absent": {
       "message": "Este dispositivo não está disponível neste momento: a Google não o inclui na lista há algum tempo, ou não foi possível carregar a lista de dispositivos. Não foi enviado nenhum pedido de localização. Se outros dispositivos também forem afetados, verifique a ligação da integração; caso contrário, verifique na aplicação Localizador da Google se o dispositivo ainda pertence a esta conta."
+    },
+    "sound_device_absent": {
+      "message": "Este dispositivo não está disponível neste momento: a Google não o inclui na lista há algum tempo, ou não foi possível carregar a lista de dispositivos. Não foi enviado nenhum comando de som. Se outros dispositivos também forem afetados, verifique a ligação da integração; caso contrário, verifique na aplicação Localizador da Google se o dispositivo ainda pertence a esta conta."
+    },
+    "token_refresh_cooldown": {
+      "message": "Uma renovação foi iniciada há instantes. O token poderá ser renovado novamente dentro de {seconds} s."
+    },
+    "token_refresh_failed": {
+      "message": "Não foi possível renovar o token. A entrada de registo desta tentativa indica o motivo."
+    },
+    "stats_reset_failed": {
+      "message": "Não foi possível repor as estatísticas. O registo indica o motivo."
+    },
+    "stats_reset_incomplete": {
+      "message": "As estatísticas foram repostas, mas um passo seguinte falhou. Após um reinício podem voltar valores antigos, pode permanecer um aviso de reparação antigo ou a apresentação pode estar desatualizada. O registo indica o passo; prima o botão novamente."
+    },
+    "rebuild_registry_invalid_mode": {
+      "message": "Modo desconhecido: {mode}. Utilize rebuild ou migrate. Nada foi alterado."
+    },
+    "rebuild_registry_unknown_target": {
+      "message": "Não é uma entrada de configuração nem um dispositivo desta integração: {ids}. Nada foi alterado."
+    },
+    "rebuild_registry_failed": {
+      "message": "A manutenção não foi concluída para estas entradas de configuração: {entry_ids}. O registo indica o motivo de cada uma."
     },
     "play_sound_failed": {
       "message": "Falha ao reproduzir som em {device_id}: {error}"

@@ -36,6 +36,8 @@ async def test_async_play_sound_stores_uuid() -> None:
     coordinator = GoogleFindMyCoordinator.__new__(GoogleFindMyCoordinator)
     coordinator._sound_request_uuids = {}  # type: ignore[attr-defined]
     coordinator.can_play_sound = lambda _device_id: True  # type: ignore[assignment]
+    coordinator._api_push_ready = lambda: True  # type: ignore[attr-defined]
+    coordinator._push_cooldown_until = 0.0  # type: ignore[attr-defined]
     coordinator._note_push_transport_problem = lambda: None  # type: ignore[attr-defined]
     coordinator._set_auth_state = lambda **kwargs: None  # type: ignore[attr-defined]
 
@@ -69,6 +71,8 @@ async def test_async_play_sound_skips_store_on_non_accepted_play() -> None:
     coordinator = GoogleFindMyCoordinator.__new__(GoogleFindMyCoordinator)
     coordinator._sound_request_uuids = {}  # type: ignore[attr-defined]
     coordinator.can_play_sound = lambda _device_id: True  # type: ignore[assignment]
+    coordinator._api_push_ready = lambda: True  # type: ignore[attr-defined]
+    coordinator._push_cooldown_until = 0.0  # type: ignore[attr-defined]
     transport_problems: list[bool] = []
     coordinator._note_push_transport_problem = (  # type: ignore[attr-defined]
         lambda: transport_problems.append(True)
@@ -106,6 +110,8 @@ async def test_non_accepted_play_keeps_existing_cancel_key() -> None:
     # Earlier successful Play cached a valid cancel key for this device.
     coordinator._sound_request_uuids = {"device-1": "uuid-ringing"}  # type: ignore[attr-defined]
     coordinator.can_play_sound = lambda _device_id: True  # type: ignore[assignment]
+    coordinator._api_push_ready = lambda: True  # type: ignore[attr-defined]
+    coordinator._push_cooldown_until = 0.0  # type: ignore[attr-defined]
     coordinator._note_push_transport_problem = lambda: None  # type: ignore[attr-defined]
     coordinator._set_auth_state = lambda **kwargs: None  # type: ignore[attr-defined]
 
@@ -138,6 +144,8 @@ async def test_post_dispatch_ambiguous_play_caches_uuid() -> None:
     coordinator = GoogleFindMyCoordinator.__new__(GoogleFindMyCoordinator)
     coordinator._sound_request_uuids = {}  # type: ignore[attr-defined]
     coordinator.can_play_sound = lambda _device_id: True  # type: ignore[assignment]
+    coordinator._api_push_ready = lambda: True  # type: ignore[attr-defined]
+    coordinator._push_cooldown_until = 0.0  # type: ignore[attr-defined]
     transport_problems: list[bool] = []
     coordinator._note_push_transport_problem = (  # type: ignore[attr-defined]
         lambda: transport_problems.append(True)
@@ -178,6 +186,8 @@ async def test_ambiguous_play_does_not_overwrite_known_cancel_key() -> None:
     # Earlier accepted Play cached a valid cancel key for this device.
     coordinator._sound_request_uuids = {"device-1": "uuid-ringing"}  # type: ignore[attr-defined]
     coordinator.can_play_sound = lambda _device_id: True  # type: ignore[assignment]
+    coordinator._api_push_ready = lambda: True  # type: ignore[attr-defined]
+    coordinator._push_cooldown_until = 0.0  # type: ignore[attr-defined]
     transport_problems: list[bool] = []
     coordinator._note_push_transport_problem = (  # type: ignore[attr-defined]
         lambda: transport_problems.append(True)
@@ -214,6 +224,8 @@ async def test_ambiguous_play_keeps_fresh_tracked_cancel_key() -> None:
     coordinator._sound_request_uuids = {"device-1": "uuid-ringing"}  # type: ignore[attr-defined]
     coordinator._sound_request_timestamps = {"device-1": time.time()}  # type: ignore[attr-defined]
     coordinator.can_play_sound = lambda _device_id: True  # type: ignore[assignment]
+    coordinator._api_push_ready = lambda: True  # type: ignore[attr-defined]
+    coordinator._push_cooldown_until = 0.0  # type: ignore[attr-defined]
     coordinator._note_push_transport_problem = lambda: None  # type: ignore[attr-defined]
     coordinator._set_auth_state = lambda **kwargs: None  # type: ignore[attr-defined]
 
@@ -249,6 +261,8 @@ async def test_ambiguous_play_replaces_expired_cancel_key() -> None:
         "device-1": time.time() - (SOUND_UUID_MAX_AGE_S + 60)
     }
     coordinator.can_play_sound = lambda _device_id: True  # type: ignore[assignment]
+    coordinator._api_push_ready = lambda: True  # type: ignore[attr-defined]
+    coordinator._push_cooldown_until = 0.0  # type: ignore[attr-defined]
     transport_problems: list[bool] = []
     coordinator._note_push_transport_problem = (  # type: ignore[attr-defined]
         lambda: transport_problems.append(True)
@@ -363,6 +377,8 @@ async def test_ambiguous_play_keeps_untracked_cancel_key() -> None:
     # Timestamp map exists but has no entry for this device.
     coordinator._sound_request_timestamps = {}  # type: ignore[attr-defined]
     coordinator.can_play_sound = lambda _device_id: True  # type: ignore[assignment]
+    coordinator._api_push_ready = lambda: True  # type: ignore[attr-defined]
+    coordinator._push_cooldown_until = 0.0  # type: ignore[attr-defined]
     coordinator._note_push_transport_problem = lambda: None  # type: ignore[attr-defined]
     coordinator._set_auth_state = lambda **kwargs: None  # type: ignore[attr-defined]
 

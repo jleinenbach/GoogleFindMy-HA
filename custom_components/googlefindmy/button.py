@@ -22,7 +22,8 @@ Quality & design notes (HA Platinum guidelines)
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterable, Mapping
+import math
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -31,7 +32,6 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import (
     HomeAssistantError,
-    ServiceValidationError,
     Unauthorized,
     UnknownUser,
 )
@@ -52,6 +52,7 @@ else:
     RestoreEntityType = HARestoreEntity
 
 from . import EntityRecoveryManager, map_access
+from .Auth.log_safety import describe_exception
 from .const import (
     DOMAIN,
     SERVICE_LOCATE_DEVICE,
@@ -1003,6 +1004,14 @@ class GoogleFindMyStatsResetButton(
 
         return self.service_device_info(include_subentry_identifier=True)
 
+    def _reset_failed_error(self) -> HomeAssistantError:
+        """Return the translated error for counters that were not zeroed."""
+
+        return HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="stats_reset_failed",
+        )
+
     async def async_press(self) -> None:
         """Reset coordinator statistics and refresh listeners."""
 
@@ -1018,16 +1027,26 @@ class GoogleFindMyStatsResetButton(
         # against the persist below does NOT matter - that schedule only creates a
         # task which sleeps first, and the writer reads every half live.
         begin_epoch = getattr(self.coordinator, "begin_new_stats_epoch", None)
-        if callable(begin_epoch):
-            try:
-                if not begin_epoch():
-                    _LOGGER.debug("Stats reset: coordinator stats missing or invalid")
-            except Exception as err:  # pragma: no cover - defensive logging
-                # WARNING, unlike the DEBUG of the neighbours below: their failure
-                # is benign, this one produces exactly the state the reset forbids.
-                _LOGGER.warning("Stats reset: failed to start a new epoch: %s", err)
-        else:
-            _LOGGER.debug("Stats reset skipped: coordinator cannot start an epoch")
+        try:
+            zeroed = callable(begin_epoch) and bool(begin_epoch())
+        except Exception as err:
+            _LOGGER.warning(
+                "Stats reset: starting a new epoch failed (%s)", type(err).__name__
+            )
+            _LOGGER.debug("Stats reset error detail: %s", describe_exception(err))
+            raise self._reset_failed_error() from err
+        if not zeroed:
+            _LOGGER.warning("Stats reset: the coordinator has no usable statistics")
+            raise self._reset_failed_error()
+
+        # The counters are zeroed. A later step that fails does not undo that; the
+        # remaining steps still run, and the press reports the failure at the end.
+        failures: list[Exception] = []
+
+        def _note_failure(step: str, err: Exception) -> None:
+            _LOGGER.warning("Stats reset: %s failed (%s)", step, type(err).__name__)
+            _LOGGER.debug("Stats reset error detail: %s", describe_exception(err))
+            failures.append(err)
 
         diag_buffer = getattr(self.coordinator, "_diag", None)
         if diag_buffer is not None:
@@ -1057,7 +1076,10 @@ class GoogleFindMyStatsResetButton(
                 else []
             )
 
-        self._update_last_pressed()
+        try:
+            self._update_last_pressed()
+        except Exception as err:
+            _note_failure("updating the button", err)
 
         expected_issue_key_size = 2
 
@@ -1077,24 +1099,26 @@ class GoogleFindMyStatsResetButton(
 
             try:
                 ir.async_delete_issue(hass, DOMAIN, issue_id)
-            except Exception as err:  # pragma: no cover - defensive cleanup
-                _LOGGER.debug(
-                    "Stats reset: failed to delete issue %s: %s", issue_id, err
-                )
+            except Exception as err:
+                _note_failure("deleting a repair issue", err)
 
         schedule_persist = getattr(self.coordinator, "_schedule_stats_persist", None)
         if callable(schedule_persist):
             try:
                 schedule_persist()
-            except Exception as err:  # pragma: no cover - defensive logging
-                _LOGGER.debug(
-                    "Stats persistence scheduling failed after reset: %s", err
-                )
+            except Exception as err:
+                _note_failure("scheduling the save", err)
 
         try:
             self.coordinator.async_update_listeners()
-        except Exception as err:  # pragma: no cover - defensive logging
-            _LOGGER.debug("Stats listener notification failed after reset: %s", err)
+        except Exception as err:
+            _note_failure("updating the entities", err)
+
+        if failures:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="stats_reset_incomplete",
+            ) from failures[0]
 
         entry_id = self.entry_id or getattr(
             getattr(self.coordinator, "config_entry", None), "entry_id", None
@@ -1251,6 +1275,37 @@ class GoogleFindMyButtonEntity(
             return device_id
         return self.device_id
 
+    def _is_present(self) -> bool:
+        """Return True while the tracker is part of the latest Google list.
+
+        A check that cannot answer counts as present: the service then decides
+        and names its own reason.
+        """
+        try:
+            if not self.coordinator_has_device():
+                return False
+            if hasattr(self.coordinator, "is_device_present"):
+                return bool(self.coordinator.is_device_present(self.device_id))
+        except (AttributeError, TypeError) as err:
+            _LOGGER.debug(
+                "%s presence check raised %s; defaulting to True",
+                self.log_prefix,
+                err,
+            )
+        return True
+
+    def _raise_if_absent(self) -> None:
+        """Raise the translated error for a sound press on an absent tracker.
+
+        Home Assistant drops a press on an unavailable button, but the tracker
+        can go absent while the press waits for its turn (PARALLEL_UPDATES).
+        """
+        if not self._is_present():
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="sound_device_absent",
+            )
+
     def _update_last_pressed(self) -> None:
         """Record the current timestamp and push state to Home Assistant."""
 
@@ -1303,19 +1358,15 @@ class GoogleFindMyPlaySoundButton(GoogleFindMyButtonEntity):
         """Return True only if the device is present AND can likely play a sound.
 
         Presence has priority: if the device is absent from the latest Google list,
-        the button is unavailable regardless of capability/push readiness.
+        the button is unavailable regardless of its capability. A push cooldown
+        does not count: the service holds the command back and says so.
         """
         dev_id = self.device_id
         device_label = self.device_label()
+        if not self._is_present():
+            return False
         try:
-            # Presence gate
-            if not self.coordinator_has_device():
-                return False
-            if hasattr(
-                self.coordinator, "is_device_present"
-            ) and not self.coordinator.is_device_present(dev_id):
-                return False
-            # Capability / push readiness gate
+            # Capability gate
             return bool(self.coordinator.can_play_sound(dev_id))
         except (AttributeError, TypeError) as err:
             _LOGGER.debug(
@@ -1331,37 +1382,19 @@ class GoogleFindMyPlaySoundButton(GoogleFindMyButtonEntity):
         device_id = self.device_id
         device_name = self.device_label()
 
-        if not self.available:
-            _LOGGER.warning(
-                "Play Sound not available for %s (%s) — push not ready, device not capable, or absent",
-                device_name,
-                device_id,
-            )
-            return
-
+        self._raise_if_absent()
         _LOGGER.debug("Play Sound: attempting on %s (%s)", device_name, device_id)
-        try:
-            await self.hass.services.async_call(
-                DOMAIN,
-                SERVICE_PLAY_SOUND,
-                {"device_id": self._service_target_id()},
-                blocking=True,
-                context=self._context,
-            )
-            self._update_last_pressed()
-            _LOGGER.info(
-                "Successfully submitted Play Sound request for %s", device_name
-            )
-        except (ServiceValidationError, Unauthorized):
-            # The service layer raises this to *tell the user something*, with a
-            # translated message. Swallowing it into a log line is how a
-            # deliberately written explanation never reaches the person pressing
-            # the button. Let HA surface it; it is not an unexpected crash. A
-            # permission rejection is an answer to the person pressing, not a
-            # crash either.
-            raise
-        except Exception as err:  # Avoid crashing the update loop
-            _LOGGER.error("Error playing sound on %s: %s", device_name, err)
+        # No error is caught here: Home Assistant shows it to the person pressing,
+        # a log line reaches nobody. The service words the reason.
+        await self.hass.services.async_call(
+            DOMAIN,
+            SERVICE_PLAY_SOUND,
+            {"device_id": self._service_target_id()},
+            blocking=True,
+            context=self._context,
+        )
+        self._update_last_pressed()
+        _LOGGER.info("Successfully submitted Play Sound request for %s", device_name)
 
 
 # ----------------------------- Stop Sound -----------------------------------
@@ -1399,25 +1432,18 @@ class GoogleFindMyStopSoundButton(GoogleFindMyButtonEntity):
 
     @property
     def available(self) -> bool:
-        """Return True if the device is present; do not couple to Play gating.
+        """Return True if the device is present and offers Stop.
 
-        Rationale:
-        - The Play button may be intentionally unavailable during in-flight/cooldown.
-        - Stopping must remain possible in that phase.
-        We therefore:
-          1) require presence, and
-          2) prefer a dedicated `can_stop_sound()` if provided by the coordinator,
-             otherwise assume stopping is allowed when the device is present.
+        A dedicated ``can_stop_sound()`` decides if the coordinator has one;
+        otherwise stopping is allowed while the device is present. Neither Stop
+        nor Play turns unavailable during a push cooldown: the service holds a
+        command back and says so.
         """
         dev_id = self.device_id
         device_label = self.device_label()
+        if not self._is_present():
+            return False
         try:
-            if not self.coordinator_has_device():
-                return False
-            if hasattr(
-                self.coordinator, "is_device_present"
-            ) and not self.coordinator.is_device_present(dev_id):
-                return False
             can_stop = getattr(self.coordinator, "can_stop_sound", None)
             if callable(can_stop):
                 return bool(can_stop(dev_id))
@@ -1437,37 +1463,19 @@ class GoogleFindMyStopSoundButton(GoogleFindMyButtonEntity):
         device_id = self.device_id
         device_name = self.device_label()
 
-        if not self.available:
-            _LOGGER.warning(
-                "Stop Sound not available for %s (%s) — device absent or not eligible",
-                device_name,
-                device_id,
-            )
-            return
-
+        self._raise_if_absent()
         _LOGGER.debug("Stop Sound: attempting on %s (%s)", device_name, device_id)
-        try:
-            await self.hass.services.async_call(
-                DOMAIN,
-                SERVICE_STOP_SOUND,
-                {"device_id": self._service_target_id()},
-                blocking=True,
-                context=self._context,
-            )
-            self._update_last_pressed()
-            _LOGGER.info(
-                "Successfully submitted Stop Sound request for %s", device_name
-            )
-        except (ServiceValidationError, Unauthorized):
-            # This button is the primary path for BSkando#195: it is where a
-            # user learns that a stop was not sent, was rejected, or ended with
-            # an unexpected internal result. That message exists in ten
-            # languages; a log line reaches none of them. Let HA show it. A
-            # permission rejection is an answer to the person pressing, not a
-            # crash either.
-            raise
-        except Exception as err:
-            _LOGGER.error("Error stopping sound on %s: %s", device_name, err)
+        # No error is caught here: Home Assistant shows it to the person pressing,
+        # a log line reaches nobody. The service words the reason.
+        await self.hass.services.async_call(
+            DOMAIN,
+            SERVICE_STOP_SOUND,
+            {"device_id": self._service_target_id()},
+            blocking=True,
+            context=self._context,
+        )
+        self._update_last_pressed()
+        _LOGGER.info("Successfully submitted Stop Sound request for %s", device_name)
 
 
 # ----------------------------- Locate now -----------------------------------
@@ -1588,7 +1596,7 @@ class GoogleFindMyTokenRefreshButtonBase(
 
     Token regeneration buttons are disabled by default. The refresh cooldown
     is scoped per token type (see ``_token_type``), so regenerating one token
-    only rate-limits its own button and leaves the sibling button available.
+    only rate-limits its own button and not the sibling button.
     """
 
     _attr_has_entity_name = True
@@ -1643,16 +1651,79 @@ class GoogleFindMyTokenRefreshButtonBase(
 
     @property
     def available(self) -> bool:
-        """Return True if the button is not on cooldown.
+        """Return True always.
+
+        The button is needed most while the account is failing, so
+        ``super().available`` is left out on purpose. A running cooldown does
+        not grey it out either: Home Assistant drops a press on an unavailable
+        button without a message, while ``async_press`` names the seconds left.
+        """
+        return True
+
+    def _raise_if_on_cooldown(self) -> None:
+        """Raise the translated error while this token type is on cooldown.
 
         The cooldown is scoped per token type, so a refresh of one token
-        (e.g. FCM) does not disable the sibling button (e.g. ADM).
+        (e.g. FCM) does not refuse the sibling button (e.g. ADM).
         """
-        from .Auth.token_refresh import is_refresh_on_cooldown
+        from .Auth.token_refresh import get_cooldown_remaining
+
+        # Every reader and writer of the cooldown falls back to "default".
+        remaining = get_cooldown_remaining(self.entry_id or "default", self._token_type)
+        if remaining > 0:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="token_refresh_cooldown",
+                translation_placeholders={"seconds": str(math.ceil(remaining))},
+            )
+
+    def _refresh_failed_error(self) -> HomeAssistantError:
+        """Return the translated error for a token that was not renewed."""
+
+        return HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="token_refresh_failed",
+        )
+
+    async def _async_run_refresh(self, refresh: Callable[[], Awaitable[bool]]) -> None:
+        """Run ``refresh`` and raise unless it reports success.
+
+        For ADM success means a new token. For FCM it means that the new
+        registration has started; how that ends is only in the log.
+        """
 
         entry_id = self.entry_id or "default"
-        on_cooldown, _ = is_refresh_on_cooldown(entry_id, self._token_type)
-        return not on_cooldown
+        try:
+            success = await refresh()
+        except HomeAssistantError:
+            raise
+        except Exception as err:
+            # The message shown to the user points at the log. Class only at this
+            # level: the text of an exception can carry an address or a token.
+            _LOGGER.warning(
+                "%s renewal failed with %s (entry: %s)",
+                self._token_type,
+                type(err).__name__,
+                entry_id,
+            )
+            _LOGGER.debug(
+                "%s renewal error detail: %s",
+                self._token_type,
+                describe_exception(err),
+            )
+            raise self._refresh_failed_error() from err
+        if not success:
+            # Another renewal may have started the cooldown since the check at
+            # the start of the press; then that is the reason.
+            self._raise_if_on_cooldown()
+            _LOGGER.warning("%s renewal failed (entry: %s)", self._token_type, entry_id)
+            raise self._refresh_failed_error()
+        self._update_last_pressed()
+        _LOGGER.info(
+            "%s renewal completed or started (entry: %s)",
+            self._token_type,
+            entry_id,
+        )
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -1711,47 +1782,33 @@ class GoogleFindMyRegenerateFcmTokenButton(GoogleFindMyTokenRefreshButtonBase):
         await _async_require_admin(self.hass, self._context)
         from .Auth.token_refresh import async_regenerate_fcm_token
 
-        # Fall back to "default", matching ``available``/``extra_state_attributes``
-        # and ``__init__`` above. The value becomes the cooldown key
+        # Fall back to "default", matching ``_raise_if_on_cooldown``,
+        # ``extra_state_attributes`` and ``__init__`` above. The value becomes
+        # the cooldown key
         # (``async_regenerate_fcm_token`` records under it); a divergent fallback
         # here (e.g. "unknown") would record the cooldown under a different key
-        # than ``available`` reads, so an ``entry_id is None`` button could never
+        # than the check reads, so an ``entry_id is None`` button could never
         # see its own cooldown. Keep every fallback identical.
         entry_id = self.entry_id or "default"
 
-        if not self.available:
-            _LOGGER.info(
-                "FCM token regeneration button pressed but cooldown active (entry: %s)",
-                entry_id,
-            )
-            return
+        self._raise_if_on_cooldown()
 
         _LOGGER.info(
-            "FCM token regeneration button pressed (entry: %s)",
+            "FCM renewal button pressed (entry: %s)",
             entry_id,
         )
 
         hass = self.hass
         if hass is None:
             _LOGGER.error(
-                "FCM token regeneration failed: no hass instance available (entry: %s)",
+                "FCM renewal failed: no hass instance available (entry: %s)",
                 entry_id,
             )
-            return
+            raise self._refresh_failed_error()
 
-        success = await async_regenerate_fcm_token(hass=hass, entry_id=entry_id)
-
-        if success:
-            self._update_last_pressed()
-            _LOGGER.info(
-                "FCM token regeneration completed successfully (entry: %s)",
-                entry_id,
-            )
-        else:
-            _LOGGER.warning(
-                "FCM token regeneration failed (entry: %s)",
-                entry_id,
-            )
+        await self._async_run_refresh(
+            lambda: async_regenerate_fcm_token(hass=hass, entry_id=entry_id)
+        )
 
 
 class GoogleFindMyRegenerateAdmTokenButton(GoogleFindMyTokenRefreshButtonBase):
@@ -1795,21 +1852,15 @@ class GoogleFindMyRegenerateAdmTokenButton(GoogleFindMyTokenRefreshButtonBase):
         await _async_require_admin(self.hass, self._context)
         from .Auth.token_refresh import async_regenerate_adm_token
 
-        # Fall back to "default", matching ``available`` above. This value is the
-        # cooldown key; a divergent fallback (e.g. "unknown") would record the
-        # cooldown under a different key than ``available`` reads, so an
-        # ``entry_id is None`` button could never see its own cooldown.
+        # Fall back to "default", as every reader of the cooldown does. Here the
+        # value only names the entry in the log; the helper takes its cooldown
+        # key from the cache.
         entry_id = self.entry_id or "default"
 
-        if not self.available:
-            _LOGGER.info(
-                "ADM token regeneration button pressed but cooldown active (entry: %s)",
-                entry_id,
-            )
-            return
+        self._raise_if_on_cooldown()
 
         _LOGGER.info(
-            "ADM token regeneration button pressed (entry: %s)",
+            "ADM renewal button pressed (entry: %s)",
             entry_id,
         )
 
@@ -1822,24 +1873,12 @@ class GoogleFindMyRegenerateAdmTokenButton(GoogleFindMyTokenRefreshButtonBase):
 
         if cache is None:
             _LOGGER.error(
-                "ADM token regeneration failed: no token cache available (entry: %s)",
+                "ADM renewal failed: no entry cache available (entry: %s)",
                 entry_id,
             )
-            return
+            raise self._refresh_failed_error()
 
-        success = await async_regenerate_adm_token(cache=cache)
-
-        if success:
-            self._update_last_pressed()
-            _LOGGER.info(
-                "ADM token regeneration completed successfully (entry: %s)",
-                entry_id,
-            )
-        else:
-            _LOGGER.warning(
-                "ADM token regeneration failed (entry: %s)",
-                entry_id,
-            )
+        await self._async_run_refresh(lambda: async_regenerate_adm_token(cache=cache))
 
 
 # Entity class per button action, used when the setup builds the buttons of

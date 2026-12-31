@@ -6,7 +6,8 @@ The coordinator reads the actions of a fetched list that is not empty
 Half a pair, an empty or unparsable action list, a fetch that raises and an
 empty answer leave the buttons unavailable. An entry without a usable id does
 not touch the other devices, and a running fetch changes nothing. The push
-cooldown blocks Play but not Stop. Every value here is synthetic.
+cooldown greys out neither button; the send path holds a Play back. Every value
+here is synthetic.
 
 The poll harness (``_DummyAPI`` to ``_coordinator``) is taken over from
 ``tests/test_device_tracker_entity_picture.py``: test modules do not import
@@ -26,7 +27,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from homeassistant.helpers.update_coordinator import UpdateFailed
 
-from custom_components.googlefindmy.const import DOMAIN
+from custom_components.googlefindmy.const import DOMAIN, PlaySoundOutcome
 from custom_components.googlefindmy.phone_identity import phone_id_from_android_id
 from custom_components.googlefindmy.ProtoDecoders import DeviceUpdate_pb2, decoder
 from tests.helpers.config_entries_stub import make_config_entry
@@ -145,6 +146,27 @@ def test_unparsable_actions_are_unknown() -> None:
     assert pair_state(row.get("supported_actions")) == "unknown"
 
 
+def _sound_button(name: str, coord: Any, row_id: str) -> Any:
+    """Return the production button ``name`` over ``coord`` without its setup."""
+
+    base = getattr(
+        importlib.import_module("custom_components.googlefindmy.button"), name
+    )
+
+    class _Button(base):  # type: ignore[misc, valid-type]
+        device_id = row_id
+
+        def device_label(self) -> str:
+            return "Tag"
+
+        def coordinator_has_device(self) -> bool:
+            return True
+
+    button = _Button.__new__(_Button)
+    cast(Any, button).coordinator = coord
+    return button
+
+
 def test_absent_device_has_both_buttons_unavailable() -> None:
     coord = LocateStub()
     coord._device_caps["dev-1"] = {
@@ -154,24 +176,8 @@ def test_absent_device_has_both_buttons_unavailable() -> None:
     }
     coord._sound_actions_valid = True
     coord.is_device_present = lambda _device_id: False
-    button_module = importlib.import_module("custom_components.googlefindmy.button")
-
-    def _button(base: type) -> Any:
-        class _Button(base):  # type: ignore[misc, valid-type]
-            device_id = "dev-1"
-
-            def device_label(self) -> str:
-                return "Tag"
-
-            def coordinator_has_device(self) -> bool:
-                return True
-
-        button = _Button.__new__(_Button)
-        cast(Any, button).coordinator = coord
-        return button
-
-    play = _button(button_module.GoogleFindMyPlaySoundButton)
-    stop = _button(button_module.GoogleFindMyStopSoundButton)
+    play = _sound_button("GoogleFindMyPlaySoundButton", coord, "dev-1")
+    stop = _sound_button("GoogleFindMyStopSoundButton", coord, "dev-1")
 
     assert play.available is False
     assert stop.available is False
@@ -367,18 +373,28 @@ async def test_empty_answer_makes_sound_unknown(poll_coordinator: _DummyAPI) -> 
         pytest.param(_phone((1, 5)), _PHONE_ROW, id="phone"),
     ],
 )
-async def test_cooldown_blocks_play_but_not_stop_after_a_real_poll(
+async def test_cooldown_does_not_grey_play_out_after_a_real_poll(
     poll_coordinator: _DummyAPI,
     device: DeviceUpdate_pb2.DeviceMetadata,
     row_id: str,
 ) -> None:
+    """The button stays usable; the send path declines and names the reason."""
+
     api = poll_coordinator
+    api_play = AsyncMock()
+    cast(Any, api).async_play_sound = api_play
     coord = _coordinator()
     api.device_list = _rows(device)
     await coord._async_update_data()
+    coord.is_device_present = lambda _device_id: True
 
     api.push_ready = False
     coord._push_cooldown_until = time.monotonic() + 90
 
-    assert coord.can_play_sound(row_id) is False
+    assert coord.can_play_sound(row_id) is True
     assert coord.can_stop_sound(row_id) is True
+    for name in ("GoogleFindMyPlaySoundButton", "GoogleFindMyStopSoundButton"):
+        assert _sound_button(name, coord, row_id).available is True
+
+    assert await coord.async_play_sound(row_id) is PlaySoundOutcome.SUPPRESSED
+    api_play.assert_not_awaited()

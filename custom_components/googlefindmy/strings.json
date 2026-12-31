@@ -492,7 +492,7 @@
         },
         "device_ids": {
           "name": "Devices (optional)",
-          "description": "Limit the operation to specific devices. Leave empty to target all Google Find My devices."
+          "description": "Selects the config entries these devices belong to. The operation covers each of these entries with all its devices. If neither a device nor a config entry ID is given, the first configured entry is used."
         }
       }
     },
@@ -1193,6 +1193,30 @@
     },
     "locate_device_absent": {
       "message": "This device is not available at the moment: Google has not listed it for a while, or its device list could not be loaded. No location request was sent. If other devices are affected too, check the connection of the integration; otherwise check in Google's Find Hub app whether the device still belongs to this account."
+    },
+    "sound_device_absent": {
+      "message": "This device is not available at the moment: Google has not listed it for a while, or its device list could not be loaded. No sound command was sent. If other devices are affected too, check the connection of the integration; otherwise check in Google's Find Hub app whether the device still belongs to this account."
+    },
+    "token_refresh_cooldown": {
+      "message": "A renewal was started only a moment ago. The token can be renewed again in {seconds} s."
+    },
+    "token_refresh_failed": {
+      "message": "The token could not be renewed. The log entry for this attempt names the reason."
+    },
+    "stats_reset_failed": {
+      "message": "The statistics could not be reset. The log names the reason."
+    },
+    "stats_reset_incomplete": {
+      "message": "The statistics were reset, but a follow-up step failed. Old values may come back after a restart, an old repair notice may remain, or the display may be out of date. The log names the step; press the button again."
+    },
+    "rebuild_registry_invalid_mode": {
+      "message": "Unknown mode {mode}. Use rebuild or migrate. Nothing was changed."
+    },
+    "rebuild_registry_unknown_target": {
+      "message": "Not a config entry or device of this integration: {ids}. Nothing was changed."
+    },
+    "rebuild_registry_failed": {
+      "message": "The maintenance did not succeed for these config entries: {entry_ids}. The log names the reason for each of them."
     },
     "play_sound_failed": {
       "message": "Failed to play sound on {device_id}: {error}"

@@ -492,7 +492,7 @@
         },
         "device_ids": {
           "name": "Appareils (optionnel)",
-          "description": "Limiter l’opération à certains appareils. Laisser vide pour cibler tous les appareils Google Find My."
+          "description": "Sélectionne les entrées de configuration auxquelles ces appareils appartiennent. L’opération porte sur chacune de ces entrées avec tous ses appareils. Si aucun appareil ni aucun ID d’entrée de configuration n’est indiqué, la première entrée configurée est utilisée."
         }
       }
     },
@@ -1193,6 +1193,30 @@
     },
     "locate_device_absent": {
       "message": "Cet appareil n'est pas disponible pour le moment : Google ne le répertorie plus depuis un certain temps, ou la liste des appareils n'a pas pu être chargée. Aucune demande de localisation n'a été envoyée. Si d'autres appareils sont également concernés, vérifiez la connexion de l'intégration ; sinon, vérifiez dans l'application Find Hub de Google si l'appareil appartient toujours à ce compte."
+    },
+    "sound_device_absent": {
+      "message": "Cet appareil n'est pas disponible pour le moment : Google ne le répertorie plus depuis un certain temps, ou la liste des appareils n'a pas pu être chargée. Aucune commande de sonnerie n'a été envoyée. Si d'autres appareils sont également concernés, vérifiez la connexion de l'intégration ; sinon, vérifiez dans l'application Find Hub de Google si l'appareil appartient toujours à ce compte."
+    },
+    "token_refresh_cooldown": {
+      "message": "Un renouvellement vient d'être lancé. Le jeton pourra être renouvelé à nouveau dans {seconds} s."
+    },
+    "token_refresh_failed": {
+      "message": "Le jeton n'a pas pu être renouvelé. L'entrée de journal de cette tentative en indique la raison."
+    },
+    "stats_reset_failed": {
+      "message": "Les statistiques n'ont pas pu être réinitialisées. Le journal en indique la raison."
+    },
+    "stats_reset_incomplete": {
+      "message": "Les statistiques ont été réinitialisées, mais une étape suivante a échoué. D'anciennes valeurs peuvent revenir après un redémarrage, un ancien avis de réparation peut rester affiché, ou l'affichage peut ne pas être à jour. Le journal indique l'étape ; appuyez à nouveau sur le bouton."
+    },
+    "rebuild_registry_invalid_mode": {
+      "message": "Mode inconnu : {mode}. Utilisez rebuild ou migrate. Rien n'a été modifié."
+    },
+    "rebuild_registry_unknown_target": {
+      "message": "Ni une entrée de configuration ni un appareil de cette intégration : {ids}. Rien n'a été modifié."
+    },
+    "rebuild_registry_failed": {
+      "message": "La maintenance n'a pas abouti pour ces entrées de configuration : {entry_ids}. Le journal indique la raison pour chacune."
     },
     "play_sound_failed": {
       "message": "Échec de la lecture du son sur {device_id} : {error}"

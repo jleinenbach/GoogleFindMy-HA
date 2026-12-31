@@ -281,20 +281,14 @@ class LocateOperations(_MixinBase):
     def can_play_sound(self, device_id: str) -> bool:
         """Return True if 'Play Sound' should be enabled for the device.
 
-        **No network in availability path.** The pair rule comes first: only a
-        device whose reported actions complete the phone pair (1, 5) or the
-        tracker pair (31, 32) can play a sound. Then the push cooldown, for
-        every device with a complete pair, phones without a canonical ID
-        included: while the push transport is not ready and a cooldown after a
-        failed request runs, Play stays unavailable.
+        **No network in availability path.** Play follows the pair rule alone:
+        only a device whose reported actions complete the phone pair (1, 5) or
+        the tracker pair (31, 32) can play a sound. A push cooldown does not
+        count here: it passes by itself, and Home Assistant drops a press on an
+        unavailable button without a message. ``async_play_sound`` holds the
+        command back instead, and the caller reports that.
         """
-        if self.sound_pair_state(device_id) != "complete":
-            return False
-        push_blocked = self._api_push_ready() is False
-        if push_blocked and time.monotonic() < self._push_cooldown_until:
-            _LOGGER.debug("Play sound unavailable: push cooldown active")
-            return False
-        return True
+        return self.sound_pair_state(device_id) == "complete"
 
     def can_stop_sound(self, device_id: str) -> bool:
         """Return True if 'Stop Sound' should be enabled for the device.
@@ -493,7 +487,7 @@ class LocateOperations(_MixinBase):
 
                 if not self._api_push_ready():
                     # Only hard-block during the post-failure cooldown window;
-                    # otherwise allow the attempt (mirrors can_play_sound logic).
+                    # otherwise allow the attempt (mirrors async_play_sound).
                     if time.monotonic() < self._push_cooldown_until:
                         _LOGGER.warning(
                             "Manual locate for %s blocked (push transport recovering).",
@@ -1160,7 +1154,7 @@ class LocateOperations(_MixinBase):
         end of the window forward with every press. The window would still be
         bounded -- it never outlives ``last press + cooldown_s`` -- but it also
         gates manual locate and Play Sound for every device (see
-        ``can_play_sound()``), and those stay disabled for as long as the
+        ``async_play_sound()``), and those stay held back for as long as the
         pressing goes on.
 
         The stop itself is still sent; only the window is left alone. The same
@@ -1427,7 +1421,8 @@ class LocateOperations(_MixinBase):
     async def async_play_sound(self, device_id: str) -> PlaySoundOutcome:
         """Play sound on a device using the native async API (no executor).
 
-        Guard with can_play_sound(). Only a failed transport starts the push cooldown.
+        Guard with can_play_sound() and the push cooldown. Only a failed
+        transport starts that cooldown.
 
         **IMPORTANT**: This method tracks the request UUID so that Stop Sound can properly
         cancel the specific Play Sound request. Without UUID tracking, sounds may continue
@@ -1446,16 +1441,15 @@ class LocateOperations(_MixinBase):
             and IRR-CA-PLAY-REMEDY-SPLIT. The bool this method used to return
             merged all three, so one message had to advise on all of them.
         """
-        # ``can_play_sound`` answers "may we send" with a single bool for
-        # conditions whose remedies are opposites, so the cause is told
-        # apart here. Permanent, hence FAILED: the device reports no
-        # complete sound pair; waiting never makes it ring. Transient, hence
-        # SUPPRESSED: no device list answers for the sound actions right now
-        # (the next list ends that), or a push cooldown is running (it passes
-        # within ninety seconds). Reading all of them as SUPPRESSED would tell
-        # the owner of a non-ringing tracker to try again in a moment, forever;
-        # reading a missing list as a push cooldown would name a cause that
-        # does not exist.
+        # The conditions that keep a play from being sent have opposite
+        # remedies, so the cause is told apart here. Permanent, hence FAILED:
+        # the device reports no complete sound pair; waiting never makes it
+        # ring. Transient, hence SUPPRESSED: no device list answers for the
+        # sound actions right now (the next list ends that), or a push cooldown
+        # is running (it passes within ninety seconds). Reading all of them as
+        # SUPPRESSED would tell the owner of a non-ringing tracker to try again
+        # in a moment, forever; reading a missing list as a push cooldown would
+        # name a cause that does not exist.
         # getattr, like the timestamp store below: some tests build the
         # coordinator via __new__ and never run __init__, and a gate that
         # raises AttributeError before the api call would fail them for a
@@ -1500,19 +1494,20 @@ class LocateOperations(_MixinBase):
                     "the sound actions; the next device list decides"
                 )
                 return PlaySoundOutcome.SUPPRESSED
-            if self.sound_pair_state(device_id) != "complete":
-                # The list is there and names no complete pair for this device,
-                # but no ``can_ring`` verdict came with it. As above: the cause,
-                # no id.
-                _LOGGER.warning(
-                    "Play Sound was refused: the device does not report a complete "
-                    "pair of sound actions. Waiting will not change this."
-                )
-                return PlaySoundOutcome.FAILED
-            _LOGGER.debug(
-                "Suppressing play_sound call for %s: push cooldown active",
-                device_id,
+            # The list is there and names no complete pair for this device, but
+            # no ``can_ring`` verdict came with it. As above: the cause, no id.
+            _LOGGER.warning(
+                "Play Sound was refused: the device does not report a complete "
+                "pair of sound actions. Waiting will not change this."
             )
+            return PlaySoundOutcome.FAILED
+        if (
+            self._api_push_ready() is False
+            and time.monotonic() < self._push_cooldown_until
+        ):
+            # Only the running cooldown holds the play back; a push transport
+            # that is merely unconfirmed does not.
+            _LOGGER.debug("Suppressing play_sound call: push cooldown active")
             return PlaySoundOutcome.SUPPRESSED
         try:
             # Registered before the request, so a push 3 that overtakes the
@@ -1769,11 +1764,10 @@ class LocateOperations(_MixinBase):
         # _stop_would_be_correlated().
         used_own_fresh_key = self._stop_would_be_correlated(device_id)
 
-        # Less strict than can_play_sound(): stopping is harmless but still
-        # requires push readiness.
+        # Stopping is harmless but still requires push readiness.
         if not self._api_push_ready():
             # ... with exactly one exception, and it runs OPPOSITE to
-            # can_play_sound() and the manual-locate guard above, which treat an
+            # async_play_sound() and the manual-locate guard above, which treat an
             # active cooldown as the hard block and a merely unconfirmed
             # transport as passable.
             #

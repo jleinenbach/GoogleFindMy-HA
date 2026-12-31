@@ -1004,6 +1004,7 @@ these rules:
   latest list (`sound_pair.py`, `api._sound_path`). Sound buttons exist only as a pair: actions 1 and 5 (phone path) or 31 and 32 (tracker path); when both pairs are reported, the phone path wins.
   A phone without a target in the phone list falls back to the tracker path when 31 and 32 are reported.
   `can_play_sound` and `can_stop_sound` return `False` for a row without a complete pair.
+  A push cooldown greys out neither button; the send path (`async_play_sound`) checks it and declines.
   The actions are known as soon as a fetched list is not empty, and they stay known while the next fetch runs; a
   failed fetch or an empty answer makes them unknown. An entry without a usable ID never makes the actions of the
   other devices unknown; such a list only does not count towards the removal of sound buttons.

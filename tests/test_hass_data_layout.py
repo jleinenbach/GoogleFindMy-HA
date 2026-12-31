@@ -356,8 +356,9 @@ class _StubConfigEntries:
         if isinstance(version_value, int):
             entry.version = version_value
 
-    async def async_reload(self, entry_id: str) -> None:
+    async def async_reload(self, entry_id: str) -> bool:
         self.reload_calls.append(entry_id)
+        return True
 
     async def async_unload(self, entry_id: str) -> bool:
         self.unload_calls.append(entry_id)
