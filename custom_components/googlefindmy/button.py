@@ -1333,14 +1333,15 @@ class GoogleFindMyPlaySoundButton(GoogleFindMyButtonEntity):
         """Return True only if the device is present AND can likely play a sound.
 
         Presence has priority: if the device is absent from the latest Google list,
-        the button is unavailable regardless of capability/push readiness.
+        the button is unavailable regardless of its capability. A push cooldown
+        does not count: the service holds the command back and says so.
         """
         dev_id = self.device_id
         device_label = self.device_label()
         if not self._is_present():
             return False
         try:
-            # Capability / push readiness gate
+            # Capability gate
             return bool(self.coordinator.can_play_sound(dev_id))
         except (AttributeError, TypeError) as err:
             _LOGGER.debug(
@@ -1406,15 +1407,12 @@ class GoogleFindMyStopSoundButton(GoogleFindMyButtonEntity):
 
     @property
     def available(self) -> bool:
-        """Return True if the device is present; do not couple to Play gating.
+        """Return True if the device is present and offers Stop.
 
-        Rationale:
-        - The Play button may be intentionally unavailable during in-flight/cooldown.
-        - Stopping must remain possible in that phase.
-        We therefore:
-          1) require presence, and
-          2) prefer a dedicated `can_stop_sound()` if provided by the coordinator,
-             otherwise assume stopping is allowed when the device is present.
+        A dedicated ``can_stop_sound()`` decides if the coordinator has one;
+        otherwise stopping is allowed while the device is present. Neither Stop
+        nor Play turns unavailable during a push cooldown: the service holds a
+        command back and says so.
         """
         dev_id = self.device_id
         device_label = self.device_label()

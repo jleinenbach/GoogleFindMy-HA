@@ -216,6 +216,8 @@ async def test_an_accepted_play_records_when_nova_accepted_it(
     coordinator._note_push_transport_problem = lambda: None  # type: ignore[attr-defined]
     coordinator._set_auth_state = lambda **kwargs: None  # type: ignore[attr-defined]
     coordinator.can_play_sound = lambda _device_id: True  # type: ignore[assignment]
+    coordinator._api_push_ready = lambda: True  # type: ignore[attr-defined]
+    coordinator._push_cooldown_until = 0.0  # type: ignore[attr-defined]
 
     async def _save() -> None:
         return None

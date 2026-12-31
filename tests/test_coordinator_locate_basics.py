@@ -256,7 +256,7 @@ class TestCanRequestLocation:
 
 
 class TestCanPlaySound:
-    """Exercise ``can_play_sound``: the pair rule first, then the push cooldown."""
+    """Exercise ``can_play_sound``: the pair rule alone, whatever the push does."""
 
     def test_complete_pair_can_play(self, coord: LocateStub) -> None:
         _give_tracker_pair(coord)
@@ -267,7 +267,7 @@ class TestCanPlaySound:
         coord._sound_actions_valid = True
         assert coord.can_play_sound("dev-1") is False
 
-    def test_push_not_ready_with_cooldown_blocks(
+    def test_push_not_ready_with_cooldown_does_not_block(
         self, coord: LocateStub, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         _give_tracker_pair(coord)
@@ -277,7 +277,7 @@ class TestCanPlaySound:
             lambda: 100.0,
         )
         coord._push_cooldown_until = 200.0
-        assert coord.can_play_sound("dev-1") is False
+        assert coord.can_play_sound("dev-1") is True
 
     def test_push_not_ready_without_cooldown_keeps_play(
         self, coord: LocateStub, monkeypatch: pytest.MonkeyPatch
@@ -725,8 +725,8 @@ class TestAsyncPlaySoundGating:
     ) -> None:
         """The permanent half of the gate must not advise waiting.
 
-        ``can_play_sound`` answers two conditions with one ``False``: a
-        capability that says the device cannot ring, and an active push
+        A play is declined here for two kinds of reason: a capability that
+        says the device cannot ring, and a condition such as an active push
         cooldown. Only the second passes with time. Reporting the first as
         SUPPRESSED would tell the owner of a non-ringing tracker to try again in
         a moment, forever.
@@ -767,6 +767,23 @@ class TestAsyncPlaySoundGating:
 
         assert outcome is PlaySoundOutcome.SUPPRESSED
         coord.api.async_play_sound.assert_not_called()
+
+    async def test_play_is_sent_when_push_is_not_ready_without_a_pause(
+        self, coord: LocateStub
+    ) -> None:
+        """An unconfirmed push transport alone holds nothing back."""
+
+        _give_tracker_pair(coord)
+        coord._api_push_ready = MagicMock(return_value=False)
+        coord._push_cooldown_until = 0.0
+        coord.api.async_play_sound.return_value = PlaySoundResult(
+            SoundDispatchOutcome.ACCEPTED, "uuid-play"
+        )
+
+        outcome = await coord.async_play_sound("dev-1")
+
+        assert outcome is PlaySoundOutcome.ACCEPTED
+        coord.api.async_play_sound.assert_awaited_once_with("dev-1")
 
     @pytest.mark.parametrize("device_id", ["dev-1", "aphone-" + "0" * 32])
     @pytest.mark.parametrize("caps", [None, {"can_ring": True}])
