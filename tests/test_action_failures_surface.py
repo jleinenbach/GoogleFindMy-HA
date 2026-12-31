@@ -183,7 +183,7 @@ def _sound_handler(
         async_stop_sound=call,
         get_device_display_name=MagicMock(return_value="Tag"),
     )
-    entry = SimpleNamespace(
+    entry = make_config_entry(
         entry_id="e1",
         title="Account",
         runtime_data=SimpleNamespace(coordinator=coordinator),
