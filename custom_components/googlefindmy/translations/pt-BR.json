@@ -1225,7 +1225,7 @@
       "message": "Não foi possível iniciar o Play Sound para {device_id}. A entrada de log desta tentativa indica o motivo; normalmente é um login expirado, um token ausente, um erro de servidor ou de rede, ou um limite de requisições."
     },
     "play_sound_suppressed": {
-      "message": "O Play Sound para {device_id} não foi enviado. O Home Assistant não consegue alcançar o dispositivo no momento; tente novamente em instantes."
+      "message": "O Play Sound para {device_id} não foi enviado. O Home Assistant não consegue alcançar o dispositivo no momento, ou a integração está sendo encerrada ou o Home Assistant está desligando; tente novamente em instantes."
     },
     "stop_sound_failed": {
       "message": "Falha ao interromper o som em {device_id}: {error}"

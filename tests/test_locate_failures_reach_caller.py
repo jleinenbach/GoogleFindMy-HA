@@ -372,15 +372,17 @@ async def test_push_pause_reaches_the_service_caller(
 
 @pytest.mark.parametrize("case", _ACCOUNT_CASES)
 @pytest.mark.asyncio
-async def test_failed_locate_from_the_button_ends_quietly(
+async def test_failed_locate_from_the_button_reaches_the_press(
     monkeypatch: pytest.MonkeyPatch,
     full_ctx: dict[str, Any],  # noqa: F811
     case: str,
 ) -> None:
-    """The button does not wait, so an error would only log a traceback."""
-    how, make, _key = _ACCOUNT_CASES[case]
+    """The button waits for the action and gets the same error as any caller."""
+    how, make, key = _ACCOUNT_CASES[case]
     coordinator = _coordinator(_api(monkeypatch, how, make()))
-    await _call(full_ctx, monkeypatch, coordinator, origin="button")
+    with pytest.raises(HomeAssistantError) as excinfo:
+        await _call(full_ctx, monkeypatch, coordinator, origin="button")
+    _assert_error(excinfo.value, key)
 
 
 @pytest.mark.parametrize(
@@ -457,7 +459,11 @@ async def test_absorbed_failure_reaches_the_manual_caller(
         assert cause is not None and cause.__cause__ is not None
         placeholders = excinfo.value.translation_placeholders or {}
         assert placeholders["error"] == str(cause.__cause__) != ""
-    await _call(full_ctx, monkeypatch, _coordinator(coordinator.api), origin="button")
+    with pytest.raises(HomeAssistantError) as excinfo:
+        await _call(
+            full_ctx, monkeypatch, _coordinator(coordinator.api), origin="button"
+        )
+    _assert_error(excinfo.value, key)
 
 
 @pytest.mark.asyncio

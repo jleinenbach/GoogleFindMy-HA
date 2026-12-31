@@ -280,8 +280,8 @@ type, `PlaySoundOutcome`, and `services.py` turns it into one of two messages:
 | `PlaySoundOutcome` | Reached by | User message | Remedy |
 |---|---|---|---|
 | `ACCEPTED` | `SoundDispatchOutcome.ACCEPTED` | none (the call succeeds) | none -- though "accepted" is still a statement about the submission, not about the device (IRR-CA-NO-RING-CONFIRMATION) |
-| `SUPPRESSED` | the readiness gate, in two cases: an active push cooldown on a device with a complete sound pair, or no current device list that reports the sound actions (before the first list, after a failed fetch or an empty answer) | `play_sound_suppressed` | wait; the window clears itself within 90 seconds, the next device list ends the other case |
-| `FAILED` | everything else: `can_ring is False`, a current list without a complete sound pair for the device, all six non-accepting `SoundDispatchOutcome` members, `ConfigEntryAuthFailed`, a connection error, an unexpected exception, and any value from outside the enum | `play_sound_rejected` | read the log entry, then act on what it names |
+| `SUPPRESSED` | three cases. The readiness gate: an active push cooldown on a device with a complete sound pair, or no current device list that reports the sound actions (before the first list, after a failed fetch or an empty answer). The unload: the entry was unloaded or Home Assistant stopped before it was the turn of the play (IRR-CA-SOUND-COMMAND-ORDER) | `play_sound_suppressed` | wait; the window clears itself within 90 seconds, the next device list ends the second case, the restarted entry the third |
+| `FAILED` | everything else: `can_ring is False`, a current list without a complete sound pair for the device, all six non-accepting `SoundDispatchOutcome` members, `ConfigEntryAuthFailed`, a connection error, an unexpected exception, a play withdrawn by a later stop (IRR-CA-SOUND-COMMAND-ORDER), and any value from outside the enum | `play_sound_rejected` | read the log entry, then act on what it names |
 
 This is the split the stop path has carried since `StopSoundOutcome` landed, and
 the dividing line is the same: the REMEDY, not how far the request travelled.
@@ -338,11 +338,12 @@ things in one breath: it stores a cancel key, and it correctly arms the
 the stop for that play used to be suppressed for the first 90 seconds after
 it, which is exactly when a user reaches for the Stop button. (How long the
 ring itself lasts is a different timer on a different layer, and nothing here
-claims to know it.) `async_stop_sound` therefore passes the readiness gate in
-exactly one case: a window is running **and** an own fresh play exists for the
-device, that is, our own cached play key exists and is still fresh. The stop
-itself carries a fresh request UUID of its own; a caller-supplied UUID plays no
-part.
+claims to know it.) `async_stop_sound` therefore passes the readiness gate only
+while a window is running, and only for an own play: either an own fresh play
+exists for the device, that is, our own cached play key exists and is still
+fresh, or a play for it is still waiting or on the wire and has no key yet
+(IRR-CA-SOUND-COMMAND-ORDER). The stop itself carries a fresh request UUID of
+its own; a caller-supplied UUID plays no part.
 
 *Revised (fresh stop UUID, IRR-CA-STOP-FRESH-REQUEST-UUID):* the predicate
 used to read "the stop would be correlated", that is, the stop carries our own
@@ -375,8 +376,9 @@ transport as passable. Two limits keep the exception honest:
 `_stop_would_be_correlated(device_id)` is the single definition of "an own
 fresh play exists" behind this gate and the ring-start hold
 (IRR-CA-STOP-WAITS-FOR-RING-START); it takes no request UUID, because none can
-take part in the answer. The outcome does not depend on it, every
-accepted tracker stop is `CANCELLED`. A second inline derivation at any site is
+take part in the answer. A play without an answer has no key, so the predicate
+does not see it: the gate adds that one case itself, and the hold asks only
+after the answer. The outcome does not depend on it, every accepted tracker stop is `CANCELLED`. A second inline derivation at any site is
 the drift the extraction exists to prevent, and
 `tests/test_coordinator_locate_basics.py` pins the sites to it. It used to
 decide whether an accepted stop may spend the cached key
@@ -483,14 +485,17 @@ event with the measured latency.
   feed, such a push 3 was taken by the locate callback, and a held stop would
   have waited for the 12 s bound.
 - **What does not wait.** A stop for a device without an own fresh accepted
-  play is sent at once, because nothing tells us when that ring began; a
+  play is not held for a ring start (it still waits for its turn behind earlier
+  commands, IRR-CA-SOUND-COMMAND-ORDER), because nothing tells us when that ring began; a
   caller-supplied UUID changes nothing. An ambiguous play neither arms nor
   releases the hold: a stop after it waits only as long as an earlier accepted
   play of the same device would hold it anyway (unconfirmed, up to the bound
   after acceptance, or confirmed and still within the short wait after push 3). A stop the
   readiness gate declines is declined at once rather than after the wait.
 - **Concurrency and unload.** Two stops of one device share one task and put
-  one stop on the wire; every caller waits on it through `asyncio.shield`.
+  one stop on the wire, unless a play was given between them
+  (IRR-CA-SOUND-COMMAND-ORDER); every caller waits on it through
+  `asyncio.shield`.
   Unload and a stopping Home Assistant release every held stop as
   `SUPPRESSED` (never sent).
 - **Deviation from Google.** Google's Find Hub website offers its stop only
@@ -509,6 +514,53 @@ Tests: `tests/test_stop_waits_for_ring_start.py`
 `::test_hold_releases_without_any_state`,
 `::test_parallel_stops_send_once`, `::test_shutdown_releases_waiters`) and
 `tests/test_sound_feedback_push_routing.py`.
+
+**IRR-CA-SOUND-COMMAND-ORDER (sound commands of one device run in the order
+given).** `async_play_sound` and `async_stop_sound` take turns per device
+through one `asyncio.Lock`, which serves its waiters first come, first served.
+A command queues within the call itself (a play and a tracker stop start an
+eager task, a phone stop runs in its caller), so the order is the order of the
+calls, also for two calls in the same pass of the event loop. Other devices do
+not wait. The queue belongs to the coordinator: a device in two configured
+accounts has one queue per account, and a reload of the entry starts a new one.
+
+- **Why a stop waits for an earlier play.** A play stores its request UUID and
+  its ring session only with the answer from Google. A stop given before that
+  answer found neither, skipped the ring-start hold and reached Google before
+  the play it was meant to end: both commands were accepted and the device rang
+  on. For the same reason `_stop_would_be_correlated` is asked for the hold only
+  when it is the turn of the stop.
+- **Why a play waits for an earlier stop.** A stop can be held back for up to
+  12 s and more (IRR-CA-STOP-WAITS-FOR-RING-START). A play given in that time
+  used to go out first and was then ended by the older stop. Now the last
+  command decides. A stop after such a play is a stop of its own and does not
+  join the one before it.
+- **The bound, and what happens at it.** A stop waits at most
+  `STOP_SOUND_ORDER_WAIT_MAX_S` (30 s, the length of one request) for an
+  earlier play. After that the play is withdrawn, reports `FAILED` with a
+  warning in the log, and the stop goes out as soon as it is its turn. Only plays given before the stop
+  are withdrawn. The bound is a timer that cancels those plays and not a
+  timeout around the lock, because a stop that gives up waiting would lose its
+  place to a later play.
+- **What the bound costs.** Google may already have accepted the withdrawn
+  request. The stop then follows at once, without the ring-start hold, and may
+  meet the start of the ring. The request UUID of the withdrawn play is lost
+  with it, so a ring it starts yields no `ring_start_confirmed` event, and a
+  further stop during a push cooldown is `SUPPRESSED` like one for a device we
+  did not ring.
+- **No bound behind an earlier stop.** Withdrawing a stop could leave the
+  device ringing, so a play, and a stop that does not share the request of the
+  earlier one, wait until that stop is through. With all retries that can take
+  several minutes.
+- **Push cooldown.** The exception for a stop of an own play
+  (IRR-CA-STOP-BREAKS-SELF-INFLICTED-COOLDOWN) also covers a play that is still
+  waiting or on the wire, not one that was declined and never sent.
+- **Phones.** A phone stop waits for earlier commands in the same way, but not
+  for the ring.
+- **Unload.** A command that is still waiting for its turn, or is given only
+  after the unload, is not sent and ends as `SUPPRESSED`. A play already on the wire runs to its end.
+
+Tests: `tests/test_sound_command_order.py`.
 
 **IRR-CA-STOP-FRESH-REQUEST-UUID (every tracker stop carries a fresh request
 UUID, like Google's website).** A tracker stop used to carry the request UUID

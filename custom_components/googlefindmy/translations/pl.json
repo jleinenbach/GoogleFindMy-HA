@@ -1225,7 +1225,7 @@
       "message": "Nie udało się uruchomić polecenia Play Sound dla {device_id}. Wpis w dzienniku dla tej próby podaje przyczynę; zwykle jest to wygasłe logowanie, brakujący token, błąd serwera lub sieci albo ograniczenie liczby żądań."
     },
     "play_sound_suppressed": {
-      "message": "Nie wysłano polecenia Play Sound dla {device_id}. Home Assistant nie może teraz połączyć się z urządzeniem; spróbuj ponownie za chwilę."
+      "message": "Nie wysłano polecenia Play Sound dla {device_id}. Home Assistant nie może teraz połączyć się z urządzeniem albo integracja jest zamykana lub Home Assistant się wyłącza; spróbuj ponownie za chwilę."
     },
     "stop_sound_failed": {
       "message": "Nie udało się zatrzymać dźwięku na {device_id}: {error}"

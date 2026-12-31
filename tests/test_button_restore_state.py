@@ -99,12 +99,12 @@ async def test_button_records_last_pressed_on_press() -> None:
 async def test_locate_button_does_not_claim_success(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """The fire-and-forget locate button reports dispatch, never success.
+    """A locate that ended without an error is reported as ended, not as a success.
 
-    ``blocking=False`` means the service result is never observed at this call
-    site, so an INFO line saying "Successfully submitted" asserts an outcome
-    nobody looked at -- the same class of unbacked success claim that made the
-    Stop Sound button report a stop for a ring that kept playing (BSkando#195).
+    The button waits for the action, but no error does not mean that a location
+    arrived: a tracker out of range ends without one. Claiming success would be
+    the same class of unbacked claim that made the Stop Sound button report a
+    stop for a ring that kept playing (BSkando#195).
     """
 
     service_call = AsyncMock()
@@ -130,15 +130,15 @@ async def test_locate_button_does_not_claim_success(
     )
     button.hass = hass
 
-    with caplog.at_level("INFO", logger="custom_components.googlefindmy.button"):
+    with caplog.at_level("DEBUG", logger="custom_components.googlefindmy.button"):
         await button.async_press()
 
     service_call.assert_awaited_once_with(
         DOMAIN,
         SERVICE_LOCATE_DEVICE,
         {"device_id": "device-1", "origin": "button"},
-        blocking=False,
+        blocking=True,
         context=button._context,
     )
     assert "Successfully" not in caplog.text
-    assert "outcome not awaited" in caplog.text
+    assert "Manual locate finished for Tracker" in caplog.text

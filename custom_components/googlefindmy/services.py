@@ -1373,15 +1373,12 @@ async def async_register_services(hass: HomeAssistant, ctx: dict[str, Any]) -> N
             raise
         except Exception as err:
             raise _locate_failed_error(str(raw_device_id), err) from err
-        # The locate button sets ``origin`` and has already shown a refusal to
-        # the person pressing. It does not wait for the result, so an error here
-        # would only add a traceback; the coordinator logs a refusal that arose
-        # since. Without a user in the context the floor applies.
-        from_button = call.data.get("origin") == "button"
-        if not from_button:
-            runtime.coordinator.raise_if_locate_refused(canonical_id, press=False)
+        # The locate button sets ``origin``. It decides one thing only: a press by
+        # a user skips the floor. Without a user in the context the floor applies.
+        press = call.data.get("origin") == "button" and bool(call.context.user_id)
+        runtime.coordinator.raise_if_locate_refused(canonical_id, press=press)
         try:
-            if from_button and call.context.user_id:
+            if press:
                 await runtime.coordinator.async_locate_device(
                     canonical_id, button_press=True
                 )
@@ -1390,11 +1387,6 @@ async def async_register_services(hass: HomeAssistant, ctx: dict[str, Any]) -> N
         except ServiceValidationError:
             raise
         except (LocationRequestNotAcceptedError, LocateFailedError) as err:
-            # The button does not wait for the result (blocking=False), so an
-            # error would only add a traceback; the reason is in the log, for a
-            # few temporary failures only at debug level.
-            if call.data.get("origin") == "button":
-                return
             raise _locate_error(str(raw_device_id), err) from err
         except Exception as err:
             raise _locate_failed_error(str(raw_device_id), err) from err

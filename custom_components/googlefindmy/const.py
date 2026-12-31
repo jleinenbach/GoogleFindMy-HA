@@ -186,6 +186,13 @@ STOP_SOUND_RING_START_WAIT_MAX_S: Final = 12.0
 # running ring went through. Measurement plus convention, not a protocol value.
 STOP_SOUND_DELAY_AFTER_RING_START_S: Final = 1.5
 
+# Longest wait, in seconds, of a stop for an earlier play of the same device
+# that has not been answered yet. It is the length of one request to Google
+# (``NOVA_REQUEST_TOTAL_TIMEOUT_S``). A play that needs longer is either retrying,
+# which can take minutes, or still waiting behind an earlier stop. It is then
+# withdrawn, and the stop goes out as soon as it is its turn.
+STOP_SOUND_ORDER_WAIT_MAX_S: Final = 30.0
+
 
 class StopSoundOutcome(StrEnum):
     """Outcome of a Stop Sound attempt.
@@ -224,8 +231,8 @@ class StopSoundOutcome(StrEnum):
     """Never sent, because this integration declined to send it.
 
     Three causes: a push transport that is not ready yet, the entry being
-    unloaded or Home Assistant stopping while the stop was held back for the
-    ring start (AE-8), and, for a phone listed without a canonical ID, no
+    unloaded or Home Assistant stopping while the stop waited for its turn or
+    for the ring start (AE-8), and, for a phone listed without a canonical ID, no
     current device list that reports its sound actions. The command never
     reached the network, the condition is local and transient, and the only
     useful advice is to retry shortly.
@@ -324,12 +331,13 @@ class PlaySoundOutcome(StrEnum):
     SUPPRESSED = "suppressed"
     """Never sent, because a local condition that clears itself said no.
 
-    Two conditions qualify, and each ends without the user: a running push
+    Three conditions qualify, and each ends without the user: a running push
     cooldown on a device with a complete sound pair (it passes within ninety
-    seconds), and no current device list that reports the sound actions (before
+    seconds), no current device list that reports the sound actions (before
     the first list, after a failed fetch or an empty answer; the next list ends
-    it). "Try again in a moment" is the whole of the advice for both; the DEBUG
-    log names which one it was.
+    it), and the entry being unloaded or Home Assistant stopping before it was
+    the turn of the play. "Try again in a moment" is the whole of the advice for
+    all three; the DEBUG log names which one it was.
 
     A device whose reported actions hold no complete sound pair does NOT
     qualify, however local that verdict is: waiting never changes it. It is
@@ -341,6 +349,7 @@ class PlaySoundOutcome(StrEnum):
     """The attempt was made or refused, and waiting is not the answer.
 
     Covers everything ``SUPPRESSED`` does not: a device that cannot ring, a
+    play withdrawn because a later stop waited too long for it, a
     missing action token, an expired sign-in, a server rejection, a rate limit,
     a network error, and a bug of this integration's own.
 

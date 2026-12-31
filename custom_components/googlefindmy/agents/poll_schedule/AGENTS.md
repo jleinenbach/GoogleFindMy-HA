@@ -30,18 +30,17 @@ poll cycle, the wake-up and the location request clock stay in the index
   Requests without a user and the services `locate_device` and `locate_external` also keep the floor
   `tracker_request_floor_s()` after the last POST. Every one of these refusals, and a service call for an ignored
   tracker, raises a translated error before the request (`raise_if_locate_refused`); the checks under the device lock
-  stay authoritative and list the same reasons. The one quiet case is a refusal that arises after the button has sent
-  its call (`origin: button`): the coordinator only logs it. The button does not wait for the result, because
-  `PARALLEL_UPDATES` lets one button action run at a time and a waiting locate would hold up Stop Sound; an error of
-  the submission itself reaches the user. A manual POST sets the stamp the automatic floor is measured from. The
-  button is unavailable only while the tracker is absent or ignored; presence follows the device list. It leaves out
-  `super().available` on purpose: one timed-out tracker can fail the update of the whole account, and Home Assistant
-  drops a press on an unavailable button without a message. Pinned by
+  stay authoritative and list the same reasons. A press waits for the result and reports every error of the action, also
+  a refusal that arises after the button has sent its call. It holds up no other button: `PARALLEL_UPDATES` in
+  `button.py` is 0 and has to stay 0 while a press can wait that long. A manual POST sets the stamp the automatic
+  floor is measured from. The button is unavailable only while the tracker is absent or ignored; presence follows the
+  device list. It leaves out `super().available` on purpose: one timed-out tracker can fail the update of the whole
+  account, and Home Assistant drops a press on an unavailable button without a message. Pinned by
   `tests/test_coordinator_tracker_guard.py::test_floor_blocks_manual_after_auto_send`,
   `::test_manual_locate_not_blocked_by_other_tracker_cycle`,
   `tests/test_coordinator_per_tracker_interval.py::test_presence_ttl_ignores_tracker_interval`,
   `tests/test_locate_button_ha_convention.py::test_locate_button_available_inside_floor`,
-  `::test_locate_button_available_after_a_failed_account_update`, `::test_press_reports_an_error_of_the_submission`
+  `::test_locate_button_available_after_a_failed_account_update`, `::test_locate_press_waits_and_reports_a_failure`
   and `::test_user_press_stamps_and_the_cycle_keeps_its_floor`.
 * The setup converts the stored account interval only while the marker `OPT_POLL_INTERVAL_EXACT` is missing, and
   writes value and marker in one update, so a second setup changes nothing. Pinned by

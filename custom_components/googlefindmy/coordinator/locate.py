@@ -19,7 +19,8 @@ import asyncio
 import logging
 import math
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, cast
 
 from aiohttp import ClientConnectionError, ClientError
@@ -28,12 +29,14 @@ from homeassistant.exceptions import (
     HomeAssistantError,
     ServiceValidationError,
 )
+from homeassistant.util.async_ import create_eager_task
 
 from .._reauth_reason import ReauthReasonCode
 from ..Auth.log_safety import describe_exception, exception_origin
 from ..const import (
     DOMAIN,
     STOP_SOUND_DELAY_AFTER_RING_START_S,
+    STOP_SOUND_ORDER_WAIT_MAX_S,
     STOP_SOUND_RING_START_WAIT_MAX_S,
     TRACKER_POLL_INTERVAL_MIN_S,
     LocateFailureReason,
@@ -392,8 +395,8 @@ class LocateOperations(_MixinBase):
         """Raise a translated error when a manual locate would be refused now.
 
         Mirrors the checks ``async_locate_device`` makes under the device
-        lock, so a caller that cannot await the result (the locate button) can
-        show the reason. The check under the lock stays authoritative.
+        lock, so the reason is named before the request begins. The check under
+        the lock stays authoritative.
         """
         if self.is_ignored(device_id):
             raise ServiceValidationError(
@@ -1011,9 +1014,7 @@ class LocateOperations(_MixinBase):
                     # a moment. The poll loop logs the SAME condition at DEBUG, and
                     # that is the same rule rather than an inconsistency: it runs
                     # unattended and repeatedly. The error text of the service sends
-                    # the user to this record, and after a button press the log is
-                    # the only place that shows the failure, because the button
-                    # does not wait for the result.
+                    # the user to this record.
                     #
                     # Two neighbours could be read as precedent, and exactly one of
                     # them is. NOT the `NovaRateLimitError` / `NovaHTTPError` handlers
@@ -1190,6 +1191,10 @@ class LocateOperations(_MixinBase):
         and whether the stop may be held back until the ring of our latest
         accepted play has started (IRR-CA-STOP-NOT-INTO-RING-START). The play
         UUID itself is never spent by a stop (IRR-CA-STOP-KEEPS-CANCEL-KEY).
+
+        A play without an answer has no play UUID yet, so it does not count here.
+        The cooldown gate adds that case itself; the hold asks only once such a
+        play has been answered (IRR-CA-SOUND-COMMAND-ORDER).
         """
         cached_uuid = self._sound_request_uuids.get(device_id)
         if cached_uuid is None:
@@ -1307,6 +1312,76 @@ class LocateOperations(_MixinBase):
             self._pending_tracker_stops = stops
         return stops
 
+    def _running_stops(self) -> set[asyncio.Task[StopSoundOutcome]]:
+        """Return every unfinished tracker stop task, created lazily.
+
+        ``_tracker_stops`` holds the stop a new caller may join, at most one per
+        device. A new play takes that entry out while its task may still run, so
+        the unload needs this second view to settle all of them.
+        """
+        running: set[asyncio.Task[StopSoundOutcome]] | None = getattr(
+            self, "_running_tracker_stops", None
+        )
+        if running is None:
+            running = set()
+            self._running_tracker_stops = running
+        return running
+
+    def _sound_order_lock(self, device_id: str) -> asyncio.Lock:
+        """Return the lock that puts the sound commands of a device in order.
+
+        ``asyncio.Lock`` serves its waiters first come, first served, and that
+        is the whole mechanism (IRR-CA-SOUND-COMMAND-ORDER).
+        """
+        locks: dict[str, asyncio.Lock] | None = getattr(
+            self, "_sound_order_locks", None
+        )
+        if locks is None:
+            locks = {}
+            self._sound_order_locks = locks
+        return locks.setdefault(device_id, asyncio.Lock())
+
+    def _pending_plays_of(self, device_id: str) -> set[asyncio.Task[PlaySoundOutcome]]:
+        """Return the plays of a device that are waiting or on the wire."""
+        plays: dict[str, set[asyncio.Task[PlaySoundOutcome]]] | None = getattr(
+            self, "_pending_plays", None
+        )
+        if plays is None:
+            plays = {}
+            self._pending_plays = plays
+        return plays.setdefault(device_id, set())
+
+    @asynccontextmanager
+    async def _sound_order_for_stop(self, device_id: str) -> AsyncIterator[None]:
+        """Hold the turn of a stop among the sound commands of its device.
+
+        The stop waits for every command given before it. A play among them that
+        is still unanswered after ``STOP_SOUND_ORDER_WAIT_MAX_S`` is withdrawn,
+        so the stop is not kept waiting through minutes of retries. Only plays
+        given before this stop are withdrawn, never a later one, and never an
+        earlier stop: withdrawing that could leave the device ringing.
+        """
+        lock = self._sound_order_lock(device_id)
+        ahead = tuple(self._pending_plays_of(device_id))
+
+        def _withdraw() -> None:
+            for play in ahead:
+                play.cancel()
+
+        # A timer, not asyncio.timeout(): giving up lock.acquire() would lose the
+        # place in the queue, and a later play would go out before this stop.
+        timer = asyncio.get_running_loop().call_later(
+            STOP_SOUND_ORDER_WAIT_MAX_S, _withdraw
+        )
+        try:
+            await lock.acquire()
+        finally:
+            timer.cancel()
+        try:
+            yield
+        finally:
+            lock.release()
+
     async def _async_close_ring_sessions(self) -> None:
         """Release every stop waiting for a ring start; idempotent.
 
@@ -1319,8 +1394,7 @@ class LocateOperations(_MixinBase):
         (it may have left). Every caller returns once its task settled.
         """
         self._ring_sessions().close()
-        stops = getattr(self, "_pending_tracker_stops", None)
-        tasks = [task for task in (stops or {}).values() if not task.done()]
+        tasks = [task for task in self._running_stops() if not task.done()]
         for task in tasks:
             task.cancel()
         if tasks:
@@ -1440,7 +1514,47 @@ class LocateOperations(_MixinBase):
             REMEDY, not where the decision was taken; see ``PlaySoundOutcome``
             and IRR-CA-PLAY-REMEDY-SPLIT. The bool this method used to return
             merged all three, so one message had to advise on all of them.
+
+        The play waits for every earlier sound command of the same device
+        (IRR-CA-SOUND-COMMAND-ORDER). ``FAILED`` is also the answer when a later
+        stop waited too long for it and withdrew it, ``SUPPRESSED`` also when the
+        integration is unloading.
         """
+        # A stop given from now on follows this play. It must not join a stop
+        # given before it, so that one leaves the directory of joinable stops.
+        self._tracker_stops().pop(device_id, None)
+        plays = self._pending_plays_of(device_id)
+        # Eager: the order is the order of the calls. A task that starts in the
+        # next loop pass would queue behind a stop given after this play.
+        task: asyncio.Task[PlaySoundOutcome] = create_eager_task(
+            self._async_play_in_turn(device_id), name="googlefindmy_play_sound"
+        )
+        plays.add(task)
+        task.add_done_callback(plays.discard)
+        try:
+            return await task
+        except asyncio.CancelledError:
+            current = asyncio.current_task()
+            if current is not None and current.cancelling():
+                raise  # the caller gave up, not a later stop
+            _LOGGER.warning(
+                "Play Sound was withdrawn: a later Stop Sound waited too long for it"
+            )
+            return PlaySoundOutcome.FAILED
+
+    async def _async_play_in_turn(self, device_id: str) -> PlaySoundOutcome:
+        """Send a play once every earlier sound command of the device is through."""
+        async with self._sound_order_lock(device_id):
+            if self._ring_sessions().closed:
+                _LOGGER.debug(
+                    "Play Sound for %s not sent: the integration is unloading",
+                    device_id,
+                )
+                return PlaySoundOutcome.SUPPRESSED
+            return await self._async_send_play(device_id)
+
+    async def _async_send_play(self, device_id: str) -> PlaySoundOutcome:
+        """Check the conditions for a play and send it; see ``async_play_sound``."""
         # The conditions that keep a play from being sent have opposite
         # remedies, so the cause is told apart here. Permanent, hence FAILED:
         # the device reports no complete sound pair; waiting never makes it
@@ -1641,9 +1755,10 @@ class LocateOperations(_MixinBase):
 
         Device-scoped stop: action 5 silences the phone whatever started the
         ring, so no cancel key is looked up, none is required and the outcome
-        of an accepted submission is ``CANCELLED``. The stop is not held
-        back (the ring-start hold is a tracker property). Push readiness is
-        checked twice. Here globally, with the tracker path's rule for a stop it
+        of an accepted submission is ``CANCELLED``. The stop waits for earlier
+        sound commands of the phone (IRR-CA-SOUND-COMMAND-ORDER), but not for
+        the ring itself (the ring-start hold is a tracker property). Push
+        readiness is checked twice. Here globally, with the tracker path's rule for a stop it
         can correlate: a running push cooldown does not block it (a play that
         lost its answer arms that window exactly when the phone may be ringing,
         IRR-CA-STOP-BREAKS-SELF-INFLICTED-COOLDOWN), any other "not ready"
@@ -1676,7 +1791,14 @@ class LocateOperations(_MixinBase):
                 )
                 return StopSoundOutcome.SUPPRESSED
         try:
-            stop_outcome = await self.api.async_stop_sound(device_id, None)
+            async with self._sound_order_for_stop(device_id):
+                if self._ring_sessions().closed:
+                    _LOGGER.debug(
+                        "Stop Sound for %s not sent: the integration is unloading",
+                        device_id,
+                    )
+                    return StopSoundOutcome.SUPPRESSED
+                stop_outcome = await self.api.async_stop_sound(device_id, None)
         except ConfigEntryAuthFailed as auth_exc:
             self._set_auth_state(
                 failed=True, reason=f"Auth failed during stop_sound: {auth_exc}"
@@ -1746,7 +1868,7 @@ class LocateOperations(_MixinBase):
         if is_phone_id(device_id):
             return await self._async_stop_phone_sound(device_id)
         # A caller-supplied UUID is not the stop ID (V-3): every stop carries
-        # a fresh one, generated in _async_run_tracker_stop. Blank means "no
+        # a fresh one, generated in _async_send_tracker_stop. Blank means "no
         # opinion" and is not worth a log line; our own play UUID is not
         # foreign. The value itself is not logged: it is caller input.
         supplied = self._normalize_cancel_key(request_uuid)
@@ -1758,9 +1880,10 @@ class LocateOperations(_MixinBase):
                 "stop carries a fresh request UUID",
                 device_id,
             )
-        # True only while an own fresh play exists for this device. Decided
-        # here, ABOVE the readiness gate, because that gate needs the same
-        # answer as the ring-start hold; the single definition lives in
+        # True only while an own fresh play exists for this device. This answer
+        # is for the readiness gate alone. The ring-start hold asks again once
+        # it is the turn of this stop, because a play still in flight has no
+        # play UUID yet; the single definition lives in
         # _stop_would_be_correlated().
         used_own_fresh_key = self._stop_would_be_correlated(device_id)
 
@@ -1794,9 +1917,13 @@ class LocateOperations(_MixinBase):
             # condition.
             #
             # The exception is bound to an own fresh play, so a stop for a
-            # device we did not ring recently stays suppressed. It is not free,
-            # though, and the price is a changed outcome CLASS: a stop that
-            # used to end as SUPPRESSED ("not sent, try again in a moment") now
+            # device we did not ring recently stays suppressed. A play that is
+            # still waiting or on the wire counts as well: it stores its UUID
+            # only with the answer, and the stop goes out after it. done() keeps
+            # a play out that was declined a moment ago and never left.
+            #
+            # The exception is not free, and the price is a changed outcome
+            # CLASS: a stop that used to end as SUPPRESSED ("not sent, try again in a moment") now
             # reaches the transport, so it can also end as FAILED, which
             # services.py reports with a different message. That is the honest
             # trade -- an attempt that can actually silence the device, at the
@@ -1806,7 +1933,10 @@ class LocateOperations(_MixinBase):
             # It also cannot feed itself: a broken-through stop that fails on
             # the transport leaves the window exactly where it was, see
             # _note_stop_transport_problem_without_extending().
-            if used_own_fresh_key and time.monotonic() < self._push_cooldown_until:
+            own_play = used_own_fresh_key or any(
+                not play.done() for play in self._pending_plays_of(device_id)
+            )
+            if own_play and time.monotonic() < self._push_cooldown_until:
                 _LOGGER.debug(
                     "Push cooldown active for %s, but an own fresh play exists "
                     "for it: sending the stop anyway",
@@ -1829,21 +1959,27 @@ class LocateOperations(_MixinBase):
         # up) therefore never cancels the stop the others wait for (CA-3). The
         # task is a plain loop task held here and settled by
         # ``_async_close_ring_sessions``; a joining caller does not start a
-        # second stop, the shared outcome is its outcome.
+        # second stop, the shared outcome is its outcome. A play given in
+        # between ends the sharing: the stop after it is a stop of its own.
         stops = self._tracker_stops()
         task = stops.get(device_id)
-        if task is None:
-            task = asyncio.get_running_loop().create_task(
-                self._async_run_tracker_stop(device_id, used_own_fresh_key),
+        if task is None or task.done():  # done, but _forget has not run yet
+            # Eager for the same reason as in async_play_sound: the stop takes
+            # its place in the queue now, not in the next loop pass.
+            task = create_eager_task(
+                self._async_run_tracker_stop(device_id),
                 name="googlefindmy_tracker_stop_sound",
             )
             stops[device_id] = task
 
             def _forget(_done: asyncio.Task[StopSoundOutcome]) -> None:
-                # A device has at most one entry: it is created only while
-                # none exists and removed only here, so it is this task.
-                stops.pop(device_id, None)
+                # A later play or stop may have replaced the entry.
+                if stops.get(device_id) is _done:
+                    del stops[device_id]
 
+            running = self._running_stops()
+            running.add(task)
+            task.add_done_callback(running.discard)
             task.add_done_callback(_forget)
         else:
             _LOGGER.debug(
@@ -1851,20 +1987,50 @@ class LocateOperations(_MixinBase):
             )
         return await asyncio.shield(task)
 
-    async def _async_run_tracker_stop(
+    async def _async_run_tracker_stop(self, device_id: str) -> StopSoundOutcome:
+        """Wait for the turn of one tracker stop, then hold and send it.
+
+        Runs as the shared stop task of ``async_stop_sound`` after its
+        readiness gate. Whether an own fresh play exists is asked only when it
+        is the turn of the stop: before the answer to a play in flight the
+        answer would be "no", and the stop would skip the ring-start hold.
+        """
+        my_turn = False
+        try:
+            async with self._sound_order_for_stop(device_id):
+                my_turn = True
+                if not self._ring_sessions().closed:
+                    return await self._async_send_tracker_stop(
+                        device_id, self._stop_would_be_correlated(device_id)
+                    )
+        except asyncio.CancelledError:
+            if not self._closed_by_us():
+                raise
+            if my_turn:
+                # The hold and the send report their own cancellation, so this one
+                # came after the send, in the refresh that follows a refused
+                # sign-in.
+                return StopSoundOutcome.FAILED
+        # Unload or HA stop while the stop waited for its turn: nothing was sent.
+        _LOGGER.debug(
+            "Stop Sound for %s not sent: the integration is unloading", device_id
+        )
+        return StopSoundOutcome.SUPPRESSED
+
+    async def _async_send_tracker_stop(
         self,
         device_id: str,
         used_own_fresh_key: bool,
     ) -> StopSoundOutcome:
         """Hold for the ring start, then send one tracker stop with a fresh UUID.
 
-        Runs as the shared stop task of ``async_stop_sound`` after its
-        readiness gate. ``used_own_fresh_key`` is the answer of
-        ``_stop_would_be_correlated``: an own fresh play exists, so the stop
-        is held until its ring has started. A stop on the phone route is not
-        held (the route is asked once, before the hold): the hold protects a tracker from a stop during its ring start,
-        and nothing shows that a phone confirms a ring start, so the phone
-        would ring on for the whole upper bound of the wait.
+        Runs once it is the turn of the stop. ``used_own_fresh_key`` is the
+        answer of ``_stop_would_be_correlated``: an own fresh play exists, so
+        the stop is held until its ring has started. A stop on the phone route
+        is not held (the route is asked once, before the hold): the hold
+        protects a tracker from a stop during its ring start, and nothing shows
+        that a phone confirms a ring start, so the phone would ring on for the
+        whole upper bound of the wait.
 
         The stop UUID is generated right before the send and registered with
         ``RingSessions`` first (AE-6), so a push 3 for it that arrives before

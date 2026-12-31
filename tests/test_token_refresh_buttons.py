@@ -22,6 +22,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.googlefindmy import button
+from custom_components.googlefindmy.Auth import token_refresh
 from custom_components.googlefindmy.Auth.token_refresh import clear_all_cooldowns
 from custom_components.googlefindmy.const import (
     CONF_GOOGLE_EMAIL,
@@ -573,6 +574,88 @@ class TestTokenRefreshButtonPress:
             await adm_button.async_press()
 
         mock_regenerate.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_two_token_presses_renew_once(
+        self, stub_coordinator_factory: Any
+    ) -> None:
+        """Two presses at once renew once; the second names the remaining time."""
+        loop = asyncio.get_running_loop()
+        hass = _make_hass(loop)
+
+        entry = _ConfigEntryStub()
+        service_subentry = ConfigSubentry(
+            data={"group_key": SERVICE_SUBENTRY_KEY, "features": ("button",)},
+            subentry_type=SUBENTRY_TYPE_SERVICE,
+            title="Service",
+            subentry_id="service-subentry",
+        )
+        entry.subentries = {service_subentry.subentry_id: service_subentry}
+
+        coordinator_cls = stub_coordinator_factory(
+            subentry_key="tracker",
+            service_subentry_key=SERVICE_SUBENTRY_KEY,
+        )
+        coordinator = coordinator_cls(
+            hass, cache=SimpleNamespace(entry_id=entry.entry_id)
+        )
+        coordinator.config_entry = entry
+
+        token_cache = _MockTokenCache(entry.entry_id)
+        entry.runtime_data = SimpleNamespace(
+            coordinator=coordinator,
+            token_cache=token_cache,
+        )
+
+        add_entities, added, pending = _make_add_entities(hass, loop)
+
+        await button.async_setup_entry(hass, entry, add_entities)
+        await asyncio.gather(*pending)
+
+        # Find ADM token button
+        adm_button = next(
+            (
+                entity
+                for entity, _ in added
+                if "regenerate_adm_token" in (getattr(entity, "unique_id", "") or "")
+            ),
+            None,
+        )
+
+        assert adm_button is not None
+
+        renewals: list[str] = []
+        started = asyncio.Event()
+        proceed = asyncio.Event()
+
+        async def _slow_renewal(**_kwargs: Any) -> str:
+            renewals.append("adm")
+            started.set()
+            await proceed.wait()
+            return "renewed"
+
+        auth = "custom_components.googlefindmy.Auth"
+        with (
+            # A lock of this loop: the module lock would stay bound to it.
+            patch(f"{auth}.token_refresh._refresh_lock", asyncio.Lock()),
+            patch(f"{auth}.adm_token_retrieval.async_get_adm_token", _slow_renewal),
+            patch(
+                f"{auth}.username_provider.async_get_username",
+                AsyncMock(return_value="user@example.com"),
+            ),
+        ):
+            presses = [asyncio.create_task(adm_button.async_press()) for _ in range(2)]
+            async with asyncio.timeout(5):
+                await started.wait()
+                while not token_refresh._refresh_lock._waiters:
+                    await asyncio.sleep(0)  # until the second press queues behind it
+                proceed.set()
+                first, second = await asyncio.gather(*presses, return_exceptions=True)
+
+        assert first is None
+        assert isinstance(second, HomeAssistantError)
+        assert second.translation_key == "token_refresh_cooldown"
+        assert renewals == ["adm"]
 
     @pytest.mark.asyncio
     async def test_button_press_blocked_when_on_cooldown(

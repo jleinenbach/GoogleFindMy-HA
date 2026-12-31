@@ -883,7 +883,9 @@ async def test_automation_button_press_keeps_floor(
     stamp = _pressed(h, seen_ago=600.0)
     h.clock.advance_to(stamp + 61.0)
 
-    await _press_through_service(h, None)
+    with pytest.raises(services.HomeAssistantError) as caught:
+        await _press_through_service(h, None)
+    assert caught.value.translation_key == "locate_within_floor"
     assert h.api.post_times(_A) == [], "a press without a user skipped the floor"
 
     h.clock.advance_to(stamp + _FLOOR_S)
