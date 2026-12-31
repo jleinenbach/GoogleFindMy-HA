@@ -483,34 +483,36 @@ class TestResolverDispatch:
 
     @pytest.mark.parametrize("user_id", [None, "user-1"])
     @pytest.mark.asyncio
-    async def test_unaccepted_locate_from_the_button_ends_quietly(
+    async def test_unaccepted_locate_from_the_button_reaches_the_press(
         self,
         full_ctx: dict[str, Any],
         monkeypatch: pytest.MonkeyPatch,
         user_id: str | None,
     ) -> None:
-        """The button does not wait, so an error would only log a traceback.
+        """The button waits, so it gets the error of the action.
 
-        ``origin`` alone decides: an automation that presses the button has no
-        user in its context and does not wait either.
+        With and without a user: an automation that presses the button waits at
+        this step as well.
         """
         locate = mock.AsyncMock(
             side_effect=LocationRequestNotAcceptedError(stage="no_fcm_token")
         )
         handlers = _locate_handlers(full_ctx, monkeypatch, locate)
-        await handlers[services.SERVICE_LOCATE_DEVICE](
-            _FakeCall(
-                {"device_id": "dev1", "origin": "button"},
-                context=FakeContext(user_id=user_id),
+        with pytest.raises(HomeAssistantError) as excinfo:
+            await handlers[services.SERVICE_LOCATE_DEVICE](
+                _FakeCall(
+                    {"device_id": "dev1", "origin": "button"},
+                    context=FakeContext(user_id=user_id),
+                )
             )
-        )
+        assert excinfo.value.translation_key == "locate_request_not_accepted"
         locate.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_button_origin_keeps_an_unexpected_failure(
         self, full_ctx: dict[str, Any], monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Only the two locate signals end quietly for a button press."""
+        """An unexpected failure has the same key with and without ``origin``."""
         handlers = _locate_handlers(
             full_ctx, monkeypatch, mock.AsyncMock(side_effect=RuntimeError("boom"))
         )

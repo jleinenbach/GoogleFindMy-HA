@@ -259,13 +259,12 @@ async def test_buttons_forward_the_press_context_to_the_service() -> None:
         assert len(recorded) == 1, cls_name
         assert recorded[0]["context"] is sentinel, cls_name
         assert recorded[0]["context"].user_id == "user-1", cls_name
-        if cls_name == "GoogleFindMyLocateButton":
-            # The locate button stays fire-and-forget for a responsive UI.
-            assert recorded[0]["blocking"] is False
+        # Every one of them waits, so an error of the action reaches the press.
+        assert recorded[0]["blocking"] is True, cls_name
 
 
 @pytest.mark.asyncio
-async def test_sound_buttons_surface_permission_rejections() -> None:
+async def test_device_buttons_surface_permission_rejections() -> None:
     """A permission rejection reaches the person pressing, not the log."""
 
     button_module = importlib.import_module("custom_components.googlefindmy.button")
@@ -283,7 +282,11 @@ async def test_sound_buttons_surface_permission_rejections() -> None:
         async def async_call(self, *args: Any, **kwargs: Any) -> None:
             raise unauthorized()
 
-    for cls_name in ("GoogleFindMyStopSoundButton", "GoogleFindMyPlaySoundButton"):
+    for cls_name in (
+        "GoogleFindMyStopSoundButton",
+        "GoogleFindMyPlaySoundButton",
+        "GoogleFindMyLocateButton",
+    ):
         cls = _pressable(getattr(button_module, cls_name))
         button = cls.__new__(cls)
         button.hass = SimpleNamespace(services=_RaisingServices())  # type: ignore[attr-defined]

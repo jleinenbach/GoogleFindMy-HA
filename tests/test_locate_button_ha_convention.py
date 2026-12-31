@@ -14,7 +14,6 @@ time is a fake clock, and a request counts as sent when it reaches the POST.
 
 from __future__ import annotations
 
-import logging
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
@@ -64,11 +63,13 @@ class _ServiceLog:
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, str, dict[str, Any]]] = []
+        self.blocking: list[bool | None] = []
 
     async def async_call(
-        self, domain: str, service: str, data: dict[str, Any], **_kwargs: Any
+        self, domain: str, service: str, data: dict[str, Any], **kwargs: Any
     ) -> None:
         self.calls.append((domain, service, data))
+        self.blocking.append(kwargs.get("blocking"))
 
 
 def _just_sent(h: _Harness) -> float:
@@ -311,7 +312,7 @@ async def test_press_while_running_raises_in_progress(
 async def test_press_on_a_tracker_that_went_absent_raises(
     monkeypatch: pytest.MonkeyPatch, uptime_clock: UptimeClock
 ) -> None:
-    """The tracker can go absent while the press waits for its turn."""
+    """The tracker can go absent after Home Assistant has checked the button."""
     h = _harness(monkeypatch, uptime_clock)
     button, log = _button(h, monkeypatch)
     monkeypatch.setattr(h.coord, "is_device_present", lambda _dev_id: False)
@@ -340,12 +341,19 @@ async def test_press_on_an_ignored_tracker_names_the_ignore_list(
 
 
 @pytest.mark.asyncio
-async def test_press_reports_an_error_of_the_submission(
+async def test_locate_press_waits_and_reports_a_failure(
     monkeypatch: pytest.MonkeyPatch, uptime_clock: UptimeClock
 ) -> None:
+    """The press waits for the locate, so its failure reaches the person pressing."""
     h = _harness(monkeypatch, uptime_clock)
     button, log = _button(h, monkeypatch)
-    error = HomeAssistantError("the service is gone")
+    await button.async_press()
+    assert log.blocking == [True], "the press did not wait for the result"
+
+    button, log = _button(h, monkeypatch)
+    updates: list[None] = []
+    monkeypatch.setattr(button, "_update_last_pressed", lambda: updates.append(None))
+    error = HomeAssistantError("the locate failed")
 
     async def _failing_call(*_args: Any, **_kwargs: Any) -> None:
         raise error
@@ -356,31 +364,24 @@ async def test_press_reports_an_error_of_the_submission(
         await button.async_press()
 
     assert caught.value is error
-    assert getattr(button, "_attr_last_pressed", None) is None, (
-        "a failed submission counted as a press"
-    )
+    assert updates == [], "a failed locate counted as a press"
 
 
 @pytest.mark.asyncio
-async def test_button_origin_refused_in_the_service_stays_quiet(
-    monkeypatch: pytest.MonkeyPatch,
-    uptime_clock: UptimeClock,
-    caplog: pytest.LogCaptureFixture,
+async def test_button_origin_refused_in_the_service_raises(
+    monkeypatch: pytest.MonkeyPatch, uptime_clock: UptimeClock
 ) -> None:
-    """Nobody awaits the call of the button, so an error would be a traceback."""
+    """A refusal that arises after the check of the button is shown as well."""
     h = _harness(monkeypatch, uptime_clock)
-    caplog.set_level(logging.WARNING)
 
     async with h.coord._get_device_lock(_A):
-        await _call_service(
-            h, monkeypatch, SERVICE_LOCATE_DEVICE, user_id=_USER, origin="button"
-        )
+        with pytest.raises(HomeAssistantError) as caught:
+            await _call_service(
+                h, monkeypatch, SERVICE_LOCATE_DEVICE, user_id=_USER, origin="button"
+            )
 
+    assert _refusal_key(caught.value) == "locate_in_progress"
     assert h.api.entered == []
-    assert any(
-        "is currently disabled" in rec.getMessage() and _A in rec.getMessage()
-        for rec in caplog.records
-    ), "the refusal left no log line"
 
 
 @pytest.mark.asyncio

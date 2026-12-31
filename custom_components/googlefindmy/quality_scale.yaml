@@ -109,6 +109,7 @@ rules:
       status: done
       evidence:
         - "tests/test_locate_button_ha_convention.py:test_service_without_user_inside_floor_raises"
+        - "tests/test_locate_button_ha_convention.py:test_locate_press_waits_and_reports_a_failure"
         - "custom_components/googlefindmy/services.py:_resolve_runtime_for_device_id"
         - "tests/test_hass_data_layout.py:test_service_no_active_entry_placeholders"
         - "tests/test_services_handler_contracts.py:TestResolverDispatch.test_unaccepted_locate_raises_its_own_key"
@@ -151,6 +152,7 @@ rules:
         - "custom_components/googlefindmy/button.py:PARALLEL_UPDATES"
         - "custom_components/googlefindmy/device_tracker.py:PARALLEL_UPDATES"
         - "custom_components/googlefindmy/sensor.py:PARALLEL_UPDATES"
+        - "tests/test_button_press_service_admin.py:test_presses_on_two_buttons_overlap"
     - id: reauthentication-flow
       status: done
       evidence:

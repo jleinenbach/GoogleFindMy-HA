@@ -22,6 +22,7 @@ imported freshly under the real Home Assistant modules, so the raised
 
 from __future__ import annotations
 
+import asyncio
 import importlib
 import importlib.util
 import sys
@@ -123,12 +124,29 @@ async def _group_user(hass: HomeAssistant, common: ModuleType, group_id: str) ->
     return common.MockUser(groups=[group]).add_to_hass(hass)
 
 
-async def _setup_button(
-    hass: HomeAssistant, common: ModuleType, button_module: ModuleType
-) -> MagicMock:
-    """Register the statistics button under ``button`` and return its effect spy."""
+async def _setup_platform(
+    hass: HomeAssistant,
+    common: ModuleType,
+    button_module: ModuleType,
+    entities: list[Any],
+) -> None:
+    """Add ``entities`` under the parallelism the integration declares."""
 
     from homeassistant.setup import async_setup_component
+
+    platform = common.setup_test_component_platform(hass, "button", entities)
+    platform.PARALLEL_UPDATES = button_module.PARALLEL_UPDATES
+    assert await async_setup_component(hass, "button", {"button": {"platform": "test"}})
+    await hass.async_block_till_done()
+
+
+async def _setup_button(
+    hass: HomeAssistant,
+    common: ModuleType,
+    button_module: ModuleType,
+    persist: MagicMock | None = None,
+) -> MagicMock:
+    """Register the statistics button under ``button`` and return its effect spy."""
 
     begin_epoch = MagicMock(return_value=True)
     base = button_module.GoogleFindMyStatsResetButton
@@ -143,7 +161,7 @@ async def _setup_button(
                 hass=hass,
                 begin_new_stats_epoch=begin_epoch,
                 _diag=None,
-                _schedule_stats_persist=MagicMock(),
+                _schedule_stats_persist=persist or MagicMock(),
                 async_update_listeners=MagicMock(),
             )
             self.entity_id = ENTITY_ID
@@ -166,9 +184,7 @@ async def _setup_button(
         def entry_id(self) -> str:
             return "entry-maintenance-probe"
 
-    common.setup_test_component_platform(hass, "button", [_ProbeButton()])
-    assert await async_setup_component(hass, "button", {"button": {"platform": "test"}})
-    await hass.async_block_till_done()
+    await _setup_platform(hass, common, button_module, [_ProbeButton()])
     assert hass.states.get(ENTITY_ID) is not None
     return begin_epoch
 
@@ -230,3 +246,50 @@ async def test_press_without_user_through_the_action_runs(
     await _press(hass, None)
 
     assert begin_epoch.call_count == 1
+
+
+async def test_presses_on_two_buttons_overlap(
+    hass: HomeAssistant, ha_common: ModuleType, button_module: ModuleType
+) -> None:
+    """A press that waits for its result does not hold up another button."""
+
+    from homeassistant.components.button import ButtonEntity
+
+    together = asyncio.Barrier(2)
+
+    class _WaitingButton(ButtonEntity):
+        """A button whose press ends only once the other one is pressed, too."""
+
+        _attr_should_poll = False
+
+        def __init__(self, entity_id: str) -> None:
+            self.entity_id = entity_id
+
+        async def async_press(self) -> None:
+            await together.wait()
+
+    ids = ["button.first", "button.second"]
+    await _setup_platform(
+        hass, ha_common, button_module, [_WaitingButton(entity_id) for entity_id in ids]
+    )
+
+    async with asyncio.timeout(2):
+        await hass.services.async_call(
+            "button", "press", {"entity_id": ids}, blocking=True
+        )
+    assert together.n_waiting == 0
+
+
+async def test_two_stats_presses_do_not_interleave(
+    hass: HomeAssistant, ha_common: ModuleType, button_module: ModuleType
+) -> None:
+    """Without a limit on parallel presses, one reset still ends before the next."""
+
+    steps: list[str] = []
+    persist = MagicMock(side_effect=lambda: steps.append("persist"))
+    begin_epoch = await _setup_button(hass, ha_common, button_module, persist)
+    begin_epoch.side_effect = lambda: not steps.append("begin")
+
+    await asyncio.gather(_press(hass, None), _press(hass, None))
+
+    assert steps == ["begin", "persist"] * 2

@@ -79,8 +79,13 @@ from .util_services import register_entity_service
 
 _LOGGER = logging.getLogger(__name__)
 
-# Buttons trigger coordinator actions (refresh, FCM restart); serialize them.
-PARALLEL_UPDATES = 1
+# No limit: a press waits for its result, a locate for about a minute or longer,
+# and with a limit of 1 it would hold up every other button, Stop Sound too. Each
+# button copes with a second press on its own: sound commands take turns per device
+# (coordinator), a second locate of a tracker is refused, a token renewal holds a
+# lock and names the remaining time, the map links hold a lock, and the statistics
+# reset has no await after its permission check.
+PARALLEL_UPDATES = 0
 
 
 class _TrackerScope(NamedTuple):
@@ -1298,7 +1303,7 @@ class GoogleFindMyButtonEntity(
         """Raise the translated error for a sound press on an absent tracker.
 
         Home Assistant drops a press on an unavailable button, but the tracker
-        can go absent while the press waits for its turn (PARALLEL_UPDATES).
+        can go absent between that check and this one.
         """
         if not self._is_present():
             raise HomeAssistantError(
@@ -1555,35 +1560,28 @@ class GoogleFindMyLocateButton(GoogleFindMyButtonEntity):
             device_id, press=bool(context is not None and context.user_id)
         )
         # Home Assistant drops a press on an unavailable button, but the tracker
-        # can go absent while the press waits for its turn (PARALLEL_UPDATES).
+        # can go absent between that check and this one.
         if not self.available:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
                 translation_key="locate_device_absent",
             )
         _LOGGER.debug("Locate now: attempting on %s (%s)", device_name, device_id)
-        # Fire-and-forget: one button action runs at a time (PARALLEL_UPDATES), so
-        # waiting for the locate would hold up every other button, Stop Sound too.
-        # An error of the submission itself is not caught here; it reaches the user.
+        # The press waits for the result, and an error of the action is not caught
+        # here: it reaches the person or the automation that pressed the button.
         await self.hass.services.async_call(
             DOMAIN,
             SERVICE_LOCATE_DEVICE,
             # ``origin`` marks the press; the service honours it only
             # when the context of the press carries a user.
             {"device_id": self._service_target_id(), "origin": "button"},
-            blocking=False,
+            blocking=True,
             context=self._context,
         )
         self._update_last_pressed()
-        # The service result is never observed here, so this call site cannot
-        # claim success: an error raised inside the handler is reported by HA
-        # core, and a locate that is refused only after the check above, not
-        # accepted or failed returns quietly (the reason is in the log). Say
-        # what is known -- dispatched -- and nothing more.
-        _LOGGER.info(
-            "Manual locate dispatched for %s (fire-and-forget, outcome not awaited)",
-            device_name,
-        )
+        # Not a success message: no error does not mean that a location arrived,
+        # a tracker out of range ends without one, too.
+        _LOGGER.debug("Manual locate finished for %s", device_name)
 
 
 # ----------------------------- Token Regeneration Buttons -----------------------------------

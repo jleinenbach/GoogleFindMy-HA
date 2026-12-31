@@ -395,8 +395,8 @@ class LocateOperations(_MixinBase):
         """Raise a translated error when a manual locate would be refused now.
 
         Mirrors the checks ``async_locate_device`` makes under the device
-        lock, so a caller that cannot await the result (the locate button) can
-        show the reason. The check under the lock stays authoritative.
+        lock, so the reason is named before the request begins. The check under
+        the lock stays authoritative.
         """
         if self.is_ignored(device_id):
             raise ServiceValidationError(
@@ -1014,9 +1014,7 @@ class LocateOperations(_MixinBase):
                     # a moment. The poll loop logs the SAME condition at DEBUG, and
                     # that is the same rule rather than an inconsistency: it runs
                     # unattended and repeatedly. The error text of the service sends
-                    # the user to this record, and after a button press the log is
-                    # the only place that shows the failure, because the button
-                    # does not wait for the result.
+                    # the user to this record.
                     #
                     # Two neighbours could be read as precedent, and exactly one of
                     # them is. NOT the `NovaRateLimitError` / `NovaHTTPError` handlers

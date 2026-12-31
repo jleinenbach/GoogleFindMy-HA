@@ -425,6 +425,7 @@ actions:
   name and the language of your installation.
 - Expect a message on the phone for every press, so choose the longest interval
   that is enough for you.
+- The automation waits at this step until the result is known.
 - Leave at least 5 minutes between two presses, or the time set in
   `min_poll_interval` if that is longer. A press from an automation that comes
   sooner after the last request for this phone, automatic requests included, ends
@@ -610,18 +611,19 @@ automation has no user of its own, even when a user triggers it. Automatic
 requests keep the 5 minutes after a press, too.
 
 Most failed locates end the actions with an error (the table below names the
-exceptions). For such a failure the button shows no message, because it does
-not wait for the result; the log names the reason, for a few temporary failures
-only at debug level.
+exceptions). The button waits for the result as well and shows the same errors.
+It can take about a minute when no tracker answers, and longer when Google asks
+for a retry. An automation that presses the button waits at that step; use
+`continue_on_error: true` if it should go on after an error.
 
 **After updating: automations that locate.** Earlier versions made the button
 unavailable for up to 5 minutes after each request, and Home Assistant dropped
 a press on it without an error; the actions only wrote a warning. Now the
 actions, and a press without a signed-in user, end with an error in these
 cases, so a script or automation stops at this step unless you set
-`continue_on_error: true` on it. A press in a script that a user starts ends
-with an error only while a request is already running or the push connection
-recovers. A press on the button of an absent or ignored tracker is still
+`continue_on_error: true` on it. A press in a script that a user starts skips
+the minimum time, but it ends with an error, too, while a request is already
+running, while the push connection recovers, or when the locate fails. A press on the button of an absent or ignored tracker is still
 dropped by Home Assistant without an error.
 
 **After updating.** The first start converts the stored account interval once
@@ -848,8 +850,7 @@ starts directly carries that user's context and is checked like a direct call.
   missing, and it names neither the device nor an entity.
 - **Buttons** forward the user who pressed them. A user with control permission on the
   button but not on every entity of the device can press it, and the action rejects the
-  call. The Play Sound and Stop Sound buttons show that rejection. The Locate button
-  does not wait for the action, so the rejection only appears in the Home Assistant log.
+  call. The Play Sound, Stop Sound and Locate buttons show that rejection.
   As with every button, the "last pressed" time changes on every press, whether or not
   the action accepts it.
 
