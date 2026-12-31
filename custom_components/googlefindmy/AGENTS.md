@@ -1015,8 +1015,8 @@ these rules:
   IRR-CA-STOP-FRESH-REQUEST-UUID; `tests/test_stop_sound_fresh_request_uuid.py`). What differs for the phone: the
   ring-start hold (IRR-CA-STOP-WAITS-FOR-RING-START) does not apply, and a phone row has no ring sessions and no
   **Ring** event entity (`event.py` skips `is_phone_id` rows).
-- Play and stop of one device leave in the order they were given, on both routes (IRR-CA-SOUND-COMMAND-ORDER;
-  `tests/test_sound_command_order.py`). Send a play only through `async_play_sound` and a stop only through
+- Within one coordinator, play and stop of a device leave in the order they were given, on both routes
+  (IRR-CA-SOUND-COMMAND-ORDER; `tests/test_sound_command_order.py`). Send a play only through `async_play_sound` and a stop only through
   `async_stop_sound`: they hold the per-device order lock. Never take that lock again inside `_async_send_play` or
   `_async_send_tracker_stop`, and start the task of a new sound command with `create_eager_task`, or it queues behind
   a command given after it.

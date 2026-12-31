@@ -519,3 +519,26 @@ async def test_an_old_stop_leaves_the_entry_of_a_newer_one(
         await _end_hold(h)
         assert wire.sent == ["play1", "stop1", "play2", "stop2"]
         assert second.result() is third.result() is StopSoundOutcome.CANCELLED
+
+
+@pytest.mark.asyncio
+@_ROUTES
+async def test_the_bound_never_withdraws_an_earlier_stop(
+    monkeypatch: pytest.MonkeyPatch, device_id: str
+) -> None:
+    """Past the bound only the play is given up; the first stop still finishes."""
+    monkeypatch.setattr(locate_module, "STOP_SOUND_ORDER_WAIT_MAX_S", 0.0)
+    async with asyncio.timeout(_LIMIT_S):
+        h, wire = _wired(monkeypatch, hold_stops={1})
+        first = await _start(h.coordinator.async_stop_sound(device_id))
+        play = await _start(h.coordinator.async_play_sound(device_id))
+        second = await _start(h.coordinator.async_stop_sound(device_id))
+        assert await play is PlaySoundOutcome.FAILED
+        await _settle()
+        assert wire.sent == ["stop1"]
+        assert not first.done() and not second.done()
+
+        wire.gates["stop1"].set()
+        assert await first is StopSoundOutcome.CANCELLED
+        assert await second is StopSoundOutcome.CANCELLED
+        assert wire.sent == ["stop1", "stop2"]

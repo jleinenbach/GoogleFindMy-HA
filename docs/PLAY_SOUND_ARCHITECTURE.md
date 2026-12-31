@@ -521,7 +521,8 @@ through one `asyncio.Lock`, which serves its waiters first come, first served.
 A command queues within the call itself (a play and a tracker stop start an
 eager task, a phone stop runs in its caller), so the order is the order of the
 calls, also for two calls in the same pass of the event loop. Other devices do
-not wait.
+not wait. The queue belongs to the coordinator: a device in two configured
+accounts has one queue per account, and a reload of the entry starts a new one.
 
 - **Why a stop waits for an earlier play.** A play stores its request UUID and
   its ring session only with the answer from Google. A stop given before that
@@ -537,7 +538,7 @@ not wait.
 - **The bound, and what happens at it.** A stop waits at most
   `STOP_SOUND_ORDER_WAIT_MAX_S` (30 s, the length of one request) for an
   earlier play. After that the play is withdrawn, reports `FAILED` with a
-  warning in the log, and the stop goes out. Only plays given before the stop
+  warning in the log, and the stop goes out as soon as it is its turn. Only plays given before the stop
   are withdrawn. The bound is a timer that cancels those plays and not a
   timeout around the lock, because a stop that gives up waiting would lose its
   place to a later play.
@@ -547,9 +548,10 @@ not wait.
   with it, so a ring it starts yields no `ring_start_confirmed` event, and a
   further stop during a push cooldown is `SUPPRESSED` like one for a device we
   did not ring.
-- **No bound for a play behind a stop.** Withdrawing a stop could leave the
-  device ringing, so a play waits until the stop is through. With all retries
-  that can take several minutes.
+- **No bound behind an earlier stop.** Withdrawing a stop could leave the
+  device ringing, so a play, and a stop that does not share the request of the
+  earlier one, wait until that stop is through. With all retries that can take
+  several minutes.
 - **Push cooldown.** The exception for a stop of an own play
   (IRR-CA-STOP-BREAKS-SELF-INFLICTED-COOLDOWN) also covers a play that is still
   waiting or on the wire, not one that was declined and never sent.
