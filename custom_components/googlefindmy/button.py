@@ -1701,13 +1701,13 @@ class GoogleFindMyTokenRefreshButtonBase(
             # The message shown to the user points at the log. Class only at this
             # level: the text of an exception can carry an address or a token.
             _LOGGER.warning(
-                "%s token regeneration failed with %s (entry: %s)",
+                "%s renewal failed with %s (entry: %s)",
                 self._token_type,
                 type(err).__name__,
                 entry_id,
             )
             _LOGGER.debug(
-                "%s token regeneration error detail: %s",
+                "%s renewal error detail: %s",
                 self._token_type,
                 describe_exception(err),
             )
@@ -1716,13 +1716,11 @@ class GoogleFindMyTokenRefreshButtonBase(
             # Another renewal may have started the cooldown since the check at
             # the start of the press; then that is the reason.
             self._raise_if_on_cooldown()
-            _LOGGER.warning(
-                "%s token regeneration failed (entry: %s)", self._token_type, entry_id
-            )
+            _LOGGER.warning("%s renewal failed (entry: %s)", self._token_type, entry_id)
             raise self._refresh_failed_error()
         self._update_last_pressed()
         _LOGGER.info(
-            "%s token regeneration completed or started (entry: %s)",
+            "%s renewal completed or started (entry: %s)",
             self._token_type,
             entry_id,
         )
@@ -1796,14 +1794,14 @@ class GoogleFindMyRegenerateFcmTokenButton(GoogleFindMyTokenRefreshButtonBase):
         self._raise_if_on_cooldown()
 
         _LOGGER.info(
-            "FCM token regeneration button pressed (entry: %s)",
+            "FCM renewal button pressed (entry: %s)",
             entry_id,
         )
 
         hass = self.hass
         if hass is None:
             _LOGGER.error(
-                "FCM token regeneration failed: no hass instance available (entry: %s)",
+                "FCM renewal failed: no hass instance available (entry: %s)",
                 entry_id,
             )
             raise self._refresh_failed_error()
@@ -1862,7 +1860,7 @@ class GoogleFindMyRegenerateAdmTokenButton(GoogleFindMyTokenRefreshButtonBase):
         self._raise_if_on_cooldown()
 
         _LOGGER.info(
-            "ADM token regeneration button pressed (entry: %s)",
+            "ADM renewal button pressed (entry: %s)",
             entry_id,
         )
 
@@ -1875,7 +1873,7 @@ class GoogleFindMyRegenerateAdmTokenButton(GoogleFindMyTokenRefreshButtonBase):
 
         if cache is None:
             _LOGGER.error(
-                "ADM token regeneration failed: no token cache available (entry: %s)",
+                "ADM renewal failed: no entry cache available (entry: %s)",
                 entry_id,
             )
             raise self._refresh_failed_error()

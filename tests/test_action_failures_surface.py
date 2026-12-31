@@ -463,7 +463,7 @@ async def test_token_press_passes_a_translated_error_on(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("kind", "source"), [("FCM", "no hass instance"), ("ADM", "no token cache")]
+    ("kind", "source"), [("FCM", "no hass instance"), ("ADM", "no entry cache")]
 )
 async def test_token_press_without_its_source_raises(
     monkeypatch: pytest.MonkeyPatch,
