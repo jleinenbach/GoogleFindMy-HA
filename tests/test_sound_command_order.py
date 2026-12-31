@@ -115,7 +115,7 @@ async def _end_hold(h: Harness) -> None:
 
 
 def test_the_bound_is_the_length_of_one_request() -> None:
-    """A play that needs longer than one attempt is only retrying."""
+    """A stop waits as long as one request to Google may take."""
     assert STOP_SOUND_ORDER_WAIT_MAX_S == NOVA_REQUEST_TOTAL_TIMEOUT_S == 30
 
 
@@ -463,3 +463,59 @@ async def test_unload_after_the_send_is_not_reported_as_unsent(
         assert await stop is StopSoundOutcome.FAILED
         assert wire.sent == ["stop1"]
         assert not h.coordinator._sound_order_lock(_DEV).locked()
+
+
+@pytest.mark.asyncio
+@_ROUTES
+async def test_a_stop_given_after_the_unload_is_not_sent(
+    monkeypatch: pytest.MonkeyPatch, device_id: str
+) -> None:
+    """A stop that arrives late waits its turn like any other and is not sent."""
+    async with asyncio.timeout(_LIMIT_S):
+        h, wire = _wired(monkeypatch, hold_plays={1}, rejected_plays={1})
+        await _start(h.coordinator.async_play_sound(device_id))
+        await h.coordinator._async_on_hass_stop(MagicMock())
+        stop = await _start(h.coordinator.async_stop_sound(device_id))
+
+        wire.gates["play1"].set()
+        assert await stop is StopSoundOutcome.SUPPRESSED
+        assert wire.sent == ["play1"]
+
+
+@pytest.mark.asyncio
+async def test_a_stop_does_not_join_one_that_has_ended(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stop that ended in the same loop pass has nothing left to share."""
+    async with asyncio.timeout(_LIMIT_S):
+        h, wire = _wired(monkeypatch)
+        stops = [
+            asyncio.create_task(h.coordinator.async_stop_sound(_DEV)) for _ in range(2)
+        ]
+        assert await asyncio.gather(*stops) == [StopSoundOutcome.CANCELLED] * 2
+        assert wire.sent == ["stop1", "stop2"]
+
+
+@pytest.mark.asyncio
+async def test_an_old_stop_leaves_the_entry_of_a_newer_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The end of a replaced stop does not keep a third stop from joining."""
+    async with asyncio.timeout(_LIMIT_S):
+        h, wire = _wired(monkeypatch, hold_stops={1})
+        await _start(h.coordinator.async_play_sound(_DEV))
+        assert h.coordinator.note_sound_feedback(
+            _DEV, f"play-uuid-0000001-{_DEV}", _PUSH3_START
+        )
+        h.clock.now = 20.0
+        await _start(h.coordinator.async_stop_sound(_DEV))
+        await _start(h.coordinator.async_play_sound(_DEV))
+        second = await _start(h.coordinator.async_stop_sound(_DEV))
+        wire.gates["stop1"].set()
+        await _settle()
+        assert wire.sent == ["play1", "stop1", "play2"]
+
+        third = await _start(h.coordinator.async_stop_sound(_DEV))
+        await _end_hold(h)
+        assert wire.sent == ["play1", "stop1", "play2", "stop2"]
+        assert second.result() is third.result() is StopSoundOutcome.CANCELLED

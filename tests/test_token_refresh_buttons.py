@@ -22,6 +22,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.googlefindmy import button
+from custom_components.googlefindmy.Auth import token_refresh
 from custom_components.googlefindmy.Auth.token_refresh import clear_all_cooldowns
 from custom_components.googlefindmy.const import (
     CONF_GOOGLE_EMAIL,
@@ -624,10 +625,12 @@ class TestTokenRefreshButtonPress:
         assert adm_button is not None
 
         renewals: list[str] = []
+        started = asyncio.Event()
         proceed = asyncio.Event()
 
         async def _slow_renewal(**_kwargs: Any) -> str:
             renewals.append("adm")
+            started.set()
             await proceed.wait()
             return "renewed"
 
@@ -642,9 +645,11 @@ class TestTokenRefreshButtonPress:
             ),
         ):
             presses = [asyncio.create_task(adm_button.async_press()) for _ in range(2)]
-            await asyncio.sleep(0.01)
-            proceed.set()
             async with asyncio.timeout(5):
+                await started.wait()
+                while not token_refresh._refresh_lock._waiters:
+                    await asyncio.sleep(0)  # until the second press queues behind it
+                proceed.set()
                 first, second = await asyncio.gather(*presses, return_exceptions=True)
 
         assert first is None

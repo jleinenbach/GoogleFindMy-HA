@@ -1191,6 +1191,10 @@ class LocateOperations(_MixinBase):
         and whether the stop may be held back until the ring of our latest
         accepted play has started (IRR-CA-STOP-NOT-INTO-RING-START). The play
         UUID itself is never spent by a stop (IRR-CA-STOP-KEEPS-CANCEL-KEY).
+
+        A play without an answer has no play UUID yet, so it does not count here.
+        The cooldown gate adds that case itself; the hold asks only once such a
+        play has been answered (IRR-CA-SOUND-COMMAND-ORDER).
         """
         cached_uuid = self._sound_request_uuids.get(device_id)
         if cached_uuid is None:
@@ -1753,8 +1757,8 @@ class LocateOperations(_MixinBase):
         ring, so no cancel key is looked up, none is required and the outcome
         of an accepted submission is ``CANCELLED``. The stop waits for earlier
         sound commands of the phone (IRR-CA-SOUND-COMMAND-ORDER), but not for
-        the ring itself (the ring-start hold is a tracker property). Push readiness is
-        checked twice. Here globally, with the tracker path's rule for a stop it
+        the ring itself (the ring-start hold is a tracker property). Push
+        readiness is checked twice. Here globally, with the tracker path's rule for a stop it
         can correlate: a running push cooldown does not block it (a play that
         lost its answer arms that window exactly when the phone may be ringing,
         IRR-CA-STOP-BREAKS-SELF-INFLICTED-COOLDOWN), any other "not ready"
@@ -1919,8 +1923,7 @@ class LocateOperations(_MixinBase):
             # a play out that was declined a moment ago and never left.
             #
             # The exception is not free, and the price is a changed outcome
-            # CLASS: a stop that
-            # used to end as SUPPRESSED ("not sent, try again in a moment") now
+            # CLASS: a stop that used to end as SUPPRESSED ("not sent, try again in a moment") now
             # reaches the transport, so it can also end as FAILED, which
             # services.py reports with a different message. That is the honest
             # trade -- an attempt that can actually silence the device, at the
@@ -1996,9 +1999,10 @@ class LocateOperations(_MixinBase):
         try:
             async with self._sound_order_for_stop(device_id):
                 my_turn = True
-                return await self._async_send_tracker_stop(
-                    device_id, self._stop_would_be_correlated(device_id)
-                )
+                if not self._ring_sessions().closed:
+                    return await self._async_send_tracker_stop(
+                        device_id, self._stop_would_be_correlated(device_id)
+                    )
         except asyncio.CancelledError:
             if not self._closed_by_us():
                 raise
@@ -2007,12 +2011,11 @@ class LocateOperations(_MixinBase):
                 # came after the send, in the refresh that follows a refused
                 # sign-in.
                 return StopSoundOutcome.FAILED
-            # Unload or HA stop while waiting for the turn: nothing was sent.
-            _LOGGER.debug(
-                "Stop Sound for %s not sent: the integration is unloading",
-                device_id,
-            )
-            return StopSoundOutcome.SUPPRESSED
+        # Unload or HA stop while the stop waited for its turn: nothing was sent.
+        _LOGGER.debug(
+            "Stop Sound for %s not sent: the integration is unloading", device_id
+        )
+        return StopSoundOutcome.SUPPRESSED
 
     async def _async_send_tracker_stop(
         self,
@@ -2021,13 +2024,13 @@ class LocateOperations(_MixinBase):
     ) -> StopSoundOutcome:
         """Hold for the ring start, then send one tracker stop with a fresh UUID.
 
-        Runs once it is the turn of the stop. ``used_own_fresh_key`` is the answer of
-        ``_stop_would_be_correlated``: an own fresh play exists, so the stop
-        is held until its ring has started. A stop on the phone route is not
-        held (the route is asked once, before the hold): the hold protects a
-        tracker from a stop during its ring start,
-        and nothing shows that a phone confirms a ring start, so the phone
-        would ring on for the whole upper bound of the wait.
+        Runs once it is the turn of the stop. ``used_own_fresh_key`` is the
+        answer of ``_stop_would_be_correlated``: an own fresh play exists, so
+        the stop is held until its ring has started. A stop on the phone route
+        is not held (the route is asked once, before the hold): the hold
+        protects a tracker from a stop during its ring start, and nothing shows
+        that a phone confirms a ring start, so the phone would ring on for the
+        whole upper bound of the wait.
 
         The stop UUID is generated right before the send and registered with
         ``RingSessions`` first (AE-6), so a push 3 for it that arrives before
