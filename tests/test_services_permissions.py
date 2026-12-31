@@ -799,6 +799,11 @@ def _spy_maintenance(
         return original_entries(*args, **kwargs)
 
     monkeypatch.setattr(hass.config_entries, "async_entries", _entries)
+    # Nothing can load the entries of this file for real, and a reload that does
+    # not succeed is an error of the action.
+    monkeypatch.setattr(
+        hass.config_entries, "async_reload", AsyncMock(return_value=True)
+    )
 
     def _count(service: str) -> int:
         if service == "rebuild_device_registry":

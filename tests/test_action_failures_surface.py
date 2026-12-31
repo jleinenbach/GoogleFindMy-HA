@@ -56,6 +56,7 @@ def _sound_button(
     kind: str,
     *,
     present: bool = True,
+    visible: bool = True,
     capable: bool = True,
     error: Exception | None = None,
 ) -> Any:
@@ -76,7 +77,7 @@ def _sound_button(
     button._context = None
     button._update_last_pressed = MagicMock()
     button.coordinator = SimpleNamespace(
-        is_device_visible_in_subentry=lambda _key, _device_id: True,
+        is_device_visible_in_subentry=lambda _key, _device_id: visible,
         is_device_present=lambda _device_id: present,
         can_play_sound=lambda _device_id: capable,
         can_stop_sound=lambda _device_id: capable,
@@ -118,11 +119,13 @@ async def test_sound_button_passes_an_unexpected_error_on(kind: str) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("gone", ["present", "visible"])
 @pytest.mark.parametrize("kind", ["play", "stop"])
-async def test_sound_press_on_an_absent_tracker_raises(kind: str) -> None:
+async def test_sound_press_on_an_absent_tracker_raises(kind: str, gone: str) -> None:
     """A tracker that went absent while the press waited is named as the reason."""
 
-    button = _sound_button(kind, present=False)
+    button = _sound_button(kind, **{gone: False})
+    assert button.available is False
 
     with pytest.raises(HomeAssistantError) as excinfo:
         await button.async_press()
