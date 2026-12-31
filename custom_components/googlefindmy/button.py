@@ -1779,7 +1779,8 @@ class GoogleFindMyRegenerateFcmTokenButton(GoogleFindMyTokenRefreshButtonBase):
         from .Auth.token_refresh import async_regenerate_fcm_token
 
         # Fall back to "default", matching ``_raise_if_on_cooldown``,
-        # ``extra_state_attributes`` and ``__init__`` above. The value becomes the cooldown key
+        # ``extra_state_attributes`` and ``__init__`` above. The value becomes
+        # the cooldown key
         # (``async_regenerate_fcm_token`` records under it); a divergent fallback
         # here (e.g. "unknown") would record the cooldown under a different key
         # than the check reads, so an ``entry_id is None`` button could never

@@ -1442,8 +1442,9 @@ class LocateOperations(_MixinBase):
             merged all three, so one message had to advise on all of them.
         """
         # The conditions that keep a play from being sent have opposite
-        # remedies, so the cause is told apart here. Permanent, hence FAILED: the device reports no
-        # complete sound pair; waiting never makes it ring. Transient, hence
+        # remedies, so the cause is told apart here. Permanent, hence FAILED:
+        # the device reports no complete sound pair; waiting never makes it
+        # ring. Transient, hence
         # SUPPRESSED: no device list answers for the sound actions right now
         # (the next list ends that), or a push cooldown is running (it passes
         # within ninety seconds). Reading all of them as SUPPRESSED would tell
@@ -1494,16 +1495,13 @@ class LocateOperations(_MixinBase):
                     "the sound actions; the next device list decides"
                 )
                 return PlaySoundOutcome.SUPPRESSED
-            if self.sound_pair_state(device_id) != "complete":
-                # The list is there and names no complete pair for this device,
-                # but no ``can_ring`` verdict came with it. As above: the cause,
-                # no id.
-                _LOGGER.warning(
-                    "Play Sound was refused: the device does not report a complete "
-                    "pair of sound actions. Waiting will not change this."
-                )
-                return PlaySoundOutcome.FAILED
-            return PlaySoundOutcome.SUPPRESSED
+            # The list is there and names no complete pair for this device, but
+            # no ``can_ring`` verdict came with it. As above: the cause, no id.
+            _LOGGER.warning(
+                "Play Sound was refused: the device does not report a complete "
+                "pair of sound actions. Waiting will not change this."
+            )
+            return PlaySoundOutcome.FAILED
         if (
             self._api_push_ready() is False
             and time.monotonic() < self._push_cooldown_until
