@@ -595,6 +595,10 @@ the cache, `measured_*` is always set next to it (also as `None`), and `recorded
 - Silence is no departure. Bringing back the older Google position would report one that nobody saw
   (`test_silence_does_not_bring_an_earlier_detection_back`).
 - Ages come from the monotonic clock; only a restored sighting has none, and it is never fresh.
+- The room comes from `RoomVote`, never from the receiver HA names: HA hands a tracker over after a short silence, also to a much
+  weaker receiver (`test_resting_tracker_keeps_its_room`). Signal strengths are polled, because HA calls back only for changed data,
+  and a packet is new if its object is. A time limit alone would delay a real move, so a room must lead by a margin *and* for a time
+  (`test_a_clear_lead_must_last`, `test_move_is_written_at_once`).
 - A static EID is never a sighting (`EIDMatch.static_eid`): it can be replayed for good. `HA_BLE_ADDRESS_TRUST_S` limits how long an
   address stands in for a resolved EID.
 - `source_type` is `bluetooth_le` only while the tracker is heard, because Home Assistant's `person` puts it before every phone

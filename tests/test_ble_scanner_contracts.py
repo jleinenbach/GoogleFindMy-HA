@@ -159,7 +159,9 @@ def fake_bluetooth(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     # The fake ``hass`` has no registries and no dispatcher.
     monkeypatch.setattr(ha_ble, "_scanner_area", lambda _hass, _source: None)
     monkeypatch.setattr(ha_ble, "async_dispatcher_send", lambda *_args: None)
-    return SimpleNamespace(register=register_mock, captured=captured)
+    timer = Mock(name="timer")
+    monkeypatch.setattr(ha_ble, "async_track_time_interval", timer)
+    return SimpleNamespace(register=register_mock, captured=captured, timer=timer)
 
 
 def _service_info(
@@ -487,6 +489,37 @@ async def test_unload_invokes_callable_unsub() -> None:
     unsub.assert_called_once()
     assert DATA_HA_BLE_SIGHTINGS not in bucket  # nobody renews them any more
     assert DATA_BLE_SCANNER_UNSUB not in bucket  # popped
+
+
+@pytest.mark.asyncio
+async def test_poll_starts_once_and_only_after_the_registration(
+    fake_bluetooth: SimpleNamespace,
+) -> None:
+    hass = SimpleNamespace(data={DOMAIN: {}})
+    working = fake_bluetooth.register.side_effect
+    fake_bluetooth.register.side_effect = RuntimeError("registration failed")
+    with pytest.raises(RuntimeError):
+        await async_setup_ble_scanner(hass)
+    fake_bluetooth.timer.assert_not_called()
+    fake_bluetooth.register.side_effect = working
+    for replace in (True, True, False):
+        await async_setup_ble_scanner(hass, replace_existing=replace)
+    fake_bluetooth.timer.assert_called_once()
+    assert fake_bluetooth.timer.call_args.kwargs["cancel_on_shutdown"] is True
+
+
+@pytest.mark.asyncio
+async def test_unload_stops_the_poll_even_if_the_handle_is_gone(
+    fake_bluetooth: SimpleNamespace,
+) -> None:
+    """HA raises ValueError for a handle that was removed before."""
+    bucket: dict[str, object] = {}
+    hass = SimpleNamespace(data={DOMAIN: bucket})
+    await async_setup_ble_scanner(hass)
+    bucket[DATA_BLE_SCANNER_UNSUB] = Mock(side_effect=ValueError)
+    with pytest.raises(ValueError):
+        await async_unload_ble_scanner(hass)
+    fake_bluetooth.timer.return_value.assert_called_once()
 
 
 @pytest.mark.asyncio

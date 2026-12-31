@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import sys
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import ModuleType, SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -696,25 +696,293 @@ async def test_zone_snap_starts_afresh_after_ha_ble(
     assert entity._zone_snap_last is None
 
 
-async def test_ticks_write_nothing_new(
-    freezer: FrozenDateTimeFactory, hass: HomeAssistant, radio: Any
+HALL, KITCHEN, YARD = ("Hall", "S1"), ("Kitchen", "S2"), ("Yard", "S3")
+
+
+def packet(rssi: int) -> SimpleNamespace:
+    return SimpleNamespace(rssi=rssi)
+
+
+class Air:
+    """Feed a ``RoomVote`` one new packet per receiver every ten seconds."""
+
+    def __init__(self) -> None:
+        self.vote, self.now = ha_ble.RoomVote(), 1000.0
+        # The first packet of a receiver does not count.
+        keys = (HALL, KITCHEN, YARD, ("Hall", "S9"))
+        self.vote.update(self.now, [(*key, packet(-1)) for key in keys])
+
+    def run(self, seconds: int, *rows: dict[tuple[str, str], int]) -> str | None:
+        """Repeat ``rows`` in turn for ``seconds``."""
+        for step in range(seconds // 10):
+            self.now += 10
+            row = rows[step % len(rows)]
+            self.vote.update(self.now, [(*k, packet(v)) for k, v in row.items()])
+        return self.vote.room
+
+    def in_hall(self) -> None:
+        """Choose the hall, then hear nothing until every value has expired."""
+        assert self.run(310, {HALL: -70}) == "Hall"
+        assert self.run(310, {}) == "Hall"
+
+
+@pytest.mark.parametrize(
+    ("lead", "switches_after"), [(7, 60), (6, 1800), (4, 1800), (3, None)]
+)
+async def test_a_clear_lead_must_last(lead: int, switches_after: int | None) -> None:
+    air = Air()
+    air.in_hall()
+    row = {HALL: -80, KITCHEN: -80 + lead}
+    # The third value makes the median, the lead starts there.
+    assert air.run(30, row) == "Hall"
+    assert air.run((switches_after or 7200) - 10, row) == "Hall"
+    assert air.run(10, row) == ("Kitchen" if switches_after else "Hall")
+
+
+async def test_an_interrupted_lead_starts_afresh() -> None:
+    air = Air()
+    air.in_hall()
+    row = {HALL: -80, KITCHEN: -76}
+    air.run(1200, row)
+    # The values of the last five minutes still count, then the lead is lost.
+    air.run(310, {})
+    assert air.run(1820, row) == "Hall"
+    assert air.run(10, row) == "Kitchen"
+
+
+async def test_two_rooms_in_turn_do_not_block_a_move() -> None:
+    """The strongest room alternates, but both lead the room that was left."""
+    air = Air()
+    air.in_hall()
+    left = [{KITCHEN: -65, YARD: rssi} for rssi in (-60, -80)]
+    assert air.run(120, *left) in ("Kitchen", "Yard")
+
+
+async def test_a_move_to_a_rarely_heard_room() -> None:
+    """Too few packets for a median do not keep a tracker in a silent room."""
+    air = Air()
+    air.in_hall()
+    assert air.run(600, {YARD: -80}, *[{}] * 11) == "Yard"
+
+
+async def test_a_nearer_room_heard_in_gaps_is_not_silent() -> None:
+    """A single strong value in the shown room outweighs a steady weak room."""
+    air = Air()
+    assert air.run(310, {HALL: -60}) == "Hall"
+    gaps = [{HALL: -60, KITCHEN: -95}, *[{KITCHEN: -95}] * 19]
+    assert air.run(3600, *gaps) == "Hall"
+
+
+async def test_a_lead_does_not_run_on_out_of_range() -> None:
+    air = Air()
+    air.in_hall()
+    air.run(60, {KITCHEN: -70})
+    air.now += 7200
+    assert air.run(50, {KITCHEN: -70}) == "Hall"
+    assert air.run(60, {KITCHEN: -70}) == "Kitchen"
+
+
+async def test_a_single_outlier_does_not_move_a_tracker() -> None:
+    air = Air()
+    rows = [{HALL: -70, KITCHEN: -75}] * 4 + [{HALL: -95, KITCHEN: -40}]
+    assert air.run(310, *rows) == "Hall"
+    assert air.run(3600, *rows) == "Hall"
+
+
+async def test_first_choice_waits_for_a_full_window() -> None:
+    air = Air()
+    row = {HALL: -70, KITCHEN: -80}
+    assert air.run(300, row) is None
+    assert air.run(10, row) == "Hall"
+
+
+async def test_first_choice_of_a_rarely_heard_tracker() -> None:
+    """Two values are too few for a median, but better than no room."""
+    air = Air()
+    air.run(10, {HALL: -70})
+    air.run(280, {})
+    assert air.run(10, {HALL: -70}) is None
+    assert air.run(10, {}) == "Hall"
+
+
+async def test_first_choice_prefers_a_median_to_a_loud_single_value() -> None:
+    air = Air()
+    air.run(280, {HALL: -80})
+    assert air.run(30, {HALL: -80, KITCHEN: -30}, {HALL: -80}, {HALL: -80}) == "Hall"
+
+
+@pytest.mark.parametrize("far_first", [False, True])
+async def test_the_best_receiver_speaks_for_its_room(far_first: bool) -> None:
+    near, far = (("Hall", "S9"), HALL) if far_first else (HALL, ("Hall", "S9"))
+    assert Air().run(320, {near: -60, far: -90, KITCHEN: -70}) == "Hall"
+
+
+async def test_only_new_packets_with_a_strength_count() -> None:
+    vote = ha_ble.RoomVote()
+    old = packet(-40)
+    for now in range(0, 400, 10):
+        hall = packet(-90 if now else -1)
+        vote.update(
+            float(now),
+            [
+                ("Kitchen", "S2", old),
+                ("Yard", "S3", packet(-127)),
+                ("Hall", "S1", hall),
+            ],
+        )
+        # The hall's first packet, of unknown age, starts no window either.
+        assert vote.room == ("Hall" if now >= 310 else None)
+    assert vote._scores(1) == {"Hall": -90}
+
+
+AREAS = {"S1": "Hall", "S2": "Kitchen"}
+
+
+@pytest.fixture
+def house(
+    radio: Any, freezer: FrozenDateTimeFactory, monkeypatch: pytest.MonkeyPatch
+) -> SimpleNamespace:
+    """Receivers with areas; ``run`` lets every poll find new packets."""
+    air: dict[str, dict[str, Any]] = {}
+    state = SimpleNamespace(polls=0, lookups=0)
+
+    def devices(hass: Any, address: str, connectable: bool) -> list[Any]:
+        assert connectable is False
+        state.polls += 1
+        return [
+            SimpleNamespace(scanner=SimpleNamespace(source=source), advertisement=adv)
+            for source, adv in air.get(address, {}).items()
+        ]
+
+    def area(_hass: Any, source: str) -> str | None:
+        state.lookups += 1
+        return AREAS.get(source)
+
+    bluetooth = sys.modules["homeassistant.components.bluetooth"]
+    monkeypatch.setattr(
+        bluetooth, "async_scanner_devices_by_address", devices, raising=False
+    )
+    monkeypatch.setattr(ha_ble, "_scanner_area", area)
+
+    def run(sightings: Any, seconds: int, address: str = "A1:B2", **rssi: int) -> None:
+        for step in range(seconds // 10):
+            freezer.tick(10)
+            # HA's own choice of the receiver changes with every packet.
+            radio.hear(address, source=("S1", "S2")[step % 2])
+            air[address] = {source: packet(value) for source, value in rssi.items()}
+            sightings.async_sample(datetime.now(UTC))
+
+    state.run = run
+    return state
+
+
+async def test_resting_tracker_keeps_its_room(
+    hass: HomeAssistant, radio: Any, house: Any
 ) -> None:
-    """In range the state stays identical; the room follows after 15 minutes."""
+    """HA's receiver changes all the time, the strengths do not."""
     entity, sightings = await setup(hass)
     row = _row(900, 0, 10.0, time.time() - 7200)
-    rooms = iter("AABBBBB")
-    entity.hass.data[DOMAIN][DATA_HA_BLE_SIGHTINGS] = sightings
-    sightings._sighting = lambda info: ha_ble.Sighting(  # type: ignore[method-assign]
-        info.time, time.time(), info.source
-    )
-    seen = []
-    for _ in range(7):
-        sightings.async_note([match()], radio.hear("A1:B2", source=next(rooms)))
+    sightings.async_note([match()], radio.hear("A1:B2"))
+    house.run(sightings, 320, S1=-70, S2=-74)
+    seen = set()
+    for _ in range(12):
         state = await _publish(entity, hass, row)
-        seen.append((state.attributes["semantic_name"], state.last_updated))
-        freezer.tick(300)
-    assert [room for room, _ in seen] == list("AAABBBB")
-    assert len(set(seen)) == 2
+        seen.add((state.attributes["semantic_name"], state.last_updated))
+        house.run(sightings, 310, S1=-70, S2=-74)
+    assert [room for room, _ in seen] == ["Hall"]
+
+
+async def test_move_is_written_at_once(
+    hass: HomeAssistant, radio: Any, house: Any
+) -> None:
+    entity, sightings = await setup(hass)
+    await entity.async_added_to_hass()
+    await _publish(entity, hass, _row(900, 0, 10.0, time.time() - 7200))
+    sightings.async_note([match()], radio.hear("A1:B2"))
+    # The median turns after half a window, then the lead must last a minute.
+    for seconds, hall, room in ((320, -60, "Hall"), (240, -80, "Kitchen")):
+        house.run(sightings, seconds, S1=hall, S2=-70)
+        await hass.async_block_till_done()
+        state = hass.states.get(entity.entity_id)
+        assert state is not None and state.attributes["semantic_name"] == room
+
+
+async def test_new_address_keeps_the_history(
+    hass: HomeAssistant, radio: Any, house: Any
+) -> None:
+    _entity_, sightings = await setup(hass)
+    sightings.async_note([match()], radio.hear("A1:B2"))
+    house.run(sightings, 160, S1=-60)
+    sightings.async_note([match()], radio.hear("B"))
+    house.run(sightings, 160, "B", S1=-60)
+    current = sightings.async_current(DEVICE)
+    assert current is not None and current.area == "Hall"
+
+
+async def test_receiver_without_an_area_does_not_vote(
+    hass: HomeAssistant, radio: Any, house: Any
+) -> None:
+    _entity_, sightings = await setup(hass)
+    other = EIDMatch("reg2", "entry", "other", 0, False)
+    sightings.async_note([match(), other], radio.hear("A1:B2"))
+    house.run(sightings, 320, S1=-80, S9=-40)
+    current = sightings.async_current(DEVICE)
+    assert current is not None and current.area == "Hall"
+    # Each poll looks up every receiver once, however many trackers there are.
+    assert (house.polls, house.lookups) == (64, 64)
+
+
+async def test_only_trackers_in_range_are_polled(
+    freezer: FrozenDateTimeFactory, hass: HomeAssistant, radio: Any, house: Any
+) -> None:
+    _entity_, sightings = await setup(hass)
+    sightings.async_note([match()], radio.hear("A1:B2"))
+    for step in (900, 1):
+        freezer.tick(step)
+        sightings.async_sample(datetime.now(UTC))
+        assert house.polls == 1
+
+
+async def test_stored_room_stays_until_one_is_chosen(
+    hass: HomeAssistant, radio: Any, house: Any
+) -> None:
+    entity, sightings = await setup(hass)
+    stored = {"ha_ble_wall": time.time() - 60, "ha_ble_area": "Hall"}
+    entity.async_get_last_extra_data = AsyncMock(
+        return_value=SimpleNamespace(as_dict=lambda: stored)
+    )
+    await entity.async_added_to_hass()
+    row = _row(900, 0, 10.0, time.time() - 7200)
+    sightings.async_note([match()], radio.hear("A1:B2"))
+    for seconds, room in ((290, "Hall"), (30, "Kitchen")):
+        house.run(sightings, seconds, S2=-60)
+        state = await _publish(entity, hass, row)
+        assert state.attributes["semantic_name"] == room
+        assert state.attributes["location_status"] == "current"
+    assert entity.extra_restore_state_data.as_dict()["ha_ble_area"] == "Kitchen"
+
+
+async def test_poll_runs_once_per_interval_until_stopped(
+    hass: HomeAssistant, radio: Any, house: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from homeassistant.helpers.event import async_track_time_interval
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    # Imported under the stubs of conftest.py; the timer must be the real one.
+    monkeypatch.setattr(ha_ble, "async_track_time_interval", async_track_time_interval)
+    _entity_, sightings = await setup(hass)
+    sightings.async_note([match()], radio.hear("A1:B2"))
+    sightings.async_start()
+    sightings.async_start()
+    for polls in (1, 2):
+        async_fire_time_changed(hass, datetime.now(UTC) + timedelta(seconds=11))
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert house.polls == polls
+    sightings.async_stop()
+    sightings.async_stop()
+    async_fire_time_changed(hass, datetime.now(UTC) + timedelta(seconds=11))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert house.polls == 2
 
 
 async def test_scanner_area_is_the_room(
