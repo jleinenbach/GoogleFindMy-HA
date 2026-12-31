@@ -492,7 +492,7 @@
         },
         "device_ids": {
           "name": "Devices (optional)",
-          "description": "Limit the operation to specific devices. Leave empty to target all Google Find My devices."
+          "description": "Selects the config entries these devices belong to. The operation covers each of these entries with all its devices. If neither a device nor a config entry ID is given, the first configured entry is used."
         }
       }
     },

@@ -492,7 +492,7 @@
         },
         "device_ids": {
           "name": "Appareils (optionnel)",
-          "description": "Limiter l’opération à certains appareils. Laisser vide pour cibler tous les appareils Google Find My."
+          "description": "Sélectionne les entrées de configuration auxquelles ces appareils appartiennent. L’opération porte sur chacune de ces entrées avec tous ses appareils. Si aucun appareil ni aucun ID d’entrée de configuration n’est indiqué, la première entrée configurée est utilisée."
         }
       }
     },

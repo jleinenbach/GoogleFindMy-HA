@@ -492,7 +492,7 @@
         },
         "device_ids": {
           "name": "Apparaten (optioneel)",
-          "description": "Beperk de operatie tot specifieke apparaten. Laat leeg om alle Google Find My-apparaten te targeten."
+          "description": "Selecteert de configuratie-items waartoe deze apparaten behoren. De bewerking geldt voor elk van deze items met alle bijbehorende apparaten. Als er geen apparaat en geen ID van een configuratie-item is opgegeven, wordt het eerste geconfigureerde item gebruikt."
         }
       }
     },

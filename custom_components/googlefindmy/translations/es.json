@@ -492,7 +492,7 @@
         },
         "device_ids": {
           "name": "Dispositivos (opcional)",
-          "description": "Limita la operación a dispositivos concretos. Déjalo vacío para dirigirte a todos los dispositivos de Google Find My."
+          "description": "Selecciona las entradas de configuración a las que pertenecen estos dispositivos. La operación abarca cada una de esas entradas con todos sus dispositivos. Si no se indica ni un dispositivo ni un ID de entrada de configuración, se usa la primera entrada configurada."
         }
       }
     },

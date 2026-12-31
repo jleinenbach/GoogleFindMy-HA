@@ -492,7 +492,7 @@
         },
         "device_ids": {
           "name": "Geräte (optional)",
-          "description": "Begrenzt den Vorgang auf bestimmte Geräte. Leer lassen, um alle Google-Find-My-Geräte zu berücksichtigen."
+          "description": "Wählt die Konfigurationseinträge aus, zu denen diese Geräte gehören. Der Vorgang gilt für jeden dieser Einträge mit allen seinen Geräten. Ist weder ein Gerät noch eine Konfigurationseintrags-ID angegeben, gilt er für den ersten Konfigurationseintrag."
         }
       }
     },

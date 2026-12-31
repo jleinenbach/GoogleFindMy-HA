@@ -492,7 +492,7 @@
         },
         "device_ids": {
           "name": "Dispositivi (facoltativo)",
-          "description": "Limita l’operazione a dispositivi specifici. Lascia vuoto per includere tutti i dispositivi Google Find My."
+          "description": "Seleziona le voci di configurazione a cui appartengono questi dispositivi. L’operazione riguarda ciascuna di queste voci con tutti i suoi dispositivi. Se non è indicato né un dispositivo né un ID di voce di configurazione, viene usata la prima voce configurata."
         }
       }
     },

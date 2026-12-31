@@ -492,7 +492,7 @@
         },
         "device_ids": {
           "name": "Urządzenia (opcjonalnie)",
-          "description": "Ogranicz operację do wybranych urządzeń. Pozostaw puste, aby objąć wszystkie urządzenia Google Find My."
+          "description": "Wybiera wpisy konfiguracji, do których należą te urządzenia. Operacja obejmuje każdy z tych wpisów wraz ze wszystkimi jego urządzeniami. Jeśli nie podano ani urządzenia, ani identyfikatora wpisu konfiguracji, użyty zostanie pierwszy skonfigurowany wpis."
         }
       }
     },

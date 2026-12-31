@@ -113,6 +113,7 @@ rules:
         - "tests/test_hass_data_layout.py:test_service_no_active_entry_placeholders"
         - "tests/test_services_handler_contracts.py:TestResolverDispatch.test_unaccepted_locate_raises_its_own_key"
         - "tests/test_locate_failures_reach_caller.py:test_failed_locate_reaches_the_service_caller"
+        - "tests/test_action_failures_surface.py:test_sound_runtime_failures_are_not_validation_errors"
     - id: config-entry-unloading
       status: done
       evidence:
@@ -132,6 +133,7 @@ rules:
       status: done
       evidence:
         - "tests/test_locate_button_ha_convention.py:test_locate_button_available_inside_floor"
+        - "tests/test_action_failures_surface.py:test_token_button_stays_available_in_the_cooldown"
         - "custom_components/googlefindmy/device_tracker.py:GoogleFindMyDeviceTracker.available"
     - id: integration-owner
       status: done
