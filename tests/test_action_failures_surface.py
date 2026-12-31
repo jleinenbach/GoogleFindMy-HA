@@ -26,6 +26,13 @@ from custom_components.googlefindmy.services import (
     HomeAssistantError,
     ServiceValidationError,
 )
+from tests.helpers import (
+    FakeConfigEntriesManager,
+    FakeConfigEntry,
+    FakeDeviceEntry,
+    FakeDeviceRegistry,
+    FakeHass,
+)
 from tests.helpers.config_entries_stub import make_config_entry
 from tests.helpers.service_doubles import FakeServiceCall, FakeServiceRegistry
 
@@ -658,3 +665,255 @@ async def test_stats_reset_success_is_quiet(monkeypatch: pytest.MonkeyPatch) -> 
 
     world.begin_epoch.assert_called_once_with()
     world.assert_every_step_ran()
+
+
+# --- rebuild_registry --------------------------------------------------------
+
+
+class _RebuildEntry(FakeConfigEntry):
+    """A config entry that can be disabled."""
+
+    disabled_by: str | None = None
+
+
+class _RebuildWorld:
+    """The rebuild_registry handler over two entries, with a spy per effect."""
+
+    def __init__(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        entry_ids: tuple[str, ...] = ("first", "second"),
+        disabled: tuple[str, ...] = (),
+    ) -> None:
+        entries = [_RebuildEntry(entry_id=entry_id) for entry_id in entry_ids]
+        for entry in entries:
+            entry.disabled_by = "user" if entry.entry_id in disabled else None
+        manager = FakeConfigEntriesManager(entries)
+        self.unload = AsyncMock(return_value=True)
+        self.setup = AsyncMock(return_value=True)
+        self.reload = AsyncMock(return_value=True)
+        self.purge = AsyncMock(return_value=(0, 0))
+        self.migrate = AsyncMock()
+        for name, spy in (
+            ("async_unload", self.unload),
+            ("async_setup", self.setup),
+            ("async_reload", self.reload),
+        ):
+            monkeypatch.setattr(manager, name, spy, raising=False)
+        registry = FakeDeviceRegistry(
+            [
+                FakeDeviceEntry(id="dev-second", config_entries={"second"}),
+                FakeDeviceEntry(id="dev-foreign", config_entries={"other"}),
+            ]
+        )
+        monkeypatch.setattr(services.dr, "async_get", lambda _hass: registry)
+        self.hass = FakeHass(manager)
+
+    async def call(self, **data: Any) -> None:
+        """Run the action with ``data``."""
+
+        await services.async_register_services(
+            self.hass,
+            {
+                "purge_entry_registrations": self.purge,
+                "soft_migrate_entry": self.migrate,
+            },
+        )
+        handler = self.hass.services.handlers[
+            (services.DOMAIN, services.SERVICE_REBUILD_REGISTRY)
+        ]
+        await handler(FakeServiceCall(data))
+
+    async def rejected(self, **data: Any) -> ServiceValidationError:
+        """Run the action, expect wrong input, and check that nothing ran."""
+
+        with pytest.raises(ServiceValidationError) as excinfo:
+            await self.call(**data)
+        for spy in (self.unload, self.setup, self.reload, self.purge, self.migrate):
+            spy.assert_not_awaited()
+        error: ServiceValidationError = excinfo.value
+        return error
+
+    async def failed(self, **data: Any) -> HomeAssistantError:
+        """Run the action and return the error for entries that failed."""
+
+        with pytest.raises(HomeAssistantError) as excinfo:
+            await self.call(**data)
+        assert not isinstance(excinfo.value, ServiceValidationError)
+        assert excinfo.value.translation_key == "rebuild_registry_failed"
+        error: HomeAssistantError = excinfo.value
+        return error
+
+
+@pytest.mark.asyncio
+async def test_rebuild_rejects_an_unknown_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A typing error must not start the mode that removes entities."""
+
+    error = await _RebuildWorld(monkeypatch).rejected(mode="rebuidl")
+
+    assert error.translation_key == "rebuild_registry_invalid_mode"
+    assert error.translation_placeholders == {"mode": "rebuidl"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("data", "ids"),
+    [
+        ({"entry_id": "gone"}, "gone"),
+        ({"entry_id": ["first", "gone"]}, "gone"),
+        ({"entry_id": 7}, "7"),
+        ({"device_ids": "gone"}, "gone"),
+        ({"device_ids": ["dev-second", "gone"]}, "gone"),
+        ({"device_ids": 7}, "7"),
+        ({"device_ids": ["dev-foreign"]}, "dev-foreign"),
+        ({"entry_id": ["gone", "gone"], "device_ids": ["dev-gone"]}, "gone, dev-gone"),
+    ],
+)
+async def test_rebuild_rejects_unknown_targets(
+    monkeypatch: pytest.MonkeyPatch, data: dict[str, Any], ids: str
+) -> None:
+    """One unknown target stops the whole call, and the error names only it."""
+
+    error = await _RebuildWorld(monkeypatch).rejected(**data)
+
+    assert error.translation_key == "rebuild_registry_unknown_target"
+    assert error.translation_placeholders == {"ids": ids}
+
+
+@pytest.mark.asyncio
+async def test_rebuild_without_entries_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without an entry there is nothing to rebuild, and the user is told."""
+
+    error = await _RebuildWorld(monkeypatch, entry_ids=()).rejected()
+
+    assert error.translation_key == "no_active_entry"
+    assert error.translation_placeholders == {"active_count": "0", "total_count": "0"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["rebuild", "migrate"])
+async def test_rebuild_success_is_quiet(
+    monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    """Known targets of both kinds are worked off once each, without an error."""
+
+    world = _RebuildWorld(monkeypatch)
+
+    await world.call(mode=mode, entry_id=["second", "first"], device_ids=["dev-second"])
+
+    effect = world.setup if mode == "rebuild" else world.reload
+    assert [call.args for call in effect.await_args_list] == [("second",), ("first",)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["rebuild", "migrate", "disabled"])
+async def test_rebuild_reports_an_entry_that_did_not_load(
+    monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """``False`` from Home Assistant is a failure, except for a disabled entry."""
+
+    disabled = ("first",) if case == "disabled" else ()
+    world = _RebuildWorld(monkeypatch, disabled=disabled)
+    world.setup.return_value = False
+    world.reload.return_value = False
+
+    if case == "disabled":
+        await world.call(mode="migrate", entry_id="first")
+        world.reload.assert_awaited_once_with("first")
+        return
+    error = await world.failed(mode=case, entry_id="first")
+
+    assert error.translation_placeholders == {"entry_ids": "first"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["rebuild", "migrate"])
+async def test_rebuild_works_off_every_entry_before_it_raises(
+    monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    """The failure of one account does not keep the other from being rebuilt."""
+
+    world = _RebuildWorld(monkeypatch)
+    effect = world.setup if mode == "rebuild" else world.reload
+    effect.side_effect = [False, True]
+
+    error = await world.failed(mode=mode, entry_id=["first", "second"])
+
+    assert error.translation_placeholders == {"entry_ids": "first"}
+    assert [call.args for call in effect.await_args_list] == [("first",), ("second",)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "step", ["unload_false", "unload_raises", "purge", "migration", "setup_raises"]
+)
+async def test_rebuild_reports_each_failing_step(
+    monkeypatch: pytest.MonkeyPatch, step: str
+) -> None:
+    """Every step that can fail ends in the error of the action."""
+
+    world = _RebuildWorld(monkeypatch)
+    boom = RuntimeError("boom")
+    if step == "unload_false":
+        world.unload.return_value = False
+    elif step == "unload_raises":
+        world.unload.side_effect = boom
+    elif step == "purge":
+        world.purge.side_effect = boom
+    elif step == "migration":
+        world.migrate.side_effect = boom
+    else:
+        world.setup.side_effect = boom
+
+    mode = "migrate" if step == "migration" else "rebuild"
+    error = await world.failed(mode=mode, entry_id="first")
+
+    assert error.translation_placeholders == {"entry_ids": "first"}
+    if step == "migration":
+        world.reload.assert_awaited_once_with("first")
+    elif step == "purge":
+        world.setup.assert_awaited_once_with("first")
+    elif step.startswith("unload"):
+        world.purge.assert_not_awaited()
+        world.setup.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["rebuild", "migrate"])
+async def test_rebuild_skips_an_entry_that_vanished_before_its_turn(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, mode: str
+) -> None:
+    """An entry removed while the call ran is no failure of the call."""
+
+    world = _RebuildWorld(monkeypatch)
+    first_step = world.unload if mode == "rebuild" else world.reload
+    first_step.side_effect = [services.UnknownEntry("first"), True]
+
+    await world.call(mode=mode, entry_id=["first", "second"])
+
+    assert [call.args for call in first_step.await_args_list] == [
+        ("first",),
+        ("second",),
+    ]
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["rebuild", "migrate"])
+async def test_rebuild_failure_names_no_account(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, mode: str
+) -> None:
+    """Home Assistant puts the entry title, often the account, in its errors."""
+
+    world = _RebuildWorld(monkeypatch)
+    boom = RuntimeError("entry 'someone@example.com' cannot be unloaded")
+    world.unload.side_effect = boom
+    world.reload.side_effect = boom
+    world.migrate.side_effect = boom
+    caplog.set_level(logging.INFO)
+
+    error = await world.failed(mode=mode, entry_id="first")
+
+    assert "someone@example.com" not in str(error)
+    assert "RuntimeError" in caplog.text
+    assert "someone@example.com" not in caplog.text
