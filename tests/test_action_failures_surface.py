@@ -12,6 +12,8 @@ key, not only that something was raised.
 from __future__ import annotations
 
 import importlib
+import logging
+from collections.abc import Iterator
 from types import ModuleType, SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -24,10 +26,12 @@ from custom_components.googlefindmy.services import (
     HomeAssistantError,
     ServiceValidationError,
 )
+from tests.helpers.config_entries_stub import make_config_entry
 from tests.helpers.service_doubles import FakeServiceCall, FakeServiceRegistry
 
 PACKAGE = "custom_components.googlefindmy"
 DEVICE_ID = "device-1"
+ENTRY_ID = "entry-failures"
 SOUND_BUTTONS = {
     "play": "GoogleFindMyPlaySoundButton",
     "stop": "GoogleFindMyStopSoundButton",
@@ -277,3 +281,214 @@ async def test_sound_input_errors_stay_validation_errors(
 
     assert excinfo.value.translation_key == translation_key
     call.assert_not_awaited()
+
+
+# --- Token buttons -----------------------------------------------------------
+
+TOKEN_BUTTONS = {
+    "FCM": "GoogleFindMyRegenerateFcmTokenButton",
+    "ADM": "GoogleFindMyRegenerateAdmTokenButton",
+}
+token_kinds = pytest.mark.parametrize("kind", ["FCM", "ADM"])
+
+
+@pytest.fixture
+def token_refresh() -> Iterator[ModuleType]:
+    """Return the token refresh module without any recorded cooldown."""
+
+    module = importlib.import_module(f"{PACKAGE}.Auth.token_refresh")
+    module.clear_all_cooldowns()
+    yield module
+    module.clear_all_cooldowns()
+
+
+def _token_button(kind: str) -> Any:
+    """Return a pressable token button of an entry with a token cache."""
+
+    base = getattr(_button_module(), TOKEN_BUTTONS[kind])
+
+    class _Pressable(base):  # type: ignore[misc, valid-type]
+        entry_id = ENTRY_ID
+
+    button = _Pressable.__new__(_Pressable)
+    button._context = None
+    button._update_last_pressed = MagicMock()
+    button.hass = SimpleNamespace(data={})
+    button.coordinator = SimpleNamespace(
+        config_entry=make_config_entry(
+            entry_id=ENTRY_ID,
+            runtime_data=SimpleNamespace(
+                token_cache=SimpleNamespace(entry_id=ENTRY_ID)
+            ),
+        )
+    )
+    return button
+
+
+def _renewal(
+    monkeypatch: pytest.MonkeyPatch, module: ModuleType, kind: str, **result: Any
+) -> AsyncMock:
+    """Replace the renewal of ``kind`` with a spy."""
+
+    spy = AsyncMock(**result)
+    monkeypatch.setattr(module, f"async_regenerate_{kind.lower()}_token", spy)
+    return spy
+
+
+async def _press_error(button: Any) -> HomeAssistantError:
+    """Press ``button`` and return the error; the press must not count."""
+
+    with pytest.raises(HomeAssistantError) as excinfo:
+        await button.async_press()
+    assert not isinstance(excinfo.value, ServiceValidationError)
+    button._update_last_pressed.assert_not_called()
+    error: HomeAssistantError = excinfo.value
+    return error
+
+
+@token_kinds
+def test_token_button_stays_available_in_the_cooldown(
+    token_refresh: ModuleType, kind: str
+) -> None:
+    """Home Assistant would drop a press on a greyed-out button silently."""
+
+    button = _token_button(kind)
+    token_refresh._record_refresh(ENTRY_ID, kind)
+
+    assert token_refresh.get_cooldown_remaining(ENTRY_ID, kind) > 0
+    assert button.available is True
+
+
+@pytest.mark.asyncio
+@token_kinds
+async def test_token_press_in_the_cooldown_names_the_rest(
+    monkeypatch: pytest.MonkeyPatch, token_refresh: ModuleType, kind: str
+) -> None:
+    """The seconds are rounded up, so waiting that long is enough."""
+
+    renew = _renewal(monkeypatch, token_refresh, kind, return_value=True)
+    monkeypatch.setattr(
+        token_refresh,
+        "get_cooldown_remaining",
+        lambda entry_id, token_type=None: (
+            12.2 if (entry_id, token_type) == (ENTRY_ID, kind) else 0.0
+        ),
+    )
+
+    error = await _press_error(_token_button(kind))
+
+    assert error.translation_key == "token_refresh_cooldown"
+    assert error.translation_placeholders == {"seconds": "13"}
+    renew.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@token_kinds
+async def test_token_press_reports_a_failure(
+    monkeypatch: pytest.MonkeyPatch, token_refresh: ModuleType, kind: str
+) -> None:
+    """A renewal that answers ``False`` is a failed press."""
+
+    renew = _renewal(monkeypatch, token_refresh, kind, return_value=False)
+
+    error = await _press_error(_token_button(kind))
+
+    assert error.translation_key == "token_refresh_failed"
+    renew.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@token_kinds
+async def test_token_press_that_lost_the_race_names_the_cooldown(
+    monkeypatch: pytest.MonkeyPatch, token_refresh: ModuleType, kind: str
+) -> None:
+    """A renewal elsewhere that finished first is a cooldown, not a failure."""
+
+    async def _refused(**_kwargs: Any) -> bool:
+        token_refresh._record_refresh(ENTRY_ID, kind)
+        return False
+
+    renew = _renewal(monkeypatch, token_refresh, kind, side_effect=_refused)
+
+    error = await _press_error(_token_button(kind))
+
+    assert error.translation_key == "token_refresh_cooldown"
+    renew.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@token_kinds
+async def test_token_press_reports_an_unexpected_error(
+    monkeypatch: pytest.MonkeyPatch,
+    token_refresh: ModuleType,
+    caplog: pytest.LogCaptureFixture,
+    kind: str,
+) -> None:
+    """The message points at the log, so the log names the class, not the text."""
+
+    boom = ValueError("rejected for someone@example.com")
+    _renewal(monkeypatch, token_refresh, kind, side_effect=boom)
+    caplog.set_level(logging.INFO)
+
+    error = await _press_error(_token_button(kind))
+
+    assert error.translation_key == "token_refresh_failed"
+    assert error.__cause__ is boom
+    assert "ValueError" in caplog.text
+    assert "someone@example.com" not in caplog.text
+
+
+@pytest.mark.asyncio
+@token_kinds
+async def test_token_press_passes_a_translated_error_on(
+    monkeypatch: pytest.MonkeyPatch, token_refresh: ModuleType, kind: str
+) -> None:
+    """An error that already speaks to the user is not wrapped."""
+
+    specific = HomeAssistantError("translated user message")
+    _renewal(monkeypatch, token_refresh, kind, side_effect=specific)
+
+    assert await _press_error(_token_button(kind)) is specific
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kind", "source"), [("FCM", "no hass instance"), ("ADM", "no token cache")]
+)
+async def test_token_press_without_its_source_raises(
+    monkeypatch: pytest.MonkeyPatch,
+    token_refresh: ModuleType,
+    caplog: pytest.LogCaptureFixture,
+    kind: str,
+    source: str,
+) -> None:
+    """A press that cannot even start ends with an error; the log says why."""
+
+    renew = _renewal(monkeypatch, token_refresh, kind, return_value=True)
+    button = _token_button(kind)
+    if kind == "FCM":
+        button.hass = None
+    else:
+        button.coordinator.config_entry.runtime_data = None
+
+    error = await _press_error(button)
+
+    assert error.translation_key == "token_refresh_failed"
+    assert source in caplog.text
+    renew.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@token_kinds
+async def test_token_press_success_is_quiet(
+    monkeypatch: pytest.MonkeyPatch, token_refresh: ModuleType, kind: str
+) -> None:
+    """A renewal that worked raises nothing and counts as a press."""
+
+    renew = _renewal(monkeypatch, token_refresh, kind, return_value=True)
+    button = _token_button(kind)
+
+    await button.async_press()
+
+    renew.assert_awaited_once()
+    button._update_last_pressed.assert_called_once_with()

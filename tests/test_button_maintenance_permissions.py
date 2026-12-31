@@ -112,7 +112,7 @@ def _user(kind: str) -> Any:
     return None
 
 
-def _pressable(base: type, *, available: bool) -> type:
+def _pressable(base: type) -> type:
     """Return a subclass with the entity plumbing stubbed out."""
 
     # Subclass rather than patch: mutating the production class would leak
@@ -124,17 +124,7 @@ def _pressable(base: type, *, available: bool) -> type:
         def _update_last_pressed(self) -> None:
             return None
 
-    if base.__name__ in (STATS_BUTTON, MAP_BUTTON):
-        return _Pressable
-
-    is_available = available
-
-    class _Gated(_Pressable):
-        # The token buttons read their cooldown here; the other two have no
-        # such gate.
-        available = is_available
-
-    return _Gated
+    return _Pressable
 
 
 @pytest.fixture
@@ -177,10 +167,9 @@ def _world(
     user: str,
     issue_registry: SimpleNamespace,
     token_refresh: SimpleNamespace,
-    available: bool = True,
 ) -> _World:
     button_module = _button_module()
-    cls = _pressable(getattr(button_module, cls_name), available=available)
+    cls = _pressable(getattr(button_module, cls_name))
     button = cls.__new__(cls)
     hass = _hass(_user(user))
     button.hass = hass
@@ -339,7 +328,7 @@ async def test_unknown_user_press_is_rejected(
 async def test_token_button_checks_rights_before_the_cooldown(
     cls_name: str, issue_registry: SimpleNamespace, token_refresh: SimpleNamespace
 ) -> None:
-    """During the cooldown a non-admin press is rejected, not silently ignored."""
+    """During the cooldown a non-admin press is rejected, not told to wait."""
 
     button_module = _button_module()
     world = _world(
@@ -348,11 +337,15 @@ async def test_token_button_checks_rights_before_the_cooldown(
         user="non_admin",
         issue_registry=issue_registry,
         token_refresh=token_refresh,
-        available=False,
     )
-
-    with pytest.raises(button_module.Unauthorized):
-        await world.button.async_press()
+    cooldowns = importlib.import_module(TOKEN_REFRESH)
+    cooldowns.clear_all_cooldowns()
+    cooldowns._record_refresh(ENTRY_ID, world.button._token_type)
+    try:
+        with pytest.raises(button_module.Unauthorized):
+            await world.button.async_press()
+    finally:
+        cooldowns.clear_all_cooldowns()
 
     assert world.effect_count() == 0
 

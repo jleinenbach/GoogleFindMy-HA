@@ -22,7 +22,8 @@ Quality & design notes (HA Platinum guidelines)
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterable, Mapping
+import math
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -51,6 +52,7 @@ else:
     RestoreEntityType = HARestoreEntity
 
 from . import EntityRecoveryManager, map_access
+from .Auth.log_safety import describe_exception
 from .const import (
     DOMAIN,
     SERVICE_LOCATE_DEVICE,
@@ -1571,7 +1573,7 @@ class GoogleFindMyTokenRefreshButtonBase(
 
     Token regeneration buttons are disabled by default. The refresh cooldown
     is scoped per token type (see ``_token_type``), so regenerating one token
-    only rate-limits its own button and leaves the sibling button available.
+    only rate-limits its own button and not the sibling button.
     """
 
     _attr_has_entity_name = True
@@ -1626,16 +1628,77 @@ class GoogleFindMyTokenRefreshButtonBase(
 
     @property
     def available(self) -> bool:
-        """Return True if the button is not on cooldown.
+        """Return True always.
+
+        The button is needed most while the account is failing, so
+        ``super().available`` is left out on purpose. A running cooldown does
+        not grey it out either: Home Assistant drops a press on an unavailable
+        button without a message, while ``async_press`` names the seconds left.
+        """
+        return True
+
+    def _raise_if_on_cooldown(self) -> None:
+        """Raise the translated error while this token type is on cooldown.
 
         The cooldown is scoped per token type, so a refresh of one token
-        (e.g. FCM) does not disable the sibling button (e.g. ADM).
+        (e.g. FCM) does not refuse the sibling button (e.g. ADM).
         """
-        from .Auth.token_refresh import is_refresh_on_cooldown
+        from .Auth.token_refresh import get_cooldown_remaining
+
+        # Every reader and writer of the cooldown falls back to "default".
+        remaining = get_cooldown_remaining(self.entry_id or "default", self._token_type)
+        if remaining > 0:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="token_refresh_cooldown",
+                translation_placeholders={"seconds": str(math.ceil(remaining))},
+            )
+
+    def _refresh_failed_error(self) -> HomeAssistantError:
+        """Return the translated error for a token that was not renewed."""
+
+        return HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="token_refresh_failed",
+        )
+
+    async def _async_run_refresh(self, refresh: Callable[[], Awaitable[bool]]) -> None:
+        """Run ``refresh`` and raise unless it renewed the token."""
 
         entry_id = self.entry_id or "default"
-        on_cooldown, _ = is_refresh_on_cooldown(entry_id, self._token_type)
-        return not on_cooldown
+        try:
+            success = await refresh()
+        except HomeAssistantError:
+            raise
+        except Exception as err:
+            # The message shown to the user points at the log. Class only at this
+            # level: the text of an exception can carry an address or a token.
+            _LOGGER.warning(
+                "%s token regeneration failed with %s (entry: %s)",
+                self._token_type,
+                type(err).__name__,
+                entry_id,
+            )
+            _LOGGER.debug(
+                "%s token regeneration error detail: %s",
+                self._token_type,
+                describe_exception(err),
+            )
+            raise self._refresh_failed_error() from err
+        if not success:
+            # Another renewal may have started the cooldown since the check at
+            # the start of the press; then that is the reason.
+            self._raise_if_on_cooldown()
+            _LOGGER.warning(
+                "%s token regeneration failed (entry: %s)", self._token_type, entry_id
+            )
+            raise self._refresh_failed_error()
+        self._update_last_pressed()
+        _LOGGER.info(
+            "%s token regeneration completed successfully (entry: %s)",
+            self._token_type,
+            entry_id,
+        )
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -1694,20 +1757,15 @@ class GoogleFindMyRegenerateFcmTokenButton(GoogleFindMyTokenRefreshButtonBase):
         await _async_require_admin(self.hass, self._context)
         from .Auth.token_refresh import async_regenerate_fcm_token
 
-        # Fall back to "default", matching ``available``/``extra_state_attributes``
-        # and ``__init__`` above. The value becomes the cooldown key
+        # Fall back to "default", matching ``_raise_if_on_cooldown``,
+        # ``extra_state_attributes`` and ``__init__`` above. The value becomes the cooldown key
         # (``async_regenerate_fcm_token`` records under it); a divergent fallback
         # here (e.g. "unknown") would record the cooldown under a different key
-        # than ``available`` reads, so an ``entry_id is None`` button could never
+        # than the check reads, so an ``entry_id is None`` button could never
         # see its own cooldown. Keep every fallback identical.
         entry_id = self.entry_id or "default"
 
-        if not self.available:
-            _LOGGER.info(
-                "FCM token regeneration button pressed but cooldown active (entry: %s)",
-                entry_id,
-            )
-            return
+        self._raise_if_on_cooldown()
 
         _LOGGER.info(
             "FCM token regeneration button pressed (entry: %s)",
@@ -1720,21 +1778,11 @@ class GoogleFindMyRegenerateFcmTokenButton(GoogleFindMyTokenRefreshButtonBase):
                 "FCM token regeneration failed: no hass instance available (entry: %s)",
                 entry_id,
             )
-            return
+            raise self._refresh_failed_error()
 
-        success = await async_regenerate_fcm_token(hass=hass, entry_id=entry_id)
-
-        if success:
-            self._update_last_pressed()
-            _LOGGER.info(
-                "FCM token regeneration completed successfully (entry: %s)",
-                entry_id,
-            )
-        else:
-            _LOGGER.warning(
-                "FCM token regeneration failed (entry: %s)",
-                entry_id,
-            )
+        await self._async_run_refresh(
+            lambda: async_regenerate_fcm_token(hass=hass, entry_id=entry_id)
+        )
 
 
 class GoogleFindMyRegenerateAdmTokenButton(GoogleFindMyTokenRefreshButtonBase):
@@ -1778,18 +1826,12 @@ class GoogleFindMyRegenerateAdmTokenButton(GoogleFindMyTokenRefreshButtonBase):
         await _async_require_admin(self.hass, self._context)
         from .Auth.token_refresh import async_regenerate_adm_token
 
-        # Fall back to "default", matching ``available`` above. This value is the
-        # cooldown key; a divergent fallback (e.g. "unknown") would record the
-        # cooldown under a different key than ``available`` reads, so an
-        # ``entry_id is None`` button could never see its own cooldown.
+        # Fall back to "default", as every reader of the cooldown does. Here the
+        # value only names the entry in the log; the helper takes its cooldown
+        # key from the cache.
         entry_id = self.entry_id or "default"
 
-        if not self.available:
-            _LOGGER.info(
-                "ADM token regeneration button pressed but cooldown active (entry: %s)",
-                entry_id,
-            )
-            return
+        self._raise_if_on_cooldown()
 
         _LOGGER.info(
             "ADM token regeneration button pressed (entry: %s)",
@@ -1808,21 +1850,9 @@ class GoogleFindMyRegenerateAdmTokenButton(GoogleFindMyTokenRefreshButtonBase):
                 "ADM token regeneration failed: no token cache available (entry: %s)",
                 entry_id,
             )
-            return
+            raise self._refresh_failed_error()
 
-        success = await async_regenerate_adm_token(cache=cache)
-
-        if success:
-            self._update_last_pressed()
-            _LOGGER.info(
-                "ADM token regeneration completed successfully (entry: %s)",
-                entry_id,
-            )
-        else:
-            _LOGGER.warning(
-                "ADM token regeneration failed (entry: %s)",
-                entry_id,
-            )
+        await self._async_run_refresh(lambda: async_regenerate_adm_token(cache=cache))
 
 
 # Entity class per button action, used when the setup builds the buttons of
