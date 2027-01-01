@@ -10,6 +10,7 @@ reauth flow directly when the shared counter (driven through the coordinator's
 
 from __future__ import annotations
 
+import logging
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -17,10 +18,12 @@ import pytest
 from custom_components.googlefindmy._reauth_reason import ReauthReasonCode
 from custom_components.googlefindmy.Auth import fcm_receiver_ha
 from custom_components.googlefindmy.Auth.fcm_receiver_ha import FcmReceiverHA
+from custom_components.googlefindmy.const import DATA_PHONE_ONLY_ACCOUNT
 from custom_components.googlefindmy.NovaApi.ExecuteAction.LocateTracker.decrypt_locations import (
     DecryptionError,
     OwnerKeyLookupTransientError,
     OwnerKeyVersionUnavailableError,
+    SharedKeyMissingError,
     StaleOwnerKeyError,
 )
 
@@ -50,7 +53,10 @@ def test_push_decrypt_failure_starts_reauth_when_threshold_reached() -> None:
     receiver._note_decrypt_failure_for_entry("entry-1", stale=False, error=err)
 
     coordinator.note_decrypt_failure.assert_called_once_with(stale=False, error=err)
-    entry.async_start_reauth.assert_called_once_with(receiver._hass)
+    entry.async_start_reauth.assert_called_once_with(
+        receiver._hass,
+        context={"reauth_code": str(ReauthReasonCode.DECRYPT_STALE_KEY)},
+    )
 
 
 def test_push_decrypt_failure_records_decrypt_stale_key_reason() -> None:
@@ -146,6 +152,36 @@ async def test_decode_background_location_feeds_counter_on_decrypt_error(
     assert result == {}
     coordinator.note_decrypt_failure.assert_called_once()
     assert entry.async_start_reauth.called is expect_reauth
+
+
+@pytest.mark.asyncio
+async def test_decode_background_phone_only_missing_key_omits_reauth_wording(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A phone-only tracker without a key does not announce a reauth."""
+    receiver, coordinator, entry = _receiver_with_coordinator(escalate=False)
+    entry.data = {DATA_PHONE_ONLY_ACCOUNT: True}
+    receiver._entry_caches["entry-1"] = MagicMock()
+    coordinator.note_decrypt_failure = MagicMock(return_value=False)
+    monkeypatch.setattr(
+        fcm_receiver_ha.decoder_module,
+        "parse_device_update_protobuf",
+        MagicMock(return_value=MagicMock()),
+    )
+    monkeypatch.setattr(
+        fcm_receiver_ha,
+        "async_decrypt_location_response_locations",
+        AsyncMock(side_effect=SharedKeyMissingError("Shared key is missing")),
+    )
+
+    with caplog.at_level(logging.WARNING, logger=fcm_receiver_ha.__name__):
+        result = await receiver._decode_background_location_async("entry-1", "deadbeef")
+
+    assert result == {}
+    entry.async_start_reauth.assert_not_called()
+    messages = [record.getMessage() for record in caplog.records]
+    assert any("phones-only" in message for message in messages)
+    assert all("Escalates to re-authentication" not in message for message in messages)
 
 
 @pytest.mark.asyncio

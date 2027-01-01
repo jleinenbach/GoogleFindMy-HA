@@ -1310,6 +1310,7 @@ def test_async_step_discovery_update_info_existing_entry(
         normalized: Any,
         *,
         existing_entry: Any | None = None,
+        phone_only_confirmed: bool | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any] | None]:
         called_ingest.append((flow, normalized))
         assert existing_entry is entry
@@ -2294,6 +2295,7 @@ def test_a_discovery_update_reload_that_is_rejected_gives_the_latch_back(
         normalized: Any,
         *,
         existing_entry: Any | None = None,
+        phone_only_confirmed: bool | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any] | None]:
         return (
             {"data": {CONF_OAUTH_TOKEN: "unused"}},
@@ -2449,6 +2451,7 @@ async def _drive_discovery_update_reload(
         normalized: Any,
         *,
         existing_entry: Any | None = None,
+        phone_only_confirmed: bool | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any] | None]:
         return (
             {"data": {CONF_OAUTH_TOKEN: "unused"}},

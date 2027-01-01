@@ -94,33 +94,47 @@
       },
       "found_local_bundle": {
         "title": "Credenciais existentes encontradas",
-        "description": "Já existe um ficheiro de credenciais para {email} neste sistema:\n\n`{bundle_path}` (escrito pela última vez há {bundle_age})\n\nImporte-o agora para concluir a configuração sem iniciar sessão no Google novamente.\n\n**Segurança:** Estas credenciais podem dar acesso a toda a sua conta Google, não apenas ao Localizador da Google. O Home Assistant guarda-as sem encriptação e inclui-as nas cópias de segurança; por isso, mantenha a encriptação das cópias de segurança ativada. Uma conta Google separada para os seus localizadores limita os danos em caso de fuga de dados.",
+        "description": "Já existe um ficheiro de credenciais para {email} neste sistema:\n\n`{bundle_path}` (escrito pela última vez há {bundle_age})\n\nImporte-o agora para concluir a configuração sem iniciar sessão no Google novamente.\n\nSe este ficheiro não contiver nenhuma chave de encriptação (shared_key) e a conta tiver apenas telemóveis, selecione a confirmação abaixo. Os localizadores da conta não terão localização até importar um ficheiro de credenciais que inclua shared_key.\n\n**Segurança:** Estas credenciais podem dar acesso a toda a sua conta Google, não apenas ao Localizador da Google. O Home Assistant guarda-as sem encriptação e inclui-as nas cópias de segurança; por isso, mantenha a encriptação das cópias de segurança ativada. Uma conta Google separada para os seus localizadores limita os danos em caso de fuga de dados.",
         "data": {
-          "use_found_bundle": "Importar as credenciais encontradas"
+          "use_found_bundle": "Importar as credenciais encontradas",
+          "confirm_phone_only": "Tenho apenas telemóveis; os localizadores não terão localização"
         },
         "data_description": {
-          "use_found_bundle": "Mantenha esta opção ativada para importar o ficheiro mostrado acima. Desative-a para escolher por si mesmo um método de autenticação."
+          "use_found_bundle": "Mantenha esta opção ativada para importar o ficheiro mostrado acima. Desative-a para escolher por si mesmo um método de autenticação.",
+          "confirm_phone_only": "Selecione esta opção apenas se a conta tiver telemóveis e nenhum localizador. Os localizadores adicionados mais tarde não terão localização até executar novamente a ferramenta de início de sessão e importar um secrets.json que inclua shared_key."
         }
       },
       "discovery_confirm": {
         "title": "Credenciais do Google Find My Device encontradas",
-        "description": "Foram encontradas credenciais para {email}.\n\nContinue para as utilizar no Home Assistant. Se a conta já estiver configurada, ser-lhe-á perguntado antes de algo ser substituído.\n\n**Segurança:** Estas credenciais podem dar acesso a toda a sua conta Google, não apenas ao Localizador da Google. O Home Assistant guarda-as sem encriptação e inclui-as nas cópias de segurança; por isso, mantenha a encriptação das cópias de segurança ativada. Uma conta Google separada para os seus localizadores limita os danos em caso de fuga de dados."
+        "description": "Foram encontradas credenciais para {email}.\n\nSe estas credenciais não contiverem nenhuma chave de encriptação (shared_key): a Google só emite essa chave depois de um localizador ser associado à conta. Os telemóveis continuam a funcionar sem ela, mas os localizadores desta conta não terão localização. Se a conta tiver apenas telemóveis, selecione a confirmação abaixo. Para obter a localização de localizadores mais tarde, execute novamente a ferramenta de início de sessão e importe o novo secrets.json.\n\nContinue para as utilizar no Home Assistant. Se a conta já estiver configurada, ser-lhe-á perguntado antes de algo ser substituído.\n\n**Segurança:** Estas credenciais podem dar acesso a toda a sua conta Google, não apenas ao Localizador da Google. O Home Assistant guarda-as sem encriptação e inclui-as nas cópias de segurança; por isso, mantenha a encriptação das cópias de segurança ativada. Uma conta Google separada para os seus localizadores limita os danos em caso de fuga de dados.",
+        "data": {
+          "confirm_phone_only": "Tenho apenas telemóveis; os localizadores não terão localização"
+        },
+        "data_description": {
+          "confirm_phone_only": "Selecione esta opção apenas se a conta tiver telemóveis e nenhum localizador. Os localizadores adicionados mais tarde não terão localização até executar novamente a ferramenta de início de sessão e importar um secrets.json que inclua shared_key."
+        }
       },
       "discovery_overwrite": {
         "title": "Substituir as credenciais guardadas?",
-        "description": "{email} já está configurado no Home Assistant e acabou de ser encontrado um novo ficheiro de credenciais.\n\nA substituição escreve as novas credenciais na entrada existente e volta a carregá-la. Se recusar, a entrada fica exatamente como está.\n\n**Segurança:** Estas credenciais podem dar acesso a toda a sua conta Google, não apenas ao Localizador da Google. O Home Assistant guarda-as sem encriptação e inclui-as nas cópias de segurança; por isso, mantenha a encriptação das cópias de segurança ativada. Uma conta Google separada para os seus localizadores limita os danos em caso de fuga de dados.",
+        "description": "{email} já está configurado no Home Assistant e acabou de ser encontrado um novo ficheiro de credenciais.\n\nSe estas credenciais não contiverem nenhuma chave de encriptação (shared_key): a Google só emite essa chave depois de um localizador ser associado à conta. Os telemóveis continuam a funcionar sem ela, mas os localizadores desta conta não terão localização. Se a conta tiver apenas telemóveis, selecione a confirmação abaixo. Para obter a localização de localizadores mais tarde, execute novamente a ferramenta de início de sessão e importe o novo secrets.json.\n\nA substituição escreve as novas credenciais na entrada existente e volta a carregá-la. Se recusar, a entrada fica exatamente como está.\n\n**Segurança:** Estas credenciais podem dar acesso a toda a sua conta Google, não apenas ao Localizador da Google. O Home Assistant guarda-as sem encriptação e inclui-as nas cópias de segurança; por isso, mantenha a encriptação das cópias de segurança ativada. Uma conta Google separada para os seus localizadores limita os danos em caso de fuga de dados.",
         "data": {
-          "overwrite_credentials": "Substituir as credenciais guardadas"
+          "overwrite_credentials": "Substituir as credenciais guardadas",
+          "confirm_phone_only": "Tenho apenas telemóveis; os localizadores não terão localização"
         },
         "data_description": {
-          "overwrite_credentials": "Mantenha esta opção ativada se acabou de iniciar sessão novamente. Desative-a para manter as credenciais que o Home Assistant está a utilizar neste momento."
+          "overwrite_credentials": "Mantenha esta opção ativada se acabou de iniciar sessão novamente. Desative-a para manter as credenciais que o Home Assistant está a utilizar neste momento.",
+          "confirm_phone_only": "Selecione esta opção apenas se a conta tiver telemóveis e nenhum localizador. Os localizadores adicionados mais tarde não terão localização até executar novamente a ferramenta de início de sessão e importar um secrets.json que inclua shared_key."
         }
       },
       "secrets_json": {
         "title": "GoogleFindMyTools secrets.json",
-        "description": "Execute GoogleFindMyTools (Chrome) para gerar tokens de autenticação e cole abaixo todo o conteúdo do ficheiro Auth/secrets.json.\n\nNo Home Assistant OS ou Supervised, a aplicação **Google Find My Device sign-in** cria secrets.json por si. Adicione o repositório dela: {app_repository}\n\n**Segurança:** Estas credenciais podem dar acesso a toda a sua conta Google, não apenas ao Localizador da Google. O Home Assistant guarda-as sem encriptação e inclui-as nas cópias de segurança; por isso, mantenha a encriptação das cópias de segurança ativada. Uma conta Google separada para os seus localizadores limita os danos em caso de fuga de dados.",
+        "description": "Execute GoogleFindMyTools (Chrome) para gerar tokens de autenticação e cole abaixo todo o conteúdo do ficheiro Auth/secrets.json.\n\nNo Home Assistant OS ou Supervised, a aplicação **Google Find My Device sign-in** cria secrets.json por si. Adicione o repositório dela: {app_repository}\n\nSe este ficheiro não contiver nenhuma chave de encriptação (shared_key) e a conta tiver apenas telemóveis, selecione a confirmação abaixo. Os localizadores da conta não terão localização até importar um ficheiro de credenciais que inclua shared_key.\n\n**Segurança:** Estas credenciais podem dar acesso a toda a sua conta Google, não apenas ao Localizador da Google. O Home Assistant guarda-as sem encriptação e inclui-as nas cópias de segurança; por isso, mantenha a encriptação das cópias de segurança ativada. Uma conta Google separada para os seus localizadores limita os danos em caso de fuga de dados.",
         "data": {
-          "secrets_json": "Conteúdo do ficheiro secrets.json"
+          "secrets_json": "Conteúdo do ficheiro secrets.json",
+          "confirm_phone_only": "Tenho apenas telemóveis; os localizadores não terão localização"
+        },
+        "data_description": {
+          "confirm_phone_only": "Selecione esta opção apenas se a conta tiver telemóveis e nenhum localizador. Os localizadores adicionados mais tarde não terão localização até executar novamente a ferramenta de início de sessão e importar um secrets.json que inclua shared_key."
         }
       },
       "device_selection": {
@@ -151,11 +165,14 @@
       },
       "reauth_confirm": {
         "title": "Reautenticar",
-        "description": "As suas credenciais para **{email}** parecem ser inválidas ou ter expirado. Forneça novas credenciais abaixo.\n\nCole todo o conteúdo de um novo **secrets.json** (gerado ao executar o GoogleFindMyTools).\n\nNota: O e-mail da conta está fixado para esta reautenticação; para usar uma conta diferente, remova e volte a adicionar a integração.\n\nNo Home Assistant OS ou Supervised, a aplicação **Google Find My Device sign-in** cria secrets.json por si. Adicione o repositório dela: {app_repository}\n\n**Segurança:** Estas credenciais podem dar acesso a toda a sua conta Google, não apenas ao Localizador da Google. O Home Assistant guarda-as sem encriptação e inclui-as nas cópias de segurança; por isso, mantenha a encriptação das cópias de segurança ativada. Uma conta Google separada para os seus localizadores limita os danos em caso de fuga de dados.",
+        "description": "As suas credenciais para **{email}** parecem ser inválidas ou ter expirado. Forneça novas credenciais abaixo.\n\nCole todo o conteúdo de um novo **secrets.json** (gerado ao executar o GoogleFindMyTools).\n\nNota: O e-mail da conta está fixado para esta reautenticação; para usar uma conta diferente, remova e volte a adicionar a integração.\n\nNo Home Assistant OS ou Supervised, a aplicação **Google Find My Device sign-in** cria secrets.json por si. Adicione o repositório dela: {app_repository}\n\nSe esta reautenticação tiver sido iniciada por uma shared_key em falta ou incorreta, o novo secrets.json tem de conter essa chave. Só quando tiver sido iniciada por outro motivo (por exemplo, um token expirado) numa conta que tem apenas telemóveis é que um ficheiro sem shared_key pode ser aceite, utilizando a confirmação apenas para telemóveis quando for apresentada.\n\n**Segurança:** Estas credenciais podem dar acesso a toda a sua conta Google, não apenas ao Localizador da Google. O Home Assistant guarda-as sem encriptação e inclui-as nas cópias de segurança; por isso, mantenha a encriptação das cópias de segurança ativada. Uma conta Google separada para os seus localizadores limita os danos em caso de fuga de dados.",
         "data": {
-          "secrets_json": "Novo secrets.json (conteúdo completo)"
+          "secrets_json": "Novo secrets.json (conteúdo completo)",
+          "confirm_phone_only": "Tenho apenas telemóveis; os localizadores não terão localização"
         },
-        "data_description": {}
+        "data_description": {
+          "confirm_phone_only": "Selecione esta opção apenas se a conta tiver telemóveis e nenhum localizador. Os localizadores adicionados mais tarde não terão localização até executar novamente a ferramenta de início de sessão e importar um secrets.json que inclua shared_key."
+        }
       },
       "migrate_complete": {
         "title": "Migração concluída",
@@ -167,7 +184,7 @@
       "invalid_auth": "Autenticação inválida. Forneça um token novo e/ou inicie sessão novamente.",
       "invalid_token": "Token/e-mail inválido fornecido ou campos obrigatórios ausentes.",
       "invalid_json": "Formato JSON inválido no conteúdo secrets.json.",
-      "keys_missing": "secrets.json não contém a chave de encriptação (shared_key); não é possível desencriptar localizações. Gere-o novamente com a obtenção completa das chaves: a CLI incluída (main.py) obtém ambas as chaves automaticamente, ou no GoogleFindMyTools selecione um dispositivo para localizar antes de exportar.",
+      "keys_missing": "O secrets.json não contém nenhuma chave de encriptação (shared_key), pelo que os localizadores não podem ser localizados. Se esta conta tiver apenas telemóveis, selecione a confirmação abaixo. Caso contrário, execute novamente a ferramenta de início de sessão para que obtenha a chave e importe o novo secrets.json.",
       "no_devices": "Não foram encontrados dispositivos. Certifique-se de que o Localizador da Google está ativado na sua conta Google.",
       "cannot_connect": "Falha ao ligar à API da Google. Pode ser temporário; tente novamente mais tarde.",
       "dependency_not_ready": "Faltam dependências necessárias da integração. Instale os requisitos do Google Find My Device e reinicie o Home Assistant.",
@@ -175,7 +192,8 @@
       "choose_one": "Forneça exatamente um método de credencial.",
       "required": "Este campo é obrigatório.",
       "unknown": "Ocorreu um erro inesperado.",
-      "email_mismatch": "As credenciais fornecidas pertencem a uma conta Google diferente. Para adicionar essa conta, crie uma nova integração; a reautenticação não pode alterar a conta desta entrada."
+      "email_mismatch": "As credenciais fornecidas pertencem a uma conta Google diferente. Para adicionar essa conta, crie uma nova integração; a reautenticação não pode alterar a conta desta entrada.",
+      "keys_missing_required": "O novo secrets.json não contém nenhuma chave de encriptação (shared_key). Esta reautenticação foi iniciada porque a shared_key está em falta ou incorreta, pelo que o novo ficheiro tem de conter uma shared_key utilizável. Execute novamente a ferramenta de início de sessão para que obtenha a chave e, em seguida, importe o novo secrets.json."
     },
     "abort": {
       "already_configured": "O Localizador da Google já está configurado.",
@@ -310,9 +328,13 @@
       },
       "credentials": {
         "title": "Atualizar credenciais (opcional)",
-        "description": "Atualize as suas credenciais. Os valores existentes não são mostrados por motivos de segurança.\n\nCole todo o conteúdo de um novo **secrets.json** (gerado ao executar o GoogleFindMyTools).\n\nApós o envio, as credenciais são validadas e armazenadas; a integração é recarregada sem alterar os nomes das suas entidades.\n\nNo Home Assistant OS ou Supervised, a aplicação **Google Find My Device sign-in** cria secrets.json por si. Adicione o repositório dela: {app_repository}\n\n**Segurança:** Estas credenciais podem dar acesso a toda a sua conta Google, não apenas ao Localizador da Google. O Home Assistant guarda-as sem encriptação e inclui-as nas cópias de segurança; por isso, mantenha a encriptação das cópias de segurança ativada. Uma conta Google separada para os seus localizadores limita os danos em caso de fuga de dados.",
+        "description": "Atualize as suas credenciais. Os valores existentes não são mostrados por motivos de segurança.\n\nCole todo o conteúdo de um novo **secrets.json** (gerado ao executar o GoogleFindMyTools).\n\nApós o envio, as credenciais são validadas e armazenadas; a integração é recarregada sem alterar os nomes das suas entidades.\n\nNo Home Assistant OS ou Supervised, a aplicação **Google Find My Device sign-in** cria secrets.json por si. Adicione o repositório dela: {app_repository}\n\nSe este ficheiro não contiver nenhuma chave de encriptação (shared_key) e a conta tiver apenas telemóveis, selecione a confirmação abaixo. Os localizadores da conta não terão localização até importar um ficheiro de credenciais que inclua shared_key.\n\n**Segurança:** Estas credenciais podem dar acesso a toda a sua conta Google, não apenas ao Localizador da Google. O Home Assistant guarda-as sem encriptação e inclui-as nas cópias de segurança; por isso, mantenha a encriptação das cópias de segurança ativada. Uma conta Google separada para os seus localizadores limita os danos em caso de fuga de dados.",
         "data": {
-          "new_secrets_json": "Novo secrets.json (conteúdo completo)"
+          "new_secrets_json": "Novo secrets.json (conteúdo completo)",
+          "confirm_phone_only": "Tenho apenas telemóveis; os localizadores não terão localização"
+        },
+        "data_description": {
+          "confirm_phone_only": "Selecione esta opção apenas se a conta tiver telemóveis e nenhum localizador. Os localizadores adicionados mais tarde não terão localização até executar novamente a ferramenta de início de sessão e importar um secrets.json que inclua shared_key."
         }
       },
       "settings": {
@@ -397,7 +419,7 @@
     },
     "error": {
       "invalid_json": "Formato JSON inválido no conteúdo secrets.json.",
-      "keys_missing": "secrets.json não contém a chave de encriptação (shared_key); não é possível desencriptar localizações. Gere-o novamente com a obtenção completa das chaves: a CLI incluída (main.py) obtém ambas as chaves automaticamente, ou no GoogleFindMyTools selecione um dispositivo para localizar antes de exportar.",
+      "keys_missing": "O secrets.json não contém nenhuma chave de encriptação (shared_key), pelo que os localizadores não podem ser localizados. Se esta conta tiver apenas telemóveis, selecione a confirmação abaixo. Caso contrário, execute novamente a ferramenta de início de sessão para que obtenha a chave e importe o novo secrets.json.",
       "invalid": "A validação falhou. Verifique os dados introduzidos.",
       "invalid_auth": "Autenticação inválida. Forneça um token novo e/ou inicie sessão novamente.",
       "cannot_connect": "Falha ao ligar à API da Google.",
@@ -1152,6 +1174,10 @@
           "storage_not_readable": "Não foi possível ler a pasta `.storage`, pelo que nada foi eliminado. Tente novamente mais tarde."
         }
       }
+    },
+    "shared_key_missing_tracker": {
+      "title": "Um localizador precisa de uma chave de encriptação (shared_key)",
+      "description": "Esta conta foi configurada apenas com telemóveis, pelo que o respetivo secrets.json não contém shared_key. Existe agora um localizador na conta que precisa dessa chave para encriptar e desencriptar as suas localizações; as localizações do localizador continuam indisponíveis enquanto a chave estiver em falta. Os seus telemóveis não são afetados.\n\nExecute novamente a ferramenta de início de sessão (auxiliar de início de sessão Docker ou `main.py`) para que obtenha a chave e, em seguida, importe o novo `secrets.json` na integração: Definições > Dispositivos e serviços > Google Find My Device > Configurar > Atualizar credenciais. No Home Assistant OS ou Supervised, a aplicação \"Google Find My Device sign-in\" também cria o novo secrets.json. Se a ferramenta mantiver um secrets.json antigo, elimine primeiro esse ficheiro ou inicie a ferramenta com `--reauth` (auxiliar Docker: `GFMY_ARGS=--reauth`)."
     }
   },
   "exceptions": {

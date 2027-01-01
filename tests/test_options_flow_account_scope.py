@@ -258,7 +258,10 @@ async def test_credentials_form_offers_no_feature_group_field(
     result = await flow.async_step_credentials()
 
     assert result["step_id"] == "credentials"
-    assert _shown_keys(result) == {"new_secrets_json"}
+    assert _shown_keys(result) == {
+        "new_secrets_json",
+        config_flow._FIELD_CONFIRM_PHONE_ONLY,
+    }
 
 
 # --- T3, T4: settings write account-wide and reload only for a real change ---

@@ -94,33 +94,47 @@
       },
       "found_local_bundle": {
         "title": "Se encontraron credenciales existentes",
-        "description": "Ya hay un archivo de credenciales para {email} en este sistema:\n\n`{bundle_path}` (escrito por última vez hace {bundle_age})\n\nImpórtalo ahora para terminar la configuración sin volver a iniciar sesión en Google.\n\n**Seguridad:** Estas credenciales pueden dar acceso a toda tu cuenta de Google, no solo a Find Hub. Home Assistant las guarda sin cifrar y las incluye en las copias de seguridad; por eso, mantén activado el cifrado de las copias de seguridad. Una cuenta de Google aparte para tus rastreadores limita el daño en caso de filtración.",
+        "description": "Ya hay un archivo de credenciales para {email} en este sistema:\n\n`{bundle_path}` (escrito por última vez hace {bundle_age})\n\nImpórtalo ahora para terminar la configuración sin volver a iniciar sesión en Google.\n\nSi este archivo no contiene ninguna clave de cifrado (shared_key) y la cuenta solo tiene teléfonos, marca la confirmación de abajo. Los rastreadores de la cuenta no se localizarán hasta que importes un archivo de credenciales que incluya shared_key.\n\n**Seguridad:** Estas credenciales pueden dar acceso a toda tu cuenta de Google, no solo a Find Hub. Home Assistant las guarda sin cifrar y las incluye en las copias de seguridad; por eso, mantén activado el cifrado de las copias de seguridad. Una cuenta de Google aparte para tus rastreadores limita el daño en caso de filtración.",
         "data": {
-          "use_found_bundle": "Importar las credenciales encontradas"
+          "use_found_bundle": "Importar las credenciales encontradas",
+          "confirm_phone_only": "Solo tengo teléfonos; los rastreadores no se localizarán"
         },
         "data_description": {
-          "use_found_bundle": "Déjalo activado para importar el archivo mostrado arriba. Desactívalo para elegir tú mismo un método de autenticación."
+          "use_found_bundle": "Déjalo activado para importar el archivo mostrado arriba. Desactívalo para elegir tú mismo un método de autenticación.",
+          "confirm_phone_only": "Marca esto solo si la cuenta tiene teléfonos y ningún rastreador de Find Hub. Los rastreadores que añadas más tarde no se localizarán hasta que vuelvas a ejecutar la herramienta de inicio de sesión e importes un secrets.json que incluya shared_key."
         }
       },
       "discovery_confirm": {
         "title": "Se han encontrado credenciales de Google Find My Device",
-        "description": "Se han encontrado credenciales para {email}.\n\nContinúa para usarlas en Home Assistant. Si la cuenta ya está configurada, se te preguntará antes de reemplazar nada.\n\n**Seguridad:** Estas credenciales pueden dar acceso a toda tu cuenta de Google, no solo a Find Hub. Home Assistant las guarda sin cifrar y las incluye en las copias de seguridad; por eso, mantén activado el cifrado de las copias de seguridad. Una cuenta de Google aparte para tus rastreadores limita el daño en caso de filtración."
+        "description": "Se han encontrado credenciales para {email}.\n\nSi estas credenciales no contienen ninguna clave de cifrado (shared_key): Google solo emite esa clave cuando se empareja un rastreador de Find Hub con la cuenta. Los teléfonos siguen funcionando sin ella, pero los rastreadores de esta cuenta no se localizarán. Si la cuenta solo tiene teléfonos, marca la confirmación de abajo. Para localizar rastreadores más adelante, vuelve a ejecutar la herramienta de inicio de sesión e importa el nuevo secrets.json.\n\nContinúa para usarlas en Home Assistant. Si la cuenta ya está configurada, se te preguntará antes de reemplazar nada.\n\n**Seguridad:** Estas credenciales pueden dar acceso a toda tu cuenta de Google, no solo a Find Hub. Home Assistant las guarda sin cifrar y las incluye en las copias de seguridad; por eso, mantén activado el cifrado de las copias de seguridad. Una cuenta de Google aparte para tus rastreadores limita el daño en caso de filtración.",
+        "data": {
+          "confirm_phone_only": "Solo tengo teléfonos; los rastreadores no se localizarán"
+        },
+        "data_description": {
+          "confirm_phone_only": "Marca esto solo si la cuenta tiene teléfonos y ningún rastreador de Find Hub. Los rastreadores que añadas más tarde no se localizarán hasta que vuelvas a ejecutar la herramienta de inicio de sesión e importes un secrets.json que incluya shared_key."
+        }
       },
       "discovery_overwrite": {
         "title": "¿Reemplazar las credenciales guardadas?",
-        "description": "{email} ya está configurado en Home Assistant y se acaba de encontrar un archivo de credenciales nuevo.\n\nAl reemplazarlas, las nuevas credenciales se escriben en la entrada existente y esta se recarga. Si lo rechazas, la entrada queda tal como está.\n\n**Seguridad:** Estas credenciales pueden dar acceso a toda tu cuenta de Google, no solo a Find Hub. Home Assistant las guarda sin cifrar y las incluye en las copias de seguridad; por eso, mantén activado el cifrado de las copias de seguridad. Una cuenta de Google aparte para tus rastreadores limita el daño en caso de filtración.",
+        "description": "{email} ya está configurado en Home Assistant y se acaba de encontrar un archivo de credenciales nuevo.\n\nSi estas credenciales no contienen ninguna clave de cifrado (shared_key): Google solo emite esa clave cuando se empareja un rastreador de Find Hub con la cuenta. Los teléfonos siguen funcionando sin ella, pero los rastreadores de esta cuenta no se localizarán. Si la cuenta solo tiene teléfonos, marca la confirmación de abajo. Para localizar rastreadores más adelante, vuelve a ejecutar la herramienta de inicio de sesión e importa el nuevo secrets.json.\n\nAl reemplazarlas, las nuevas credenciales se escriben en la entrada existente y esta se recarga. Si lo rechazas, la entrada queda tal como está.\n\n**Seguridad:** Estas credenciales pueden dar acceso a toda tu cuenta de Google, no solo a Find Hub. Home Assistant las guarda sin cifrar y las incluye en las copias de seguridad; por eso, mantén activado el cifrado de las copias de seguridad. Una cuenta de Google aparte para tus rastreadores limita el daño en caso de filtración.",
         "data": {
-          "overwrite_credentials": "Reemplazar las credenciales guardadas"
+          "overwrite_credentials": "Reemplazar las credenciales guardadas",
+          "confirm_phone_only": "Solo tengo teléfonos; los rastreadores no se localizarán"
         },
         "data_description": {
-          "overwrite_credentials": "Déjalo activado si acabas de iniciar sesión de nuevo. Desactívalo para conservar las credenciales que Home Assistant usa ahora mismo."
+          "overwrite_credentials": "Déjalo activado si acabas de iniciar sesión de nuevo. Desactívalo para conservar las credenciales que Home Assistant usa ahora mismo.",
+          "confirm_phone_only": "Marca esto solo si la cuenta tiene teléfonos y ningún rastreador de Find Hub. Los rastreadores que añadas más tarde no se localizarán hasta que vuelvas a ejecutar la herramienta de inicio de sesión e importes un secrets.json que incluya shared_key."
         }
       },
       "secrets_json": {
         "title": "GoogleFindMyTools secrets.json",
-        "description": "Ejecuta GoogleFindMyTools (Chrome) para generar los tokens de autenticación y pega a continuación el contenido completo del archivo Auth/secrets.json.\n\nEn Home Assistant OS o Supervised, la aplicación **Google Find My Device sign-in** crea secrets.json por ti. Añade su repositorio: {app_repository}\n\n**Seguridad:** Estas credenciales pueden dar acceso a toda tu cuenta de Google, no solo a Find Hub. Home Assistant las guarda sin cifrar y las incluye en las copias de seguridad; por eso, mantén activado el cifrado de las copias de seguridad. Una cuenta de Google aparte para tus rastreadores limita el daño en caso de filtración.",
+        "description": "Ejecuta GoogleFindMyTools (Chrome) para generar los tokens de autenticación y pega a continuación el contenido completo del archivo Auth/secrets.json.\n\nEn Home Assistant OS o Supervised, la aplicación **Google Find My Device sign-in** crea secrets.json por ti. Añade su repositorio: {app_repository}\n\nSi este archivo no contiene ninguna clave de cifrado (shared_key) y la cuenta solo tiene teléfonos, marca la confirmación de abajo. Los rastreadores de la cuenta no se localizarán hasta que importes un archivo de credenciales que incluya shared_key.\n\n**Seguridad:** Estas credenciales pueden dar acceso a toda tu cuenta de Google, no solo a Find Hub. Home Assistant las guarda sin cifrar y las incluye en las copias de seguridad; por eso, mantén activado el cifrado de las copias de seguridad. Una cuenta de Google aparte para tus rastreadores limita el daño en caso de filtración.",
         "data": {
-          "secrets_json": "Contenido del archivo secrets.json"
+          "secrets_json": "Contenido del archivo secrets.json",
+          "confirm_phone_only": "Solo tengo teléfonos; los rastreadores no se localizarán"
+        },
+        "data_description": {
+          "confirm_phone_only": "Marca esto solo si la cuenta tiene teléfonos y ningún rastreador de Find Hub. Los rastreadores que añadas más tarde no se localizarán hasta que vuelvas a ejecutar la herramienta de inicio de sesión e importes un secrets.json que incluya shared_key."
         }
       },
       "device_selection": {
@@ -151,11 +165,14 @@
       },
       "reauth_confirm": {
         "title": "Volver a autenticar",
-        "description": "Tus credenciales para **{email}** parecen no ser válidas o haber caducado. Proporciona nuevas credenciales a continuación.\n\nPega el contenido completo de un nuevo **secrets.json** (generado ejecutando GoogleFindMyTools).\n\nNota: El correo de la cuenta es fijo para esta reautenticación; para usar una cuenta diferente, elimina la integración y vuelve a añadirla.\n\nEn Home Assistant OS o Supervised, la aplicación **Google Find My Device sign-in** crea secrets.json por ti. Añade su repositorio: {app_repository}\n\n**Seguridad:** Estas credenciales pueden dar acceso a toda tu cuenta de Google, no solo a Find Hub. Home Assistant las guarda sin cifrar y las incluye en las copias de seguridad; por eso, mantén activado el cifrado de las copias de seguridad. Una cuenta de Google aparte para tus rastreadores limita el daño en caso de filtración.",
+        "description": "Tus credenciales para **{email}** parecen no ser válidas o haber caducado. Proporciona nuevas credenciales a continuación.\n\nPega el contenido completo de un nuevo **secrets.json** (generado ejecutando GoogleFindMyTools).\n\nNota: El correo de la cuenta es fijo para esta reautenticación; para usar una cuenta diferente, elimina la integración y vuelve a añadirla.\n\nEn Home Assistant OS o Supervised, la aplicación **Google Find My Device sign-in** crea secrets.json por ti. Añade su repositorio: {app_repository}\n\nSi esta reautenticación se inició por una shared_key ausente o incorrecta, el nuevo secrets.json debe contener esa clave. Solo cuando se inició por otro motivo (por ejemplo, un token caducado) en una cuenta que solo tiene teléfonos se puede aceptar un archivo sin shared_key, usando la confirmación de solo teléfonos cuando aparezca.\n\n**Seguridad:** Estas credenciales pueden dar acceso a toda tu cuenta de Google, no solo a Find Hub. Home Assistant las guarda sin cifrar y las incluye en las copias de seguridad; por eso, mantén activado el cifrado de las copias de seguridad. Una cuenta de Google aparte para tus rastreadores limita el daño en caso de filtración.",
         "data": {
-          "secrets_json": "Nuevo secrets.json (contenido completo)"
+          "secrets_json": "Nuevo secrets.json (contenido completo)",
+          "confirm_phone_only": "Solo tengo teléfonos; los rastreadores no se localizarán"
         },
-        "data_description": {}
+        "data_description": {
+          "confirm_phone_only": "Marca esto solo si la cuenta tiene teléfonos y ningún rastreador de Find Hub. Los rastreadores que añadas más tarde no se localizarán hasta que vuelvas a ejecutar la herramienta de inicio de sesión e importes un secrets.json que incluya shared_key."
+        }
       },
       "migrate_complete": {
         "title": "Migración completada",
@@ -167,7 +184,7 @@
       "invalid_auth": "Autenticación no válida. Proporciona un token nuevo y/o vuelve a iniciar sesión.",
       "invalid_token": "Credenciales no válidas (token/correo) o faltan campos obligatorios.",
       "invalid_json": "Formato JSON no válido en el contenido de secrets.json.",
-      "keys_missing": "secrets.json no contiene la clave de cifrado (shared_key); no se pueden descifrar las ubicaciones. Vuelve a generarla con la recuperación completa de claves: la CLI incluida (main.py) obtiene ambas claves automáticamente, o en GoogleFindMyTools selecciona un dispositivo para localizar antes de exportar.",
+      "keys_missing": "secrets.json no contiene ninguna clave de cifrado (shared_key), por lo que no se pueden localizar los rastreadores. Si esta cuenta solo tiene teléfonos, marca la confirmación de abajo. En caso contrario, vuelve a ejecutar la herramienta de inicio de sesión para que obtenga la clave e importa el nuevo secrets.json.",
       "no_devices": "No se han encontrado dispositivos. Asegúrate de que ‘Encontrar mi dispositivo’ esté activado en tu cuenta de Google.",
       "cannot_connect": "No se pudo conectar con la API de Google. Puede ser un problema temporal: inténtalo de nuevo más tarde.",
       "dependency_not_ready": "Faltan dependencias de la integración. Instala los requisitos de Google Find My Device y reinicia Home Assistant.",
@@ -175,7 +192,8 @@
       "choose_one": "Proporciona exactamente un método de credenciales.",
       "required": "Este campo es obligatorio.",
       "unknown": "Error inesperado.",
-      "email_mismatch": "Las credenciales proporcionadas pertenecen a otra cuenta de Google. Para añadir esa cuenta, crea una integración nueva; la reautenticación no puede cambiar la cuenta de esta entrada."
+      "email_mismatch": "Las credenciales proporcionadas pertenecen a otra cuenta de Google. Para añadir esa cuenta, crea una integración nueva; la reautenticación no puede cambiar la cuenta de esta entrada.",
+      "keys_missing_required": "El nuevo secrets.json no contiene ninguna clave de cifrado (shared_key). Esta reautenticación se inició porque la shared_key falta o es incorrecta, así que el nuevo archivo debe contener una shared_key utilizable. Vuelve a ejecutar la herramienta de inicio de sesión para que obtenga la clave y luego importa el nuevo secrets.json."
     },
     "abort": {
       "already_configured": "Google Find My Device ya está configurado.",
@@ -310,9 +328,13 @@
       },
       "credentials": {
         "title": "Actualizar credenciales (opcional)",
-        "description": "Actualiza tus credenciales. Los valores existentes no se muestran por seguridad.\n\nPega el contenido completo de un nuevo **secrets.json** (generado ejecutando GoogleFindMyTools).\n\nUna vez enviadas, las credenciales se validan y se almacenan; la integración se recarga sin cambiar los nombres de tus entidades.\n\nEn Home Assistant OS o Supervised, la aplicación **Google Find My Device sign-in** crea secrets.json por ti. Añade su repositorio: {app_repository}\n\n**Seguridad:** Estas credenciales pueden dar acceso a toda tu cuenta de Google, no solo a Find Hub. Home Assistant las guarda sin cifrar y las incluye en las copias de seguridad; por eso, mantén activado el cifrado de las copias de seguridad. Una cuenta de Google aparte para tus rastreadores limita el daño en caso de filtración.",
+        "description": "Actualiza tus credenciales. Los valores existentes no se muestran por seguridad.\n\nPega el contenido completo de un nuevo **secrets.json** (generado ejecutando GoogleFindMyTools).\n\nUna vez enviadas, las credenciales se validan y se almacenan; la integración se recarga sin cambiar los nombres de tus entidades.\n\nEn Home Assistant OS o Supervised, la aplicación **Google Find My Device sign-in** crea secrets.json por ti. Añade su repositorio: {app_repository}\n\nSi este archivo no contiene ninguna clave de cifrado (shared_key) y la cuenta solo tiene teléfonos, marca la confirmación de abajo. Los rastreadores de la cuenta no se localizarán hasta que importes un archivo de credenciales que incluya shared_key.\n\n**Seguridad:** Estas credenciales pueden dar acceso a toda tu cuenta de Google, no solo a Find Hub. Home Assistant las guarda sin cifrar y las incluye en las copias de seguridad; por eso, mantén activado el cifrado de las copias de seguridad. Una cuenta de Google aparte para tus rastreadores limita el daño en caso de filtración.",
         "data": {
-          "new_secrets_json": "Nuevo secrets.json (contenido completo)"
+          "new_secrets_json": "Nuevo secrets.json (contenido completo)",
+          "confirm_phone_only": "Solo tengo teléfonos; los rastreadores no se localizarán"
+        },
+        "data_description": {
+          "confirm_phone_only": "Marca esto solo si la cuenta tiene teléfonos y ningún rastreador de Find Hub. Los rastreadores que añadas más tarde no se localizarán hasta que vuelvas a ejecutar la herramienta de inicio de sesión e importes un secrets.json que incluya shared_key."
         }
       },
       "settings": {
@@ -397,7 +419,7 @@
     },
     "error": {
       "invalid_json": "Formato JSON no válido en el contenido de secrets.json.",
-      "keys_missing": "secrets.json no contiene la clave de cifrado (shared_key); no se pueden descifrar las ubicaciones. Vuelve a generarla con la recuperación completa de claves: la CLI incluida (main.py) obtiene ambas claves automáticamente, o en GoogleFindMyTools selecciona un dispositivo para localizar antes de exportar.",
+      "keys_missing": "secrets.json no contiene ninguna clave de cifrado (shared_key), por lo que no se pueden localizar los rastreadores. Si esta cuenta solo tiene teléfonos, marca la confirmación de abajo. En caso contrario, vuelve a ejecutar la herramienta de inicio de sesión para que obtenga la clave e importa el nuevo secrets.json.",
       "invalid": "Falló la validación. Revisa tus datos.",
       "invalid_auth": "Autenticación no válida. Proporciona un token nuevo y/o vuelve a iniciar sesión.",
       "cannot_connect": "No se pudo conectar con la API de Google.",
@@ -1152,6 +1174,10 @@
           "storage_not_readable": "No se pudo leer la carpeta `.storage`, por lo que no se eliminó nada. Inténtalo de nuevo más tarde."
         }
       }
+    },
+    "shared_key_missing_tracker": {
+      "title": "Un rastreador necesita una clave de cifrado (shared_key)",
+      "description": "Esta cuenta se configuró solo con teléfonos, así que su secrets.json no tiene shared_key. Ahora hay un rastreador de Find Hub en la cuenta y necesita esa clave para cifrar y descifrar sus ubicaciones; las ubicaciones del rastreador no estarán disponibles mientras falte la clave. Tus teléfonos no se ven afectados.\n\nVuelve a ejecutar la herramienta de inicio de sesión (ayudante de inicio de sesión de Docker o `main.py`) para que obtenga la clave y luego importa el nuevo `secrets.json` en la integración: Ajustes > Dispositivos y servicios > Google Find My Device > Configurar > Actualizar credenciales. En Home Assistant OS o Supervised, la app \"Google Find My Device sign-in\" también crea el nuevo secrets.json. Si la herramienta conserva un secrets.json antiguo, borra ese archivo primero o inicia la herramienta con `--reauth` (ayudante de Docker: `GFMY_ARGS=--reauth`)."
     }
   },
   "exceptions": {

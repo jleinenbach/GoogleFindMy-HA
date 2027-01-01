@@ -212,13 +212,16 @@ _ABORT_FLOW_RESULT_TYPE = "abort"
 #: * ``invalid_discovery_info`` -- this integration rejects the *payload* after
 #:   validating it. The next scan would submit the identical payload and be
 #:   rejected identically.
-#: * ``keys_missing`` -- same class as ``invalid_discovery_info``, one validation
-#:   rule further in: ``config_flow._normalize_and_validate_discovery_payload``
-#:   raises it for a bundle without a usable ``shared_key``, and
-#:   ``async_step_discovery`` forwards it verbatim as ``async_abort(reason=
-#:   err.reason)``. A bundle without a shared key is a non-renewable dead end
-#:   (the owner key can only be refreshed *with* the shared key), so the next
-#:   scan submits the identical bytes and is rejected identically.
+#: * ``keys_missing`` -- a discovered bundle without a usable ``shared_key`` is
+#:   no longer rejected before its card is shown: the card and overwrite dialogs
+#:   say the key is missing and require the explicit phone-only opt-in. The
+#:   reason still ends the flow in the non-interactive update path
+#:   (``async_step_discovery_update_info``) when the configured entry was not set
+#:   up as phones-only and the new bundle has no key, and in any validation
+#:   surface that returns it for an unconfirmed key-less bundle. The next scan
+#:   would submit the identical bytes and be rejected identically, so it stays
+#:   terminal; an interactive card that the user declines aborts as
+#:   ``credentials_kept`` and re-arms by its own path.
 #: * ``reauth_successful`` / ``reconfigure_successful`` / ``migration_successful``
 #:   -- success reasons of the update paths, which finish by aborting on purpose.
 #:

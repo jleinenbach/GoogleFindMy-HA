@@ -181,16 +181,18 @@ def _normalize_whitespace(data: Any) -> Any:
 def _promote_scoped_shared_key(bundle: dict[str, Any]) -> dict[str, Any]:
     """Promote an unambiguous scoped ``shared_key_<id>`` to the top level.
 
-    The single-key rule (``_secrets_key_status`` in ``config_flow``) decides
-    importability solely from the *top-level* ``shared_key``. Legacy and
-    CLI-produced ``secrets.json`` bundles, however, may carry only a *scoped*
-    ``shared_key_<username>`` entry: the CLI producer (``main.py::_ensure_shared_key``)
-    treats either form as present, and the runtime reader
+    The import gate (``_secrets_key_status`` in ``config_flow``) looks at the
+    *top-level* ``shared_key``: a bundle without one needs the explicit
+    phone-only opt-in. Legacy and CLI-produced ``secrets.json`` bundles,
+    however, may carry only a *scoped* ``shared_key_<username>`` entry: the CLI
+    producer (``main.py::_ensure_shared_key``) treats either form as present, and
+    the runtime reader
     (``shared_key_retrieval._get_or_generate_shared_key_hex``) can migrate a
-    scoped key into the canonical slot. Without this promotion the import gate
-    would reject such a bundle as ``keys_missing`` even though it is perfectly
-    usable -- a producer/consumer divergence over the *definition* of "has a
-    shared key".
+    scoped key into the canonical slot. Without this promotion a bundle with a
+    usable scoped key would be treated as key-less and demand the phone-only
+    opt-in (and clear the phone-only accounting/owner-key refresh expectations),
+    even though it is perfectly usable -- a producer/consumer divergence over the
+    *definition* of "has a shared key".
 
     This is the single canonical chokepoint for that reconciliation:
     ``normalize_secrets_bundle`` runs at every import surface and on the runtime
@@ -208,9 +210,9 @@ def _promote_scoped_shared_key(bundle: dict[str, Any]) -> dict[str, Any]:
       several that are all identical -- it becomes the top-level ``shared_key``
       (the scoped entry is kept so the runtime save path stays consistent).
     * If two or more *distinct* scoped values exist (an ambiguous multi-account
-      bundle), nothing is promoted. The import gate then rejects the bundle as
-      ``keys_missing``, which is the safe outcome: we will not guess which
-      account's key is canonical.
+      bundle), nothing is promoted. The bundle is then treated as key-less
+      (``keys_missing`` unless the user confirms the phone-only opt-in), which
+      is the safe outcome: we will not guess which account's key is canonical.
 
     The caller already passes a freshly built dict (from
     :func:`_normalize_whitespace`); this returns that dict with at most one added
@@ -252,8 +254,8 @@ def normalize_secrets_bundle(data: Any) -> Any:
        ``fcm_credentials``) and lists.
     2. **Scoped-shared-key promotion** (top-level invocation only) -- an
        unambiguous scoped ``shared_key_<id>`` is promoted to the canonical
-       top-level ``shared_key`` so the single-key import gate and the runtime
-       reader agree on one key definition. See
+       top-level ``shared_key`` so the import gate and the runtime reader agree
+       on one key definition. See
        :func:`_promote_scoped_shared_key` for the exact rule (including the
        ambiguous-multi-account case that is intentionally left unpromoted).
 

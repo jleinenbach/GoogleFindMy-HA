@@ -22,6 +22,7 @@ from custom_components.googlefindmy import config_flow
 from custom_components.googlefindmy.const import (
     CONF_GOOGLE_EMAIL,
     CONF_OAUTH_TOKEN,
+    DATA_PHONE_ONLY_ACCOUNT,
     DATA_SECRET_BUNDLE,
 )
 from custom_components.googlefindmy.shared_helpers import normalize_secrets_bundle
@@ -417,19 +418,30 @@ async def test_config_flow_round_trip_strips_owner_key_space(
 
 
 # ---------------------------------------------------------------------------
-# D1/D2 single-key enforcement tests.
+# D1/D2 shared-key gate tests.
 #
-# Design decision (single-key inversion, v5): the presence of ``shared_key`` is
-# the only gate that decides whether a pasted secrets bundle is importable. An
-# owner-only bundle without a ``shared_key`` is a non-renewable dead end and must
-# be blocked; conversely a bundle that carries a ``shared_key`` but lacks (or has
-# a stale) ``owner_key`` is tolerated because the integration can fetch/refresh
-# the owner key itself. The D2 seeding warning names the real outage scope
-# (immediate FMDN loss plus the rotation-driven late outage for own devices).
+# A bundle without a usable ``shared_key`` is rejected by default at every
+# import surface. It is accepted only when the user ticks the explicit
+# phone-only opt-in (the ``confirm_phone_only`` checkbox) on that surface; the
+# persisted entry then records ``phone_only_account``. Accounts that own only
+# Android phones never receive a ``shared_key`` because Google keeps it in the
+# ``finder_hw`` security domain, which exists only once a Find Hub tracker is
+# paired. Phones are addressed by their Android ID and decrypt without it;
+# trackers need the key and are isolated at runtime. A bundle that carries a
+# ``shared_key`` but lacks a ``owner_key`` is tolerated because the integration
+# can refresh the owner key itself. The D2 seeding warning names the real
+# outage scope (immediate FMDN loss plus the rotation-driven late outage for
+# own devices).
 # ---------------------------------------------------------------------------
 
 
-def test_d1_shared_missing_blocked() -> None:
+def test_no_global_shared_key_switch() -> None:
+    """The opt-in is per import surface, not a code-level global switch."""
+    assert not hasattr(config_flow, "ALLOW_MISSING_SHARED_KEY")
+    assert not hasattr(config_flow, "_missing_shared_key_is_acceptable")
+
+
+def test_d1_shared_missing_blocked(monkeypatch: pytest.MonkeyPatch) -> None:
     """The D1 single-key rule: shared_key-less bundles block under v5.
 
     ``_interpret_credentials_choice`` is a pure function, so no ConfigEntry or
@@ -439,6 +451,8 @@ def test_d1_shared_missing_blocked() -> None:
 
     * (a) shared_key missing AND owner_key missing.
     * (b) shared_key missing BUT owner_key present.
+
+    Without the phone-only confirmation both classes are rejected.
     """
     # Class (a): neither shared_key nor owner_key present.
     bundle_no_owner = {
@@ -464,6 +478,36 @@ def test_d1_shared_missing_blocked() -> None:
             "shared_key-less bundle must be rejected with 'keys_missing' "
             f"(owner_key present={'owner_key' in bundle})"
         )
+
+
+def test_d1_shared_missing_accepted_with_phone_only_confirmation() -> None:
+    """A shared_key-less bundle is importable after the explicit opt-in.
+
+    Both owner-key classes (absent and present) pass the credentials parser with
+    no key error once the phone-only confirmation is given.
+    """
+    bundles = (
+        {
+            "google_email": "user@example.com",
+            "aas_token": "aas_et/FROM_SECRETS",
+        },
+        {
+            "google_email": "user@example.com",
+            "aas_token": "aas_et/FROM_SECRETS",
+            "owner_key": "AABBCC",
+        },
+    )
+    for bundle in bundles:
+        _method, email, cands, err = config_flow._interpret_credentials_choice(
+            {"secrets_json": json.dumps(bundle)},
+            secrets_field="secrets_json",
+            token_field=CONF_OAUTH_TOKEN,
+            email_field=CONF_GOOGLE_EMAIL,
+            confirm_phone_only=True,
+        )
+        assert err is None, f"confirmed key-less bundle must pass, got {err!r}"
+        assert email == "user@example.com"
+        assert cands
 
 
 class _CapturingCache:
@@ -610,8 +654,10 @@ def test_secrets_key_status_typechecks_presence(value: Any) -> None:
 # ---------------------------------------------------------------------------
 # AP3: call-site integration coverage for async_step_secrets_json.
 #
-# shared-missing (owner missing OR present) -> errors["base"] == "keys_missing"
-# shared-present -> the flow proceeds to the device-selection entry path.
+# shared-missing without the opt-in (owner missing OR present) ->
+# errors["base"] == "keys_missing"
+# shared-missing with the opt-in, or shared-present -> the flow proceeds to the
+# device-selection entry path.
 # ---------------------------------------------------------------------------
 
 
@@ -680,7 +726,7 @@ async def test_secrets_json_step_blocks_when_shared_missing(
     """async_step_secrets_json rejects a shared_key-less paste with keys_missing.
 
     Both owner classes (owner missing and owner present) are blocked, since the
-    single-key rule gates only on the shared_key.
+    shared-key gate looks only at the shared_key.
     """
     flow, captured = _make_secrets_flow(monkeypatch)
 
@@ -733,6 +779,71 @@ async def test_secrets_json_step_accepts_when_shared_present(
     assert captured["result"]["data"][DATA_SECRET_BUNDLE]["shared_key"] == "DDEEFF"
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("with_owner", [False, True])
+async def test_secrets_json_step_accepts_when_shared_missing_and_confirmed(
+    monkeypatch: pytest.MonkeyPatch, with_owner: bool
+) -> None:
+    """A confirmed key-less paste advances and records the phone-only flag."""
+    flow, captured = _make_secrets_flow(monkeypatch)
+
+    secrets_payload: dict[str, Any] = {
+        "google_email": "user@example.com",
+        "aas_token": "aas_et/FROM_SECRETS",
+    }
+    if with_owner:
+        secrets_payload["owner_key"] = "AABBCC"
+
+    first = await flow.async_step_secrets_json(
+        {
+            "secrets_json": json.dumps(secrets_payload),
+            config_flow._FIELD_CONFIRM_PHONE_ONLY: True,
+        }
+    )
+    if inspect.isawaitable(first):
+        first = await first
+    assert isinstance(first, dict)
+    assert first.get("errors", {}) == {}
+
+    final = await flow.async_step_device_selection({})
+    if inspect.isawaitable(final):
+        final = await final
+    assert isinstance(final, dict)
+    assert final.get("type") == "create_entry"
+    data = captured["result"]["data"]
+    bundle = data[DATA_SECRET_BUNDLE]
+    assert "shared_key" not in bundle
+    assert bundle["google_email"] == "user@example.com"
+    assert data[DATA_PHONE_ONLY_ACCOUNT] is True
+
+
+@pytest.mark.asyncio
+async def test_secrets_json_step_shared_key_does_not_set_phone_only_flag(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A bundle carrying shared_key never marks the entry phones-only."""
+    flow, captured = _make_secrets_flow(monkeypatch)
+
+    first = await flow.async_step_secrets_json(
+        {
+            "secrets_json": json.dumps(
+                {
+                    "google_email": "user@example.com",
+                    "aas_token": "aas_et/FROM_SECRETS",
+                    "shared_key": "DDEEFF",
+                }
+            ),
+            config_flow._FIELD_CONFIRM_PHONE_ONLY: True,
+        }
+    )
+    if inspect.isawaitable(first):
+        first = await first
+    final = await flow.async_step_device_selection({})
+    if inspect.isawaitable(final):
+        final = await final
+    assert captured["result"]["data"].get(DATA_PHONE_ONLY_ACCOUNT) is None
+
+
 # ---------------------------------------------------------------------------
 # AP3e: call-site integration coverage for async_step_credentials
 # (options "Refresh credentials"). Reuses the canonical options-flow harness.
@@ -746,8 +857,8 @@ async def test_credentials_step_blocks_when_shared_missing(
 ) -> None:
     """async_step_credentials rejects a shared_key-less refresh in the field slot.
 
-    The error lands in the new_secrets_json field slot (not base) and no entry
-    update / reload is performed.
+    Without the opt-in: the error lands in the new_secrets_json field slot (not
+    base) and no entry update / reload is performed.
     """
     from tests.test_options_flow_credentials_cache import (
         _DummyEntry,
@@ -853,6 +964,68 @@ async def test_credentials_step_accepts_when_shared_present(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("with_owner", [False, True])
+async def test_credentials_step_accepts_when_shared_missing_and_confirmed(
+    monkeypatch: pytest.MonkeyPatch, with_owner: bool
+) -> None:
+    """A confirmed key-less refresh persists with the phone-only flag."""
+    from tests.test_options_flow_credentials_cache import (
+        _DummyEntry,
+        _DummyHass,
+        _MemoryCache,
+    )
+
+    cache = _MemoryCache()
+    entry = _DummyEntry(
+        entry_id="entry-1",
+        data={
+            CONF_GOOGLE_EMAIL: "user@example.com",
+            CONF_OAUTH_TOKEN: "oauth-original-token-123456",
+        },
+        cache=cache,
+    )
+    hass = _DummyHass(entry, cache)
+
+    flow = config_flow.OptionsFlowHandler()
+    flow.hass = hass  # type: ignore[assignment]
+    flow.config_entry = entry  # type: ignore[attr-defined]
+
+    async def _fake_pick(
+        hass: Any,
+        email: str,
+        candidates: list[tuple[str, str]],
+        *,
+        secrets_bundle: dict[str, Any] | None = None,
+    ) -> str | None:
+        return candidates[0][1] if candidates else None
+
+    monkeypatch.setattr(config_flow, "async_pick_working_token", _fake_pick)
+
+    payload: dict[str, Any] = {
+        "google_email": "user@example.com",
+        "oauth_token": "oauth-token-from-secrets-123456",
+    }
+    if with_owner:
+        payload["owner_key"] = "AABBCC"
+
+    result = await flow.async_step_credentials(
+        {
+            "new_secrets_json": json.dumps(payload),
+            config_flow._FIELD_CONFIRM_PHONE_ONLY: True,
+        }
+    )
+    if inspect.isawaitable(result):
+        result = await result
+
+    assert isinstance(result, dict)
+    assert hass.config_entries.updated_payloads
+    updated = hass.config_entries.updated_payloads[-1]
+    assert "shared_key" not in updated[DATA_SECRET_BUNDLE]
+    assert updated[DATA_PHONE_ONLY_ACCOUNT] is True
+    await hass.drain_tasks()
+
+
+@pytest.mark.asyncio
 async def test_credentials_step_shared_present_but_no_token_is_invalid_token(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -906,16 +1079,19 @@ async def test_credentials_step_shared_present_but_no_token_is_invalid_token(
 
 
 # ---------------------------------------------------------------------------
-# AP3c: discovery validator coverage for the single-key gate.
+# AP3c: discovery validator coverage for key-less bundles.
 #
-# shared-missing (owner missing OR present) -> DiscoveryFlowError("keys_missing")
-# shared-present -> the discovery payload validates normally.
+# A key-less discovered bundle is no longer rejected before its card: it
+# validates so the confirmation dialog can say the key is missing and ask for
+# the phone-only opt-in. ``_ingest_discovery_credentials`` enforces that opt-in.
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("with_owner", [False, True])
-def test_discovery_payload_blocks_when_shared_missing(with_owner: bool) -> None:
-    """A discovered bundle without a shared_key is rejected with keys_missing."""
+def test_discovery_payload_keeps_keyless_bundle_for_confirmation(
+    with_owner: bool,
+) -> None:
+    """A discovered bundle without a shared_key validates so its card can ask."""
     secrets: dict[str, Any] = {
         "google_email": "user@example.com",
         "aas_token": "aas_et/DISCOVERY",
@@ -923,11 +1099,11 @@ def test_discovery_payload_blocks_when_shared_missing(with_owner: bool) -> None:
     if with_owner:
         secrets["owner_key"] = "AABBCC"
 
-    with pytest.raises(config_flow.DiscoveryFlowError) as exc_info:
-        config_flow._normalize_and_validate_discovery_payload(
-            {DATA_SECRET_BUNDLE: secrets}
-        )
-    assert exc_info.value.reason == "keys_missing"
+    result = config_flow._normalize_and_validate_discovery_payload(
+        {DATA_SECRET_BUNDLE: secrets}
+    )
+    assert result.secrets_bundle is not None
+    assert config_flow._bundle_lacks_shared_key(result) is True
 
 
 def test_discovery_payload_accepts_when_shared_present() -> None:
@@ -943,6 +1119,24 @@ def test_discovery_payload_accepts_when_shared_present() -> None:
     assert result.email == "user@example.com"
     assert result.secrets_bundle is not None
     assert result.secrets_bundle["shared_key"] == "DDEEFF"
+
+
+@pytest.mark.parametrize("with_owner", [False, True])
+def test_discovery_payload_accepts_when_shared_missing(with_owner: bool) -> None:
+    """A discovered key-less bundle validates and is flagged for confirmation."""
+    secrets: dict[str, Any] = {
+        "google_email": "user@example.com",
+        "aas_token": "aas_et/DISCOVERY",
+    }
+    if with_owner:
+        secrets["owner_key"] = "AABBCC"
+
+    result = config_flow._normalize_and_validate_discovery_payload(
+        {DATA_SECRET_BUNDLE: secrets}
+    )
+    assert result.email == "user@example.com"
+    assert result.secrets_bundle is not None
+    assert "shared_key" not in result.secrets_bundle
 
 
 @pytest.mark.asyncio
@@ -983,3 +1177,86 @@ async def test_secrets_json_step_dead_token_reports_cannot_connect(
     assert len(failures) == 1
     assert failures[0].__dict__["candidate_sources"]
     assert "email" not in failures[0].__dict__
+
+
+# ---------------------------------------------------------------------------
+# Empty key handling and credential-merge flag semantics.
+# ---------------------------------------------------------------------------
+
+
+def test_empty_shared_key_is_absent_and_rejected_without_opt_in() -> None:
+    """``"shared_key": ""`` counts as missing, not as a present key."""
+    bundle = {
+        "google_email": "user@example.com",
+        "aas_token": "aas_et/FROM_SECRETS",
+        "shared_key": "",
+    }
+    assert config_flow._secrets_key_status(bundle) == (False, False)
+    _method, _email, _cands, err = config_flow._interpret_credentials_choice(
+        {"secrets_json": json.dumps(bundle)},
+        secrets_field="secrets_json",
+        token_field=CONF_OAUTH_TOKEN,
+        email_field=CONF_GOOGLE_EMAIL,
+    )
+    assert err == "keys_missing"
+
+
+@pytest.mark.asyncio
+async def test_empty_bundle_key_does_not_overwrite_cached_shared_key() -> None:
+    """An empty shared_key/owner_key in a bundle never overwrites cached keys."""
+    integration_init = import_module("custom_components.googlefindmy")
+    cache = _CapturingCache()
+    await cache.async_set_cached_value("shared_key_user@example.com", "GOODKEY")
+    await cache.async_set_cached_value("owner_key_user@example.com", "GOODOWNER")
+
+    await integration_init._async_save_secrets_data(
+        cache,
+        {
+            "username": "user@example.com",
+            "shared_key": "   ",
+            "owner_key": "",
+        },
+        phone_only=True,
+    )
+
+    assert cache.saved["shared_key_user@example.com"] == "GOODKEY"
+    assert cache.saved["owner_key_user@example.com"] == "GOODOWNER"
+
+
+@pytest.mark.asyncio
+async def test_phone_only_seeding_does_not_warn(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A confirmed phone-only entry gets no false missing-key warning."""
+    integration_init = import_module("custom_components.googlefindmy")
+    cache = _CapturingCache()
+    with caplog.at_level("WARNING", logger=integration_init._LOGGER.name):
+        await integration_init._async_save_secrets_data(
+            cache,
+            {"username": "user@example.com", "aas_token": "aas_et/FROM_SECRETS"},
+            phone_only=True,
+        )
+    assert not _seeding_shared_missing_warnings(caplog)
+
+
+def test_merge_credential_updates_sets_and_clears_phone_only_flag() -> None:
+    """The flat entry-data merge follows the phone-only flag both ways."""
+    entry_data = {CONF_GOOGLE_EMAIL: "user@example.com", DATA_PHONE_ONLY_ACCOUNT: True}
+    merged = config_flow._merge_credential_updates(
+        entry_data,
+        {
+            CONF_GOOGLE_EMAIL: "user@example.com",
+            DATA_SECRET_BUNDLE: {"shared_key": "DDEEFF"},
+        },
+    )
+    assert DATA_PHONE_ONLY_ACCOUNT not in merged
+
+    merged = config_flow._merge_credential_updates(
+        {CONF_GOOGLE_EMAIL: "user@example.com"},
+        {
+            CONF_GOOGLE_EMAIL: "user@example.com",
+            DATA_SECRET_BUNDLE: {"aas_token": "aas_et/FROM_SECRETS"},
+            DATA_PHONE_ONLY_ACCOUNT: True,
+        },
+    )
+    assert merged[DATA_PHONE_ONLY_ACCOUNT] is True

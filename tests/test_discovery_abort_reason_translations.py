@@ -22,6 +22,7 @@ any future custom discovery-rejection reason — not just ``keys_missing``.
 from __future__ import annotations
 
 import ast
+import inspect
 import json
 from pathlib import Path
 from typing import Any
@@ -32,6 +33,7 @@ from homeassistant.helpers import frame
 from custom_components.googlefindmy import config_flow
 from tests.helpers.config_flow import (
     ConfigEntriesDomainUniqueIdLookupMixin,
+    attach_config_entries_flow_manager,
     prepare_flow_hass_config_entries,
 )
 
@@ -155,19 +157,26 @@ def test_keys_missing_is_defined_in_config_abort() -> None:
 
 
 @pytest.mark.asyncio
-async def test_discovery_without_shared_key_aborts_with_keys_missing() -> None:
-    """A discovered bundle without a shared_key must abort with ``keys_missing``.
+async def test_discovery_without_shared_key_shows_opt_in_card(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A bundle without a shared_key produces a card that asks for the opt-in.
 
-    Behavioral counterpart to the structural guard: it drives the real discovery
-    validation path with a shared-key-less secrets bundle and asserts the
-    surfaced abort reason is ``keys_missing``. This proves the reason genuinely
-    reaches ``async_abort`` (not merely that the string exists), so the
-    translation guard above protects an actually reachable surface.
+    The key-less bundle is no longer rejected before its card: the confirmation
+    form says the key is missing and carries the phone-only checkbox. Submitting
+    the card without ticking it re-shows the form with ``keys_missing`` and does
+    not import anything.
     """
+
+    async def _fake_pick(*_args: Any, **_kwargs: Any) -> str:
+        return "aas_et/DISCOVERY"
+
+    monkeypatch.setattr(config_flow, "async_pick_working_token", _fake_pick)
 
     class _ConfigEntries(ConfigEntriesDomainUniqueIdLookupMixin):
         def __init__(self) -> None:
             self.setup_calls: list[str] = []
+            attach_config_entries_flow_manager(self)
 
         def async_entries(self, domain: str) -> list[Any]:
             return []
@@ -202,8 +211,20 @@ async def test_discovery_without_shared_key_aborts_with_keys_missing() -> None:
 
     result = await flow.async_step_discovery(discovery_info)
 
-    assert result["type"] == "abort"
-    assert result["reason"] == "keys_missing"
+    assert result["type"] == "form"
+    assert result["step_id"] == "discovery_confirm"
+    schema_keys = {
+        getattr(marker, "schema", marker)
+        for marker in (result.get("data_schema") or {}).schema
+    }
+    assert config_flow._FIELD_CONFIRM_PHONE_ONLY in schema_keys
+
+    blocked = await flow.async_step_discovery_confirm({})
+    if inspect.isawaitable(blocked):
+        blocked = await blocked
+    assert blocked["type"] == "form"
+    assert blocked.get("errors") == {"base": "keys_missing"}
+    assert flow._pending_discovery_payload is not None
 
 
 # The overwrite question introduced with the discovery credential fix ends in one

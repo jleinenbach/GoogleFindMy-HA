@@ -94,33 +94,47 @@
       },
       "found_local_bundle": {
         "title": "Existing credentials found",
-        "description": "A credentials file for {email} is already present on this system:\n\n`{bundle_path}` (last written {bundle_age} ago)\n\nImport it now to finish the setup without signing in to Google again.\n\n**Security:** These credentials may give access to your whole Google account, not only to Find Hub. Home Assistant stores them unencrypted and includes them in backups, so keep backup encryption on. A separate Google account for your trackers limits the damage of a leak.",
+        "description": "A credentials file for {email} is already present on this system:\n\n`{bundle_path}` (last written {bundle_age} ago)\n\nImport it now to finish the setup without signing in to Google again.\n\nIf this file has no encryption key (shared_key) and the account only has phones, tick the confirmation below. Trackers on the account will not be located until you import a credentials file that includes shared_key.\n\n**Security:** These credentials may give access to your whole Google account, not only to Find Hub. Home Assistant stores them unencrypted and includes them in backups, so keep backup encryption on. A separate Google account for your trackers limits the damage of a leak.",
         "data": {
-          "use_found_bundle": "Import the credentials found"
+          "use_found_bundle": "Import the credentials found",
+          "confirm_phone_only": "I only have phones; trackers will not be located"
         },
         "data_description": {
-          "use_found_bundle": "Keep this enabled to import the file shown above. Turn it off to pick an authentication method yourself instead."
+          "use_found_bundle": "Keep this enabled to import the file shown above. Turn it off to pick an authentication method yourself instead.",
+          "confirm_phone_only": "Tick this only if the account has phones and no Find Hub trackers. Trackers added later will not be located until you run the login tool again and import a secrets.json that includes shared_key."
         }
       },
       "discovery_confirm": {
         "title": "Google Find My Device credentials found",
-        "description": "Credentials for {email} have been found.\n\nContinue to use them in Home Assistant. If this account is already set up, you will be asked first before anything is replaced.\n\n**Security:** These credentials may give access to your whole Google account, not only to Find Hub. Home Assistant stores them unencrypted and includes them in backups, so keep backup encryption on. A separate Google account for your trackers limits the damage of a leak."
+        "description": "Credentials for {email} have been found.\n\nIf these credentials contain no encryption key (shared_key): Google only issues that key once a Find Hub tracker is paired with the account. Phones still work without it, but trackers on this account will not be located. If the account only has phones, tick the confirmation below. To locate trackers later, run the login tool again and import the new secrets.json.\n\nContinue to use them in Home Assistant. If this account is already set up, you will be asked first before anything is replaced.\n\n**Security:** These credentials may give access to your whole Google account, not only to Find Hub. Home Assistant stores them unencrypted and includes them in backups, so keep backup encryption on. A separate Google account for your trackers limits the damage of a leak.",
+        "data": {
+          "confirm_phone_only": "I only have phones; trackers will not be located"
+        },
+        "data_description": {
+          "confirm_phone_only": "Tick this only if the account has phones and no Find Hub trackers. Trackers added later will not be located until you run the login tool again and import a secrets.json that includes shared_key."
+        }
       },
       "discovery_overwrite": {
         "title": "Replace the stored credentials?",
-        "description": "{email} is already set up in Home Assistant, and a new credentials file has just been found.\n\nReplacing writes the new credentials into the existing entry and reloads it. Declining leaves the entry exactly as it is.\n\n**Security:** These credentials may give access to your whole Google account, not only to Find Hub. Home Assistant stores them unencrypted and includes them in backups, so keep backup encryption on. A separate Google account for your trackers limits the damage of a leak.",
+        "description": "{email} is already set up in Home Assistant, and a new credentials file has just been found.\n\nIf these credentials contain no encryption key (shared_key): Google only issues that key once a Find Hub tracker is paired with the account. Phones still work without it, but trackers on this account will not be located. If the account only has phones, tick the confirmation below. To locate trackers later, run the login tool again and import the new secrets.json.\n\nReplacing writes the new credentials into the existing entry and reloads it. Declining leaves the entry exactly as it is.\n\n**Security:** These credentials may give access to your whole Google account, not only to Find Hub. Home Assistant stores them unencrypted and includes them in backups, so keep backup encryption on. A separate Google account for your trackers limits the damage of a leak.",
         "data": {
-          "overwrite_credentials": "Replace the stored credentials"
+          "overwrite_credentials": "Replace the stored credentials",
+          "confirm_phone_only": "I only have phones; trackers will not be located"
         },
         "data_description": {
-          "overwrite_credentials": "Keep this enabled if you have just signed in again. Turn it off to keep the credentials Home Assistant is using right now."
+          "overwrite_credentials": "Keep this enabled if you have just signed in again. Turn it off to keep the credentials Home Assistant is using right now.",
+          "confirm_phone_only": "Tick this only if the account has phones and no Find Hub trackers. Trackers added later will not be located until you run the login tool again and import a secrets.json that includes shared_key."
         }
       },
       "secrets_json": {
         "title": "GoogleFindMyTools secrets.json",
-        "description": "Run GoogleFindMyTools (Chrome) to generate authentication tokens, then paste the full contents of the Auth/secrets.json file below.\n\nOn Home Assistant OS or Supervised, the app **Google Find My Device sign-in** creates secrets.json for you. Add its repository: {app_repository}\n\n**Security:** These credentials may give access to your whole Google account, not only to Find Hub. Home Assistant stores them unencrypted and includes them in backups, so keep backup encryption on. A separate Google account for your trackers limits the damage of a leak.",
+        "description": "Run GoogleFindMyTools (Chrome) to generate authentication tokens, then paste the full contents of the Auth/secrets.json file below.\n\nOn Home Assistant OS or Supervised, the app **Google Find My Device sign-in** creates secrets.json for you. Add its repository: {app_repository}\n\nIf the pasted file has no encryption key (shared_key) and the account only has phones, tick the confirmation below. Trackers on the account will not be located until you import a credentials file that includes shared_key.\n\n**Security:** These credentials may give access to your whole Google account, not only to Find Hub. Home Assistant stores them unencrypted and includes them in backups, so keep backup encryption on. A separate Google account for your trackers limits the damage of a leak.",
         "data": {
-          "secrets_json": "Contents of secrets.json file"
+          "secrets_json": "Contents of secrets.json file",
+          "confirm_phone_only": "I only have phones; trackers will not be located"
+        },
+        "data_description": {
+          "confirm_phone_only": "Tick this only if the account has phones and no Find Hub trackers. Trackers added later will not be located until you run the login tool again and import a secrets.json that includes shared_key."
         }
       },
       "device_selection": {
@@ -151,11 +165,14 @@
       },
       "reauth_confirm": {
         "title": "Reauthenticate",
-        "description": "Your credentials for **{email}** appear to be invalid or expired. Provide new credentials below.\n\nPaste the full contents of a new **secrets.json** (generated by running GoogleFindMyTools).\n\nNote: The account email is fixed for this reauthentication; to use a different account, remove and re-add the integration.\n\nOn Home Assistant OS or Supervised, the app **Google Find My Device sign-in** creates secrets.json for you. Add its repository: {app_repository}\n\n**Security:** These credentials may give access to your whole Google account, not only to Find Hub. Home Assistant stores them unencrypted and includes them in backups, so keep backup encryption on. A separate Google account for your trackers limits the damage of a leak.",
+        "description": "Your credentials for **{email}** appear to be invalid or expired. Provide new credentials below.\n\nPaste the full contents of a new **secrets.json** (generated by running GoogleFindMyTools).\n\nNote: The account email is fixed for this reauthentication; to use a different account, remove and re-add the integration.\n\nOn Home Assistant OS or Supervised, the app **Google Find My Device sign-in** creates secrets.json for you. Add its repository: {app_repository}\n\nIf this re-authentication was caused by a missing or wrong shared_key, the new secrets.json must contain that key. Only when it was caused by something else (for example an expired token) on an account that only has phones can a file without shared_key be accepted, using the phone-only confirmation when it is shown.\n\n**Security:** These credentials may give access to your whole Google account, not only to Find Hub. Home Assistant stores them unencrypted and includes them in backups, so keep backup encryption on. A separate Google account for your trackers limits the damage of a leak.",
         "data": {
-          "secrets_json": "New secrets.json (full contents)"
+          "secrets_json": "New secrets.json (full contents)",
+          "confirm_phone_only": "I only have phones; trackers will not be located"
         },
-        "data_description": {}
+        "data_description": {
+          "confirm_phone_only": "Tick this only if the account has phones and no Find Hub trackers. Trackers added later will not be located until you run the login tool again and import a secrets.json that includes shared_key."
+        }
       },
       "migrate_complete": {
         "title": "Migration complete",
@@ -167,7 +184,7 @@
       "invalid_auth": "Invalid authentication. Please provide a fresh token and/or sign in again.",
       "invalid_token": "Invalid token/email provided or required fields are missing.",
       "invalid_json": "Invalid JSON format in secrets.json content.",
-      "keys_missing": "secrets.json has no encryption key (shared_key); locations cannot be decrypted. Re-generate it with full key retrieval: the bundled CLI (main.py) fetches both keys automatically, or in GoogleFindMyTools select a device to locate before exporting.",
+      "keys_missing": "secrets.json has no encryption key (shared_key), so trackers cannot be located. If this account only has phones, tick the confirmation below. Otherwise run the login tool again so it retrieves the key and import the new secrets.json.",
       "no_devices": "No devices found. Please ensure that Find My Device is enabled on your Google account.",
       "cannot_connect": "Failed to connect to the Google API. This may be temporary — please try again later.",
       "dependency_not_ready": "Required integration dependencies are missing. Install the Google Find My Device requirements and restart Home Assistant.",
@@ -175,7 +192,8 @@
       "choose_one": "Please provide exactly one credential method.",
       "required": "This field is required.",
       "unknown": "Unexpected error occurred.",
-      "email_mismatch": "The provided credentials belong to a different Google account. To add that account, create a new integration; reauthentication cannot change the account for this entry."
+      "email_mismatch": "The provided credentials belong to a different Google account. To add that account, create a new integration; reauthentication cannot change the account for this entry.",
+      "keys_missing_required": "The new secrets.json has no encryption key (shared_key). This re-authentication was started because the shared key is missing or wrong, so the new file must contain a usable shared_key. Run the login tool again so it retrieves the key, then import the new secrets.json."
     },
     "abort": {
       "already_configured": "Google Find My Device is already configured.",
@@ -310,9 +328,13 @@
       },
       "credentials": {
         "title": "Update Credentials (optional)",
-        "description": "Update your credentials. Existing values are not shown for security.\n\nPaste the full contents of a new **secrets.json** (generated by running GoogleFindMyTools).\n\nOnce submitted, the credentials are validated and stored; the integration reloads without changing your entity names.\n\nOn Home Assistant OS or Supervised, the app **Google Find My Device sign-in** creates secrets.json for you. Add its repository: {app_repository}\n\n**Security:** These credentials may give access to your whole Google account, not only to Find Hub. Home Assistant stores them unencrypted and includes them in backups, so keep backup encryption on. A separate Google account for your trackers limits the damage of a leak.",
+        "description": "Update your credentials. Existing values are not shown for security.\n\nPaste the full contents of a new **secrets.json** (generated by running GoogleFindMyTools).\n\nOnce submitted, the credentials are validated and stored; the integration reloads without changing your entity names.\n\nOn Home Assistant OS or Supervised, the app **Google Find My Device sign-in** creates secrets.json for you. Add its repository: {app_repository}\n\nIf the pasted file has no encryption key (shared_key) and the account only has phones, tick the confirmation below. Trackers on the account will not be located until you import a credentials file that includes shared_key.\n\n**Security:** These credentials may give access to your whole Google account, not only to Find Hub. Home Assistant stores them unencrypted and includes them in backups, so keep backup encryption on. A separate Google account for your trackers limits the damage of a leak.",
         "data": {
-          "new_secrets_json": "New secrets.json (full contents)"
+          "new_secrets_json": "New secrets.json (full contents)",
+          "confirm_phone_only": "I only have phones; trackers will not be located"
+        },
+        "data_description": {
+          "confirm_phone_only": "Tick this only if the account has phones and no Find Hub trackers. Trackers added later will not be located until you run the login tool again and import a secrets.json that includes shared_key."
         }
       },
       "settings": {
@@ -397,7 +419,7 @@
     },
     "error": {
       "invalid_json": "Invalid JSON format in secrets.json content.",
-      "keys_missing": "secrets.json has no encryption key (shared_key); locations cannot be decrypted. Re-generate it with full key retrieval: the bundled CLI (main.py) fetches both keys automatically, or in GoogleFindMyTools select a device to locate before exporting.",
+      "keys_missing": "secrets.json has no encryption key (shared_key), so trackers cannot be located. If this account only has phones, tick the confirmation below. Otherwise run the login tool again so it retrieves the key and import the new secrets.json.",
       "invalid": "Validation failed. Please check your input.",
       "invalid_auth": "Invalid authentication. Please provide a fresh token and/or sign in again.",
       "cannot_connect": "Failed to connect to the Google API.",
@@ -1152,6 +1174,10 @@
           "storage_not_readable": "The `.storage` folder could not be read, so nothing was deleted. Try again later."
         }
       }
+    },
+    "shared_key_missing_tracker": {
+      "title": "A tracker needs an encryption key (shared_key)",
+      "description": "This account was set up as phones-only, so its secrets.json has no shared_key. A Find Hub tracker is on the account now and needs that key to encrypt and decrypt its locations; the tracker's locations stay unavailable while the key is missing. Your phones are not affected.\n\nRun the login tool again (Docker login helper or `main.py`) so it retrieves the key, then import the new `secrets.json` in the integration: Settings > Devices & services > Google Find My Device > Configure > Update credentials. On Home Assistant OS or Supervised, the app \"Google Find My Device sign-in\" creates the new secrets.json too. If the tool keeps an older secrets.json, delete that file first or start the tool with `--reauth` (Docker login helper: `GFMY_ARGS=--reauth`)."
     }
   },
   "exceptions": {
