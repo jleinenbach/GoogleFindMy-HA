@@ -5,9 +5,9 @@ from __future__ import annotations
 
 import math
 import time
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
 from datetime import datetime, timedelta
-from statistics import median
+from statistics import fmean, median
 from typing import TYPE_CHECKING, NamedTuple
 
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant
@@ -22,7 +22,7 @@ from .FMDNCrypto.eid_generator import ROTATION_PERIOD
 from .ha_typing import callback
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
     from bleak.backends.scanner import AdvertisementData
     from homeassistant.components.bluetooth import BluetoothServiceInfoBleak
@@ -38,9 +38,22 @@ HA_BLE_ADDRESS_TRUST_S = 4 * ROTATION_PERIOD
 ROOM_SAMPLE_INTERVAL = timedelta(seconds=10)
 ROOM_WINDOW_S = 300.0
 ROOM_MIN_VALUES = 3
-# Lead in dB over the shown room and how long it must last, in seconds. The first
-# rule follows a move, the second corrects a first choice between close rooms.
-ROOM_RULES = ((6.0, 60.0), (3.0, 1800.0))
+# Lead in dB over the shown room and how long it must last, in seconds: the smaller
+# the lead, the longer. The last rule corrects a first choice between close rooms.
+ROOM_RULES = ((13.0, 60.0), (6.0, 420.0), (3.0, 1800.0))
+# A floor is as strong as the mean of its two best rooms: a single receiver, for
+# example at an open stairwell, can hear a tracker on another floor very well.
+FLOOR_ROOMS = 2
+# Lead in dB from which a floor rules the rooms of another one out.
+FLOOR_LEAD_DB = 8.0
+# A room more than this much stronger than the best one of the leading floor keeps
+# its floor in the choice.
+FLOOR_NEAR_DB = 6.0
+# The floor of the shown room rules others out this much more easily, so that a
+# tracker at rest does not change floors whenever a median crosses a limit.
+FLOOR_STAY_DB = 3.0
+# Stands for a room whose receiver does not hear the tracker, in dBm.
+_SILENT_RSSI = -105.0
 # What Bluetooth stacks report when they have no signal strength.
 _NO_RSSI = -127
 
@@ -63,9 +76,16 @@ class RoomVote:
         self._updated = -math.inf
 
     def update(
-        self, now: float, heard: Iterable[tuple[str, str, AdvertisementData]]
+        self,
+        now: float,
+        heard: Iterable[tuple[str, str, AdvertisementData]],
+        floors: Mapping[str, str],
     ) -> bool:
-        """Add ``(room, receiver, packet)`` and return True if the room changed."""
+        """Add ``(room, receiver, packet)`` and return True if the room changed.
+
+        ``floors`` holds the floor of every room with a connected receiver, also
+        of those that do not hear the tracker.
+        """
         if now - self._updated > ROOM_WINDOW_S:
             # Out of range in between, so no room has led all the time.
             self._leads = [{} for _ in ROOM_RULES]
@@ -94,7 +114,18 @@ class RoomVote:
             scores.setdefault(self.room, single[self.room])
         else:
             scores = scores or single
+        # A room heard too rarely for a median is not silent, and a single loud
+        # value is no lead: a floor is out only if it is with and without them.
+        stay = floors.get(self.room or "")
+        gone = _ruled_out_floors(scores, floors, stay)
+        gone &= _ruled_out_floors(single, floors, stay)
+        scores = {
+            room: score
+            for room, score in scores.items()
+            if floors.get(room) not in gone
+        }
         best = max(scores, key=scores.__getitem__, default=None)
+        # A shown room that is ruled out is missing, so the first rule applies.
         if self.room is not None and not self._leads_long(best, scores, now):
             return False
         self.room = best
@@ -134,6 +165,40 @@ class RoomVote:
         )
 
 
+def _ruled_out_floors(
+    scores: Mapping[str, float], floors: Mapping[str, str], stay: str | None
+) -> set[str]:
+    """Return the floors that another one clearly leads, ``stay`` more easily.
+
+    A floor with a single room that could hear the tracker is not compared: the
+    rules for single rooms say all there is to say about it.
+    """
+    rooms = Counter(floors.values())
+    heard: defaultdict[str, list[float]] = defaultdict(list)
+    for room, score in sorted(scores.items(), key=lambda item: -item[1]):
+        if room in floors and rooms[floors[room]] >= FLOOR_ROOMS:
+            heard[floors[room]].append(score)
+
+    def leads(floor: str, other: str) -> bool:
+        lead = _floor_score(heard[floor]) - _floor_score(heard[other])
+        nearer = heard[other][0] - heard[floor][0]
+        slack = FLOOR_STAY_DB if floor == stay else 0.0
+        return lead >= FLOOR_LEAD_DB - slack and nearer <= FLOOR_NEAR_DB + slack
+
+    led = {floor for floor in heard if any(leads(other, floor) for other in heard)}
+    # A floor that is led itself does not rule out a third one.
+    return {
+        floor
+        for floor in led
+        if any(leads(other, floor) for other in heard.keys() - led)
+    }
+
+
+def _floor_score(strongest_first: list[float]) -> float:
+    """Return the mean of the best rooms of a floor, silent ones included."""
+    return fmean((strongest_first + [_SILENT_RSSI] * FLOOR_ROOMS)[:FLOOR_ROOMS])
+
+
 class Sighting(NamedTuple):
     """Last advertisement of a tracker in range.
 
@@ -155,7 +220,7 @@ def ha_ble_signal(canonical_id: str) -> str:
     return f"{DOMAIN}_ha_ble_{canonical_id}"
 
 
-def _scanner_area(hass: HomeAssistant, source: str) -> str | None:
+def _scanner_area(hass: HomeAssistant, source: str) -> ar.AreaEntry | None:
     """Return the area of the Bluetooth scanner ``source``, if it has one."""
     entry = hass.config_entries.async_entry_for_domain_unique_id("bluetooth", source)
     if entry is None:
@@ -164,8 +229,26 @@ def _scanner_area(hass: HomeAssistant, source: str) -> str | None:
         if device.area_id and (
             area := ar.async_get(hass).async_get_area(device.area_id)
         ):
-            return str(area.name)
+            return area
     return None
+
+
+def _connected_scanner_areas(hass: HomeAssistant) -> dict[str, ar.AreaEntry]:
+    """Return the area of every connected Bluetooth scanner that has one.
+
+    ``async_current_scanners`` would be shorter, but Home Assistant 2025.9 lacks it.
+    """
+    from homeassistant.components.bluetooth import (  # noqa: PLC0415
+        async_scanner_by_source,
+    )
+
+    return {
+        source: area
+        for entry in hass.config_entries.async_entries("bluetooth")
+        if (source := entry.unique_id)
+        and async_scanner_by_source(hass, source) is not None
+        and (area := _scanner_area(hass, source)) is not None
+    }
 
 
 class HaBleSightings:
@@ -210,22 +293,25 @@ class HaBleSightings:
             async_scanner_devices_by_address,
         )
 
+        fresh = [
+            key
+            for key in self._seen
+            if (sighting := self.async_current(key)) and sighting.is_fresh()
+        ]
+        if not fresh:
+            return
         now = time.monotonic()
-        areas: dict[str, str | None] = {}
-        for key in list(self._seen):
-            sighting = self.async_current(key)
-            if sighting is None or not sighting.is_fresh():
-                continue
-            heard = []
-            for device in async_scanner_devices_by_address(
-                self._hass, self._seen[key][0], False
-            ):
-                source = device.scanner.source
-                if source not in areas:
-                    areas[source] = _scanner_area(self._hass, source)
-                if (area := areas[source]) is not None:
-                    heard.append((area, source, device.advertisement))
-            if self._rooms[key].update(now, heard):
+        areas = _connected_scanner_areas(self._hass)
+        floors = {area.name: area.floor_id for area in areas.values() if area.floor_id}
+        for key in fresh:
+            heard = [
+                (areas[source].name, source, device.advertisement)
+                for device in async_scanner_devices_by_address(
+                    self._hass, self._seen[key][0], False
+                )
+                if (source := device.scanner.source) in areas
+            ]
+            if self._rooms[key].update(now, heard, floors):
                 async_dispatcher_send(self._hass, ha_ble_signal(key))
 
     @callback

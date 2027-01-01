@@ -708,16 +708,18 @@ class Air:
 
     def __init__(self) -> None:
         self.vote, self.now = ha_ble.RoomVote(), 1000.0
+        self.floors: dict[str, str] = {}
         # The first packet of a receiver does not count.
         keys = (HALL, KITCHEN, YARD, ("Hall", "S9"))
-        self.vote.update(self.now, [(*key, packet(-1)) for key in keys])
+        self.vote.update(self.now, [(*key, packet(-1)) for key in keys], {})
 
     def run(self, seconds: int, *rows: dict[tuple[str, str], int]) -> str | None:
         """Repeat ``rows`` in turn for ``seconds``."""
         for step in range(seconds // 10):
             self.now += 10
             row = rows[step % len(rows)]
-            self.vote.update(self.now, [(*k, packet(v)) for k, v in row.items()])
+            heard = [(*k, packet(v)) for k, v in row.items()]
+            self.vote.update(self.now, heard, self.floors)
         return self.vote.room
 
     def in_hall(self) -> None:
@@ -727,10 +729,18 @@ class Air:
 
 
 @pytest.mark.parametrize(
-    ("lead", "switches_after"), [(7, 60), (6, 1800), (4, 1800), (3, None)]
+    ("lead", "switches_after"),
+    [(14, 60), (13, 420), (7, 420), (6, 1800), (4, 1800), (3, None)],
 )
-async def test_a_clear_lead_must_last(lead: int, switches_after: int | None) -> None:
+@pytest.mark.parametrize(
+    "floors", [{}, {"Hall": "ground", "Kitchen": "upper"}], ids=["no floors", "floors"]
+)
+async def test_a_clear_lead_must_last(
+    lead: int, switches_after: int | None, floors: dict[str, str]
+) -> None:
+    """Floors with one room each change nothing."""
     air = Air()
+    air.floors = floors
     air.in_hall()
     row = {HALL: -80, KITCHEN: -80 + lead}
     # The third value makes the median, the lead starts there.
@@ -817,6 +827,121 @@ async def test_the_best_receiver_speaks_for_its_room(far_first: bool) -> None:
     assert Air().run(320, {near: -60, far: -90, KITCHEN: -70}) == "Hall"
 
 
+FLOORS = {"Hall": "ground", "Kitchen": "ground", "Yard": "upper", "Attic": "upper"}
+
+
+@pytest.mark.parametrize(
+    ("row", "floors", "room"),
+    [
+        # Upstairs hears best, but only one receiver there hears it at all.
+        pytest.param((-77, -81, -76), FLOORS, "Hall", id="floor wins"),
+        pytest.param((-77, -81, -76), {}, "Yard", id="no floors"),
+        # Means of -78 and -86, then of -78 and -85.5.
+        pytest.param((-76, -80, -75, -97), FLOORS, "Hall", id="lead of 8"),
+        pytest.param((-76, -80, -75, -96), FLOORS, "Yard", id="lead below 8"),
+        # Silence counts as -105: means of -85.5 and -93.5, then of -86.5 and -94.
+        pytest.param((-83, -88, -82), FLOORS, "Hall", id="silent, lead of 8"),
+        pytest.param((-84, -89, -83), FLOORS, "Yard", id="silent, lead below 8"),
+        # Next to the one receiver that hears it: 6 dB is not, 7 dB is.
+        pytest.param((-70, -71, -64), FLOORS, "Hall", id="6 dB stronger"),
+        pytest.param((-71, -71, -64), FLOORS, "Yard", id="7 dB stronger"),
+        # A floor with one receiver cannot offer a second one.
+        pytest.param(
+            (-77, -78, -76),
+            {"Hall": "ground", "Kitchen": "ground", "Yard": "upper"},
+            "Yard",
+            id="only receiver of its floor",
+        ),
+        pytest.param(
+            (-77, -81, -76),
+            {"Hall": "ground", "Kitchen": "ground", "Attic": "upper"},
+            "Yard",
+            id="room without a floor",
+        ),
+    ],
+)
+async def test_a_clearly_leading_floor_rules_the_others_out(
+    row: tuple[int, ...], floors: dict[str, str], room: str
+) -> None:
+    air = Air()
+    air.floors = floors
+    attic = ("Attic", "S4")
+    air.vote.update(air.now, [(*attic, packet(-1))], floors)
+    keys = (HALL, KITCHEN, YARD, attic)
+    assert air.run(310, dict(zip(keys, row, strict=False))) == room
+
+
+async def test_a_tracker_leaves_a_floor_that_is_ruled_out() -> None:
+    """The first choice fell before the ground floor was heard."""
+    air = Air()
+    air.floors = FLOORS
+    assert air.run(310, {YARD: -76}) == "Yard"
+    row = {HALL: -80, KITCHEN: -82, YARD: -76}
+    # The third value of the ground floor makes its medians.
+    assert air.run(80, row) == "Yard"
+    assert air.run(10, row) == "Hall"
+    # The yard around the limit of 6 dB does not move the tracker back and forth.
+    for _ in range(4):
+        assert air.run(900, {**row, YARD: -73}) == "Hall"
+        assert air.run(900, {**row, YARD: -74}) == "Hall"
+
+
+@pytest.mark.parametrize(
+    ("yard", "attic", "out"),
+    [
+        # Means of -81 and -88 or -87.5, the yard is 9 or 10 dB stronger.
+        pytest.param(-71, None, {"upper"}, id="9 dB stronger"),
+        pytest.param(-70, None, set(), id="10 dB stronger"),
+        # Means of -81 and -86 or -85.5.
+        pytest.param(-79, -93, {"upper"}, id="lead of 5"),
+        pytest.param(-79, -92, set(), id="lead below 5"),
+    ],
+)
+async def test_the_floor_of_the_shown_room_has_a_start(
+    yard: int, attic: int | None, out: set[str]
+) -> None:
+    scores = {"Hall": -80, "Kitchen": -82, "Yard": yard}
+    if attic is not None:
+        scores["Attic"] = attic
+    assert ha_ble._ruled_out_floors(scores, FLOORS, "ground") == out
+    for stay in ("upper", None):
+        assert ha_ble._ruled_out_floors(scores, FLOORS, stay) == set()
+
+
+async def test_a_rarely_heard_room_is_not_silent() -> None:
+    """Too few packets for a median still show that a receiver hears it."""
+    air = Air()
+    air.floors = FLOORS
+    attic = ("Attic", "S4")
+    air.vote.update(air.now, [(*attic, packet(-1))], FLOORS)
+    row = {HALL: -72, YARD: -76, attic: -80}
+    rows = [{**row, KITCHEN: -74}, *[row] * 14]
+    assert air.run(310, *rows) == "Hall"
+    assert air.run(3600, *rows) == "Hall"
+
+
+async def test_a_single_loud_value_does_not_make_a_floor_lead() -> None:
+    air = Air()
+    air.floors = FLOORS
+    attic = ("Attic", "S4")
+    air.vote.update(air.now, [(*attic, packet(-1))], FLOORS)
+    row = {HALL: -72, KITCHEN: -82, YARD: -76}
+    assert air.run(280, row) is None
+    assert air.run(30, {**row, attic: -30}, row, row) == "Hall"
+
+
+@pytest.mark.parametrize(
+    ("middle", "out"), [((-64, -82), {"middle"}), ((-64, -66), {"top"})]
+)
+async def test_only_a_floor_that_is_not_led_rules_others_out(
+    middle: tuple[int, int], out: set[str]
+) -> None:
+    scores = {"A1": -65, "A2": -65, "B1": middle[0], "B2": middle[1], "C1": -58}
+    floors = {"A": "low", "B": "middle", "C": "top"}
+    rooms = {room: floors[room[0]] for room in (*scores, "C2")}
+    assert ha_ble._ruled_out_floors(scores, rooms, None) == out
+
+
 async def test_only_new_packets_with_a_strength_count() -> None:
     vote = ha_ble.RoomVote()
     old = packet(-40)
@@ -829,22 +954,33 @@ async def test_only_new_packets_with_a_strength_count() -> None:
                 ("Yard", "S3", packet(-127)),
                 ("Hall", "S1", hall),
             ],
+            {},
         )
         # The hall's first packet, of unknown age, starts no window either.
         assert vote.room == ("Hall" if now >= 310 else None)
     assert vote._scores(1) == {"Hall": -90}
 
 
-AREAS = {"S1": "Hall", "S2": "Kitchen"}
+AREAS = {
+    "S1": SimpleNamespace(name="Hall", floor_id="ground"),
+    "S2": SimpleNamespace(name="Kitchen", floor_id="ground"),
+    "S3": SimpleNamespace(name="Yard", floor_id="upper"),
+    "S4": SimpleNamespace(name="Attic", floor_id="upper"),
+    "S5": SimpleNamespace(name="Shed", floor_id=None),
+}
 
 
 @pytest.fixture
 def house(
-    radio: Any, freezer: FrozenDateTimeFactory, monkeypatch: pytest.MonkeyPatch
+    hass: HomeAssistant,
+    radio: Any,
+    freezer: FrozenDateTimeFactory,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> SimpleNamespace:
     """Receivers with areas; ``run`` lets every poll find new packets."""
     air: dict[str, dict[str, Any]] = {}
-    state = SimpleNamespace(polls=0, lookups=0)
+    # Receivers Home Assistant has an entry for, and those it is connected to.
+    state = SimpleNamespace(polls=0, lookups=0, known=["S1", "S2"], offline=[])
 
     def devices(hass: Any, address: str, connectable: bool) -> list[Any]:
         assert connectable is False
@@ -854,14 +990,27 @@ def house(
             for source, adv in air.get(address, {}).items()
         ]
 
-    def area(_hass: Any, source: str) -> str | None:
+    def area(_hass: Any, source: str) -> Any:
         state.lookups += 1
         return AREAS.get(source)
+
+    def scanner(_hass: Any, source: str) -> Any:
+        return None if source in state.offline else object()
+
+    all_entries = hass.config_entries.async_entries
+
+    def entries(domain: str | None = None, *args: Any, **kwargs: Any) -> list[Any]:
+        if domain != "bluetooth":
+            # The ``hass`` fixture asks for all entries when it stops.
+            return all_entries(domain, *args, **kwargs)
+        return [SimpleNamespace(unique_id=source) for source in state.known]
 
     bluetooth = sys.modules["homeassistant.components.bluetooth"]
     monkeypatch.setattr(
         bluetooth, "async_scanner_devices_by_address", devices, raising=False
     )
+    monkeypatch.setattr(bluetooth, "async_scanner_by_source", scanner, raising=False)
+    monkeypatch.setattr(hass.config_entries, "async_entries", entries)
     monkeypatch.setattr(ha_ble, "_scanner_area", area)
 
     def run(sightings: Any, seconds: int, address: str = "A1:B2", **rssi: int) -> None:
@@ -900,7 +1049,7 @@ async def test_move_is_written_at_once(
     await _publish(entity, hass, _row(900, 0, 10.0, time.time() - 7200))
     sightings.async_note([match()], radio.hear("A1:B2"))
     # The median turns after half a window, then the lead must last a minute.
-    for seconds, hall, room in ((320, -60, "Hall"), (240, -80, "Kitchen")):
+    for seconds, hall, room in ((320, -60, "Hall"), (240, -90, "Kitchen")):
         house.run(sightings, seconds, S1=hall, S2=-70)
         await hass.async_block_till_done()
         state = hass.states.get(entity.entity_id)
@@ -925,11 +1074,27 @@ async def test_receiver_without_an_area_does_not_vote(
     _entity_, sightings = await setup(hass)
     other = EIDMatch("reg2", "entry", "other", 0, False)
     sightings.async_note([match(), other], radio.hear("A1:B2"))
+    house.known = ["S1", "S9"]
     house.run(sightings, 320, S1=-80, S9=-40)
     current = sightings.async_current(DEVICE)
     assert current is not None and current.area == "Hall"
     # Each poll looks up every receiver once, however many trackers there are.
     assert (house.polls, house.lookups) == (64, 64)
+
+
+@pytest.mark.parametrize(
+    ("offline", "room"), [([], "Hall"), (["S4"], "Yard")], ids=["silent", "offline"]
+)
+async def test_floors_come_from_the_connected_receivers(
+    hass: HomeAssistant, radio: Any, house: Any, offline: list[str], room: str
+) -> None:
+    """Silence of the attic counts only while its receiver is connected."""
+    _entity_, sightings = await setup(hass)
+    sightings.async_note([match()], radio.hear("A1:B2"))
+    house.known, house.offline = ["S1", "S2", "S3", "S4", "S5"], offline
+    house.run(sightings, 320, S1=-77, S2=-81, S3=-76, S5=-90)
+    current = sightings.async_current(DEVICE)
+    assert current is not None and current.area == room
 
 
 async def test_only_trackers_in_range_are_polled(
@@ -940,7 +1105,7 @@ async def test_only_trackers_in_range_are_polled(
     for step in (900, 1):
         freezer.tick(step)
         sightings.async_sample(datetime.now(UTC))
-        assert house.polls == 1
+        assert (house.polls, house.lookups) == (1, 2)
 
 
 async def test_stored_room_stays_until_one_is_chosen(
@@ -1004,12 +1169,10 @@ async def test_scanner_area_is_the_room(
     monkeypatch.setattr(
         ha_ble.ar,
         "async_get",
-        lambda hass: SimpleNamespace(
-            async_get_area=lambda area_id: SimpleNamespace(name="Kitchen")
-        ),
+        lambda hass: SimpleNamespace(async_get_area=lambda area_id: AREAS["S2"]),
     )
     assert [ha_ble._scanner_area(fake, s) for s in ("S1", "S2", "S3")] == [
-        "Kitchen",
+        AREAS["S2"],
         None,
         None,
     ]
