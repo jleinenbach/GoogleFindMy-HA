@@ -967,6 +967,7 @@ AREAS = {
     "S3": SimpleNamespace(name="Yard", floor_id="upper"),
     "S4": SimpleNamespace(name="Attic", floor_id="upper"),
     "S5": SimpleNamespace(name="Shed", floor_id=None),
+    "S6": SimpleNamespace(name="Barn", floor_id=None),
 }
 
 
@@ -1083,16 +1084,23 @@ async def test_receiver_without_an_area_does_not_vote(
 
 
 @pytest.mark.parametrize(
-    ("offline", "room"), [([], "Hall"), (["S4"], "Yard")], ids=["silent", "offline"]
+    ("offline", "shed", "room"),
+    [([], -90, "Hall"), (["S4"], -90, "Yard"), ([], -75, "Shed")],
+    ids=["silent", "offline", "areas without a floor are not one floor"],
 )
 async def test_floors_come_from_the_connected_receivers(
-    hass: HomeAssistant, radio: Any, house: Any, offline: list[str], room: str
+    hass: HomeAssistant,
+    radio: Any,
+    house: Any,
+    offline: list[str],
+    shed: int,
+    room: str,
 ) -> None:
     """Silence of the attic counts only while its receiver is connected."""
     _entity_, sightings = await setup(hass)
     sightings.async_note([match()], radio.hear("A1:B2"))
-    house.known, house.offline = ["S1", "S2", "S3", "S4", "S5"], offline
-    house.run(sightings, 320, S1=-77, S2=-81, S3=-76, S5=-90)
+    house.known, house.offline = list(AREAS), offline
+    house.run(sightings, 320, S1=-77, S2=-81, S3=-76, S5=shed)
     current = sightings.async_current(DEVICE)
     assert current is not None and current.area == room
 
@@ -1131,7 +1139,8 @@ async def test_poll_runs_once_per_interval_until_stopped(
     hass: HomeAssistant, radio: Any, house: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from homeassistant.helpers.event import async_track_time_interval
-    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    from tests.helpers.ha_plugin import async_fire_time_changed
 
     # Imported under the stubs of conftest.py; the timer must be the real one.
     monkeypatch.setattr(ha_ble, "async_track_time_interval", async_track_time_interval)
