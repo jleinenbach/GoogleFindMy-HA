@@ -35,6 +35,7 @@ from homeassistant.config_entries import ConfigEntryState
 
 import custom_components.googlefindmy as gfm
 from custom_components.googlefindmy import eid_resolver as eid_resolver_module
+from custom_components.googlefindmy import ha_ble
 from custom_components.googlefindmy.const import DATA_EID_RESOLVER, DOMAIN
 from custom_components.googlefindmy.eid_resolver import GoogleFindMyEIDResolver
 from custom_components.googlefindmy.fmdn_finder.ble_scanner import (
@@ -88,6 +89,8 @@ def fake_bluetooth(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     module.async_register_callback = state.register  # type: ignore[attr-defined]
 
     monkeypatch.setitem(sys.modules, _BT_MODULE, module)
+    # The ``hass`` doubles have no event loop.
+    monkeypatch.setattr(ha_ble, "async_track_time_interval", Mock())
     return state
 
 

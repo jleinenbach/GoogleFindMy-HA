@@ -238,6 +238,7 @@ async def async_setup_ble_scanner(
     )
 
     domain_bucket[DATA_BLE_SCANNER_UNSUB] = unsub
+    sightings.async_start()
     if callable(existing_unsub):
         try:
             existing_unsub()
@@ -265,7 +266,10 @@ async def async_unload_ble_scanner(hass: HomeAssistant) -> bool:
     if not isinstance(domain_bucket, dict):
         return True
 
-    domain_bucket.pop(DATA_HA_BLE_SIGHTINGS, None)
+    # Before the callback: removing that one can raise.
+    sightings = domain_bucket.pop(DATA_HA_BLE_SIGHTINGS, None)
+    if isinstance(sightings, HaBleSightings):
+        sightings.async_stop()
     unsub = domain_bucket.pop(DATA_BLE_SCANNER_UNSUB, None)
     if callable(unsub):
         unsub()

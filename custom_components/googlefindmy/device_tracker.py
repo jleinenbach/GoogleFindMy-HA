@@ -95,10 +95,8 @@ from .coordinator.helpers.geo import (
 from .coordinator.helpers.subentry import format_epoch_utc
 from .entity import (
     GoogleFindMyDeviceEntity,
-    PublishedSighting,
     ensure_config_subentry_id,
     ensure_dispatcher_dependencies,
-    hold_sighting,
     known_config_subentry_ids,
     resolve_coordinator,
     schedule_add_entities,
@@ -1628,8 +1626,6 @@ class GoogleFindMyDeviceTracker(GoogleFindMyDeviceEntity, TrackerEntity, Restore
     _keeps_ha_ble = False
     _ha_ble_last: Sighting | None = None
     _ha_ble_restored: float = 0.0
-    _ha_ble_published: PublishedSighting | None = None
-    _ha_ble_area: str | None = None
     _attr_in_zones: list[str] | None = None
 
     @property
@@ -1664,6 +1660,9 @@ class GoogleFindMyDeviceTracker(GoogleFindMyDeviceEntity, TrackerEntity, Restore
         ):
             # After a restart HA may replay a signal older than the restored one.
             sighting = last
+        elif sighting is not None and sighting.area is None and last is not None:
+            # No room chosen yet, as in the first minutes after a restart.
+            sighting = sighting._replace(area=last.area)
         self._ha_ble_last = sighting
         if sighting is None or self.hass.states.get(HOME_ZONE) is None:
             return None
@@ -1708,7 +1707,7 @@ class GoogleFindMyDeviceTracker(GoogleFindMyDeviceEntity, TrackerEntity, Restore
 
         No running time stamp: it would write a row every 15 minutes for as long
         as the tracker is in range. The time is published once the signal has
-        ended. The room follows the receiver at most every 15 minutes.
+        ended. ``RoomVote`` keeps the room steady.
 
         ``bluetooth_le`` only while the tracker is heard. Home Assistant's person
         puts such a source before every GPS tracker, as proof of presence; a place
@@ -1716,9 +1715,6 @@ class GoogleFindMyDeviceTracker(GoogleFindMyDeviceEntity, TrackerEntity, Restore
         """
         home = self.hass.states.get(HOME_ZONE)
         assert home is not None
-        held = hold_sighting(self._ha_ble_published, (), sighting.wall)
-        if held is not self._ha_ble_published:
-            self._ha_ble_published, self._ha_ble_area = held, sighting.area
         self._attr_latitude = home.attributes[ATTR_LATITUDE]
         self._attr_longitude = home.attributes[ATTR_LONGITUDE]
         self._attr_location_accuracy = home.attributes["radius"]
@@ -1739,7 +1735,7 @@ class GoogleFindMyDeviceTracker(GoogleFindMyDeviceEntity, TrackerEntity, Restore
                 ATTR_LATITUDE: self._attr_latitude,
                 ATTR_LONGITUDE: self._attr_longitude,
                 "status": HA_BLE_STATUS,
-                "semantic_name": self._ha_ble_area,
+                "semantic_name": sighting.area,
                 "location_status": "current",
             }
         )
@@ -1953,8 +1949,6 @@ class GoogleFindMyDeviceTracker(GoogleFindMyDeviceEntity, TrackerEntity, Restore
         self._attr_in_zones = None
         if (sighting := self._ha_ble_sighting()) is not None:
             self._publish_ha_ble(attributes, sighting)
-        else:
-            self._ha_ble_published = None
         self._attr_extra_state_attributes = attributes
         self._hold_observation_attributes(attributes)
 
